@@ -78,7 +78,7 @@ Commit `0f626ed` ("ci: bump e2e to Envoy Gateway 1.9.1 / Gateway API 1.6.1") is 
 On EG 1.10, a ClientTrafficPolicy with `clientValidation.optional: true` and SAN or certificate-hash matchers requires a client certificate anyway. "Optional" was never true in that combination.
 
 - **API.** The domain settings update returns 400 when `mtls.optional` is true and `subjectAltNames` or `certificateHashes` are set. This applies on every EG version.
-- **Saved domains.** Migration `000053` sets `mtls.optional` to false in `client_traffic_policies.config` for every row where it is true and `sanWhitelist` or `hashWhitelist` is non-empty. The down migration does nothing, because the original values can't be recovered. The UI then shows what Envoy enforces.
+- **Saved domains.** Migration `000054` sets `mtls.optional` to false in `client_traffic_policies.config` for every row where it is true and `sanWhitelist` or `hashWhitelist` is non-empty. The down migration does nothing, because the original values can't be recovered. The UI then shows what Envoy enforces.
 - **Backstop.** The domainplan ClientTrafficPolicy builder also renders `optional: false` for that combination and logs a warning, in case a row escapes the migration.
 - **UI.** The domain settings page disables the "optional" checkbox while matchers are set, with help text explaining why.
 - **Field choice.** Keep `optional`. The newer `mode` field doesn't exist in the EG 1.7 CRDs.

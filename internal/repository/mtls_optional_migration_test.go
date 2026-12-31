@@ -11,7 +11,7 @@ import (
 
 // client_traffic_policies.domain_id is UNIQUE, so each row gets its own seeded
 // domain (seedProject's cleanup removes it, cascading to the settings row).
-func TestMigration000053_ClearsOptionalWithMatchers(t *testing.T) {
+func TestMigration000054_ClearsOptionalWithMatchers(t *testing.T) {
 	db := requirePostgres(t)
 
 	seed := func(config string) uuid.UUID {
@@ -39,7 +39,7 @@ func TestMigration000053_ClearsOptionalWithMatchers(t *testing.T) {
 		untouchedIDs[name] = seed(config)
 	}
 
-	up, err := os.ReadFile("../../migrations/000053_mtls_optional_with_matchers.up.sql")
+	up, err := os.ReadFile("../../migrations/000054_mtls_optional_with_matchers.up.sql")
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(string(up)).Error)
 

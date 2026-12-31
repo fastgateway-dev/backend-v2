@@ -88,7 +88,7 @@
 - Modify: `internal/models/domain_settings.go` (`DomainMTLSConfig.ValidateShape`, line ~458)
 - Modify: `internal/domainplan/clienttrafficpolicy.go:92-111`
 - Modify: `internal/services/domain_settings.go` (wrap validation errors), `internal/handlers/domain_handler.go:463-466`
-- Create: `migrations/000053_mtls_optional_with_matchers.up.sql`, `migrations/000053_mtls_optional_with_matchers.down.sql`
+- Create: `migrations/000054_mtls_optional_with_matchers.up.sql`, `migrations/000054_mtls_optional_with_matchers.down.sql`
 - Create: `internal/repository/mtls_optional_migration_test.go`
 - Test: `internal/models/domain_settings_test.go`, `internal/domainplan/domainplan_test.go`, `internal/handlers/domain_handler_test.go`
 
@@ -107,10 +107,10 @@
 - [ ] **Step 4: Write the migration.**
   - **Up:** `UPDATE client_traffic_policies SET config = jsonb_set(config, '{mtls,optional}', 'false') WHERE (config->'mtls'->>'optional')::boolean IS TRUE AND (jsonb_array_length(COALESCE(config->'mtls'->'sanWhitelist','[]')) > 0 OR jsonb_array_length(COALESCE(config->'mtls'->'hashWhitelist','[]')) > 0);`
   - **Down:** a comment saying it is intentionally a no-op, plus `SELECT 1;`.
-- [ ] **Step 5: Write the migration integration test.** `TestMigration000053_ClearsOptionalWithMatchers` uses `requirePostgres` and `seedProject`. It inserts three `client_traffic_policies` rows: optional with SAN, optional with hash, and optional without matchers. It executes the up file read with `os.ReadFile("../../migrations/000053_mtls_optional_with_matchers.up.sql")`. It asserts the first two read `optional=false` and the third stays `true`.
+- [ ] **Step 5: Write the migration integration test.** `TestMigration000054_ClearsOptionalWithMatchers` uses `requirePostgres` and `seedProject`. It inserts three `client_traffic_policies` rows: optional with SAN, optional with hash, and optional without matchers. It executes the up file read with `os.ReadFile("../../migrations/000054_mtls_optional_with_matchers.up.sql")`. It asserts the first two read `optional=false` and the third stays `true`.
 - [ ] **Step 6: Run the tests.**
   - Run `go test ./internal/models/ ./internal/domainplan/ ./internal/handlers/ -count=1`. Expected: PASS.
-  - If a local Postgres is up, also run `INTEGRATION_DB_URL=… go test ./internal/repository/ -run TestMigration000053 -count=1`. Expected: PASS. Otherwise, record that it was skipped.
+  - If a local Postgres is up, also run `INTEGRATION_DB_URL=… go test ./internal/repository/ -run TestMigration000054 -count=1`. Expected: PASS. Otherwise, record that it was skipped.
 - [ ] **Step 7: Commit:** `fix: reject optional mTLS with matchers and migrate saved domains`
 
 ### Task 4: EG 1.10 capabilities and the capabilities endpoint
