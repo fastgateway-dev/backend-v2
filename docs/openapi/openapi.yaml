@@ -537,8 +537,6 @@ components:
       $ref: 'schemas/auth.yaml#/LoginRequest'
     LoginResponse:
       $ref: 'schemas/auth.yaml#/LoginResponse'
-    RefreshTokenRequest:
-      $ref: 'schemas/auth.yaml#/RefreshTokenRequest'
     ChangePasswordRequest:
       $ref: 'schemas/auth.yaml#/ChangePasswordRequest'
     CreateApiTokenRequest:

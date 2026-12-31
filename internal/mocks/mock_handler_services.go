@@ -3770,20 +3770,31 @@ func (_m *MockAuthService) EXPECT() *MockAuthService_Expecter {
 }
 
 // ChangePassword provides a mock function for the type MockAuthService
-func (_mock *MockAuthService) ChangePassword(userID uuid.UUID, currentPassword string, newPassword string) error {
+func (_mock *MockAuthService) ChangePassword(userID uuid.UUID, currentPassword string, newPassword string) (*services.LoginResponse, error) {
 	ret := _mock.Called(userID, currentPassword, newPassword)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ChangePassword")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string) error); ok {
+	var r0 *services.LoginResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string) (*services.LoginResponse, error)); ok {
+		return returnFunc(userID, currentPassword, newPassword)
+	}
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string) *services.LoginResponse); ok {
 		r0 = returnFunc(userID, currentPassword, newPassword)
 	} else {
-		r0 = ret.Error(0)
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*services.LoginResponse)
+		}
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(uuid.UUID, string, string) error); ok {
+		r1 = returnFunc(userID, currentPassword, newPassword)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockAuthService_ChangePassword_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ChangePassword'
@@ -3822,12 +3833,12 @@ func (_c *MockAuthService_ChangePassword_Call) Run(run func(userID uuid.UUID, cu
 	return _c
 }
 
-func (_c *MockAuthService_ChangePassword_Call) Return(err error) *MockAuthService_ChangePassword_Call {
-	_c.Call.Return(err)
+func (_c *MockAuthService_ChangePassword_Call) Return(loginResponse *services.LoginResponse, err error) *MockAuthService_ChangePassword_Call {
+	_c.Call.Return(loginResponse, err)
 	return _c
 }
 
-func (_c *MockAuthService_ChangePassword_Call) RunAndReturn(run func(userID uuid.UUID, currentPassword string, newPassword string) error) *MockAuthService_ChangePassword_Call {
+func (_c *MockAuthService_ChangePassword_Call) RunAndReturn(run func(userID uuid.UUID, currentPassword string, newPassword string) (*services.LoginResponse, error)) *MockAuthService_ChangePassword_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4283,6 +4294,57 @@ func (_c *MockAuthService_RevokeAPIToken_Call) Return(err error) *MockAuthServic
 }
 
 func (_c *MockAuthService_RevokeAPIToken_Call) RunAndReturn(run func(tokenID uuid.UUID, userID uuid.UUID) error) *MockAuthService_RevokeAPIToken_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RevokeSessions provides a mock function for the type MockAuthService
+func (_mock *MockAuthService) RevokeSessions(userID uuid.UUID) error {
+	ret := _mock.Called(userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RevokeSessions")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) error); ok {
+		r0 = returnFunc(userID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockAuthService_RevokeSessions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RevokeSessions'
+type MockAuthService_RevokeSessions_Call struct {
+	*mock.Call
+}
+
+// RevokeSessions is a helper method to define mock.On call
+//   - userID uuid.UUID
+func (_e *MockAuthService_Expecter) RevokeSessions(userID any) *MockAuthService_RevokeSessions_Call {
+	return &MockAuthService_RevokeSessions_Call{Call: _e.mock.On("RevokeSessions", userID)}
+}
+
+func (_c *MockAuthService_RevokeSessions_Call) Run(run func(userID uuid.UUID)) *MockAuthService_RevokeSessions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 uuid.UUID
+		if args[0] != nil {
+			arg0 = args[0].(uuid.UUID)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuthService_RevokeSessions_Call) Return(err error) *MockAuthService_RevokeSessions_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockAuthService_RevokeSessions_Call) RunAndReturn(run func(userID uuid.UUID) error) *MockAuthService_RevokeSessions_Call {
 	_c.Call.Return(run)
 	return _c
 }

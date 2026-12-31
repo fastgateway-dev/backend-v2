@@ -31,7 +31,11 @@ sso-callback:
   get:
     tags: [SSO]
     summary: Handle SSO callback from identity provider
-    description: Processes the callback from the OIDC identity provider and redirects to frontend with tokens
+    description: |
+      Processes the callback from the OIDC identity provider. On success it
+      sets the `fg_refresh` refresh-token cookie and redirects to
+      `/login/callback`, which exchanges the cookie for an access token. No
+      token is ever put in the redirect URL.
     operationId: ssoCallback
     parameters:
       - name: code
@@ -56,7 +60,7 @@ sso-callback:
         description: Error description from IdP
     responses:
       '302':
-        description: Redirect to frontend with tokens or error
+        description: Redirect to `/login/callback` (with the `fg_refresh` cookie set) or to `/login?error=...`
 
 sso-settings:
   get:

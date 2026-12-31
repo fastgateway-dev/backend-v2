@@ -78,7 +78,26 @@ func (r *UserRepository) List(page, limit int, role string) ([]models.User, int6
 
 // Update updates a user
 func (r *UserRepository) Update(user *models.User) error {
-	return r.db.Save(user).Error
+	// token_version only moves through BumpTokenVersion: writing it here from
+	// a copy loaded before a revocation would bring revoked tokens back.
+	return r.db.Omit("token_version").Save(user).Error
+}
+
+// BumpTokenVersion increments the user's token version, revoking every
+// access and refresh token issued before, and returns the new version.
+func (r *UserRepository) BumpTokenVersion(id uuid.UUID) (int, error) {
+	var version int
+	res := r.db.Raw(
+		"UPDATE users SET token_version = token_version + 1, updated_at = now() WHERE id = ? RETURNING token_version",
+		id,
+	).Scan(&version)
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return 0, gorm.ErrRecordNotFound
+	}
+	return version, nil
 }
 
 // Delete deletes a user

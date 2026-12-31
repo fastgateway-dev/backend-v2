@@ -376,6 +376,7 @@ type UserRepositoryInterface interface {
 	Delete(id uuid.UUID) error
 	GetByProviderSubject(subject string) (*models.User, error)
 	Count() (int, error)
+	BumpTokenVersion(id uuid.UUID) (int, error)
 }
 
 // WafPolicyRepositoryInterface defines the interface for WAF policy repository operations

@@ -54,7 +54,8 @@ type AuthServiceInterface interface {
 	ListAPITokens(userID uuid.UUID) ([]models.APIToken, error)
 	CountAPITokens(userID uuid.UUID) (int64, error)
 	RevokeAPIToken(tokenID, userID uuid.UUID) error
-	ChangePassword(userID uuid.UUID, currentPassword, newPassword string) error
+	ChangePassword(userID uuid.UUID, currentPassword, newPassword string) (*services.LoginResponse, error)
+	RevokeSessions(userID uuid.UUID) error
 	GenerateTokensForUser(user *models.User) (accessToken, refreshToken string, err error)
 }
 
