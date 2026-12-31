@@ -290,6 +290,9 @@ jobs:
           DATABASE_NAME: fastgateway
           API_PORT: "8081"
           JWT_SECRET: e2e-ci-jwt-secret-not-for-production-use
+          # The harness logs in once per suite package and keeps that access
+          # token; the 15m default could expire mid-suite.
+          JWT_EXPIRY: 2h
           ENCRYPTION_KEY: e2e-ci-encryption-key-not-for-prod
           ADMIN_USERNAME: admin
           ADMIN_PASSWORD: admin123

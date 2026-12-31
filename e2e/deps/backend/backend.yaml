@@ -49,6 +49,10 @@ spec:
               value: "8081"
             - name: JWT_SECRET
               value: "e2e-ci-jwt-secret-not-for-production-use"
+            # The harness logs in once per suite package and keeps that access
+            # token; the 15m default could expire mid-suite.
+            - name: JWT_EXPIRY
+              value: "2h"
             - name: ENCRYPTION_KEY
               value: "e2e-ci-encryption-key-not-for-prod"
             - name: ADMIN_USERNAME

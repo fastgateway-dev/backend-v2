@@ -24,8 +24,13 @@ type User struct {
 	IsActive        bool      `gorm:"not null;default:true" json:"isActive"`
 	AuthProvider    string    `gorm:"not null;default:'local'" json:"authProvider"`
 	ProviderSubject *string   `gorm:"column:provider_subject" json:"providerSubject,omitempty"`
-	CreatedAt       time.Time `gorm:"not null;default:now()" json:"createdAt"`
-	UpdatedAt       time.Time `gorm:"not null;default:now()" json:"updatedAt"`
+	// TokenVersion is embedded in every access and refresh token issued for
+	// the user. Bumping it (UserRepository.BumpTokenVersion) revokes every
+	// token issued before. UserRepository.Update never writes it, so a stale
+	// copy of the row cannot undo a revocation.
+	TokenVersion int       `gorm:"column:token_version;not null;default:0" json:"-"`
+	CreatedAt    time.Time `gorm:"not null;default:now()" json:"createdAt"`
+	UpdatedAt    time.Time `gorm:"not null;default:now()" json:"updatedAt"`
 
 	// Relationships
 	APITokens    []APIToken     `gorm:"foreignKey:UserID" json:"-"`

@@ -60,7 +60,7 @@ func TestLoad_AllDefaults(t *testing.T) {
 
 	// JWT defaults
 	assert.Equal(t, "test-secret", cfg.JWTSecret)
-	assert.Equal(t, 24*time.Hour, cfg.JWTExpiry)
+	assert.Equal(t, 15*time.Minute, cfg.JWTExpiry)
 	assert.Equal(t, 168*time.Hour, cfg.RefreshTokenExpiry)
 
 	// Encryption
