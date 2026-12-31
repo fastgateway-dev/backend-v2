@@ -57,6 +57,11 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	if err := validateDomainSettingsInput(input); err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
 	}
+	if input.ExtensionPolicy != nil && strictEG110(context.Background(), s.capabilities, domain.ProjectID) {
+		if err := validateLuaStrict(input.ExtensionPolicy.Lua); err != nil {
+			return nil, nil, fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
+		}
+	}
 
 	// Build CTP settings config
 	ctpConfig := models.DomainSettingsConfig{

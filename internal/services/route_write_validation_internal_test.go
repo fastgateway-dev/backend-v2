@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/google/uuid"
@@ -236,3 +237,52 @@ func TestValidate_UDP_AllowsLoadBalancerOnly(t *testing.T) {
 }
 
 func l4i64(v int64) *int64 { return &v }
+
+func TestValidateOIDCIssuerStrict(t *testing.T) {
+	for _, issuer := range []string{"https://idp.example.com", "https://idp.example.com/realms/a"} {
+		assert.NoError(t, validateOIDCIssuerStrict(issuer), "issuer %q", issuer)
+	}
+	for _, issuer := range []string{
+		"http://keycloak.svc:8080/realms/a",
+		"https://idp.example.com?x=1",
+		"https://idp.example.com#f",
+		"https://user@idp.example.com",
+		"idp.example.com",
+	} {
+		err := validateOIDCIssuerStrict(issuer)
+		require.Error(t, err, "issuer %q", issuer)
+		assert.Contains(t, err.Error(), "OIDC issuer must match")
+	}
+}
+
+func TestValidateStrictEG110_OnlyWhenCapability(t *testing.T) {
+	projectID := uuid.New()
+	off := fakeGateCaps{projectID: projectID}
+	on := fakeGateCaps{projectID: projectID, enabled: map[string]bool{capabilities.CapEG110StrictValidation: true}}
+
+	httpIssuer := &routeplan.SecurityPolicyInput{OIDC: &routeplan.OIDCInput{Issuer: "http://idp.example.com"}}
+	bannedLua := &routeplan.EnvoyExtensionPolicyInput{Lua: &models.LuaExtensionConfig{Type: "Inline", Inline: "getfenv(1)"}}
+
+	for _, tc := range []struct {
+		name string
+		sp   *routeplan.SecurityPolicyInput
+		ext  *routeplan.EnvoyExtensionPolicyInput
+		want string
+	}{
+		{name: "issuer", sp: httpIssuer, want: "OIDC issuer must match"},
+		{name: "lua", ext: bannedLua, want: "getfenv"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.NoError(t, (&routeWrite{capabilities: off}).validateStrictEG110(projectID, tc.sp, tc.ext))
+			assert.NoError(t, (&routeWrite{}).validateStrictEG110(projectID, tc.sp, tc.ext))
+			err := (&routeWrite{capabilities: on}).validateStrictEG110(projectID, tc.sp, tc.ext)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+
+	// Only inline scripts can be inspected.
+	valueRef := &routeplan.EnvoyExtensionPolicyInput{Lua: &models.LuaExtensionConfig{Type: "ValueRef", Inline: "getfenv(1)"}}
+	assert.NoError(t, (&routeWrite{capabilities: on}).validateStrictEG110(projectID, nil, valueRef))
+	assert.NoError(t, (&routeWrite{capabilities: on}).validateStrictEG110(projectID, &routeplan.SecurityPolicyInput{}, nil))
+}

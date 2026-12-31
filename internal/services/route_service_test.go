@@ -8539,3 +8539,57 @@ func TestNewRouteService_IDGenIsOptional(t *testing.T) {
 	assert.NotPanics(t, func() { services.NewRouteService(d) },
 		"IDGen is an optional determinism seam; nil means uuid.New")
 }
+
+// =========================================================================
+// Create / Update - EG 1.10 strict validation is wired into both paths
+// =========================================================================
+
+func TestRouteService_Create_StrictEG110(t *testing.T) {
+	svc, routeRepo, _, _, domainRepo, teamRepo := newTestRouteServiceWith(func(d *services.RouteServiceDeps) {
+		d.Capabilities = stubStrictEG110(true)
+	})
+	domainID, teamID := uuid.New(), uuid.New()
+	routeRepo.On("ExistsByName", domainID, "user-api").Return(false, nil)
+	domainRepo.On("GetByID", domainID).Return(&models.Domain{ID: domainID, ProjectID: uuid.New()}, nil)
+	teamRepo.On("GetByID", teamID).Return(&models.Team{ID: teamID}, nil)
+
+	_, err := svc.Create(domainID, &services.CreateRouteInput{
+		Name:   "user-api",
+		TeamID: teamID,
+		Config: makeBasicHTTPRouteConfig(),
+		ExtensionPolicy: &routeplan.EnvoyExtensionPolicyInput{
+			Lua: &models.LuaExtensionConfig{Type: "Inline", Inline: "getfenv(1)"},
+		},
+	}, uuid.New())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "getfenv")
+	routeRepo.AssertNotCalled(t, "Create", mock.Anything)
+}
+
+func TestRouteService_Update_StrictEG110(t *testing.T) {
+	svc, routeRepo, _, _, domainRepo, _ := newTestRouteServiceWith(func(d *services.RouteServiceDeps) {
+		d.Capabilities = stubStrictEG110(true)
+	})
+	routeID, domainID := uuid.New(), uuid.New()
+	routeRepo.On("GetByID", routeID).Return(&models.Route{
+		ID: routeID, DomainID: &domainID, Name: "user-api",
+		Status: models.RouteStatusActive, SecurityMode: models.SecurityModeGeneral,
+		Config: makeBasicHTTPRouteConfig(),
+	}, nil)
+	domainRepo.On("GetByID", domainID).Return(&models.Domain{ID: domainID, ProjectID: uuid.New()}, nil)
+	routeRepo.On("ListByDomainID", domainID, 1, 10000, (*uuid.UUID)(nil), "", "", "", map[string]string(nil)).
+		Return([]models.Route{}, int64(0), nil).Maybe()
+
+	_, err := svc.Update(routeID, &services.UpdateRouteInput{
+		Config: makeBasicHTTPRouteConfig(),
+		SecurityPolicy: &routeplan.SecurityPolicyInput{OIDC: &routeplan.OIDCInput{
+			Issuer: "http://idp.example.com", ClientID: "c", ClientSecretName: "s",
+			RedirectURL: "https://example.com/cb", LogoutPath: "/logout",
+		}},
+	}, uuid.New())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "OIDC issuer must match")
+	routeRepo.AssertNotCalled(t, "Update", mock.Anything)
+}
