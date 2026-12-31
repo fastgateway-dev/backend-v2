@@ -41,7 +41,7 @@ func TestDeployL4_AppliesSecurityPolicyWhenRulesSet(t *testing.T) {
 	assert.Equal(t, "TCPRoute", sp.TargetRef.Kind)
 	assert.Equal(t, route.K8sRouteName, sp.TargetRef.Name)
 	assert.Equal(t, f.stream.Namespace, sp.Namespace)
-	assert.Equal(t, []string{"route", "securitypolicy"}, order)
+	assert.Equal(t, []string{"securitypolicy", "route"}, order, "the route is never live without its rules")
 	f.k8s.AssertNotCalled(t, "DeleteSecurityPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -114,7 +114,6 @@ func TestDeployL4_SecurityPolicyApplyFailureReturnsError(t *testing.T) {
 	route := f.route("dns", models.RouteProtocolUDP, 53, models.RouteStatusApproved)
 	route.Config.ClientIPRules = allowRules()
 	f.expectDeploy(route, models.ApprovalActionCreate)
-	f.k8s.On("CreateUDPRoute", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	f.k8s.On("UpdateSecurityPolicy", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("sp boom"))
 
 	_, err := f.svc.Deploy(route.ID, uuid.New())
@@ -122,4 +121,44 @@ func TestDeployL4_SecurityPolicyApplyFailureReturnsError(t *testing.T) {
 	require.ErrorContains(t, err, "sp boom")
 	f.routeRepo.AssertNotCalled(t, "Update", mock.Anything)
 	assert.Equal(t, models.RouteStatusApproved, route.Status)
+}
+
+// The SecurityPolicy goes first: if it cannot be applied, a new route must not
+// go live without its rules.
+func TestDeployL4_SecurityPolicyApplyFailureOnCreateLeavesNoRoute(t *testing.T) {
+	for _, tc := range []struct {
+		proto  models.RouteProtocol
+		port   int
+		create string
+	}{
+		{models.RouteProtocolTCP, 5432, "CreateTCPRoute"},
+		{models.RouteProtocolUDP, 53, "CreateUDPRoute"},
+	} {
+		t.Run(string(tc.proto), func(t *testing.T) {
+			f := newL4Fixture(t)
+			route := f.route("pg", tc.proto, tc.port, models.RouteStatusApproved)
+			route.Config.ClientIPRules = allowRules()
+			f.expectDeploy(route, models.ApprovalActionCreate)
+			f.k8s.On("UpdateSecurityPolicy", mock.Anything, mock.Anything, mock.Anything).Return(errors.New("sp boom"))
+
+			_, err := f.svc.Deploy(route.ID, uuid.New())
+
+			require.ErrorContains(t, err, "sp boom")
+			f.k8s.AssertNotCalled(t, tc.create, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			f.routeRepo.AssertNotCalled(t, "Update", mock.Anything)
+		})
+	}
+}
+
+// Removed rules are dropped only after the route update succeeds.
+func TestDeployL4_RouteUpdateFailureKeepsOldSecurityPolicy(t *testing.T) {
+	f := newL4Fixture(t)
+	route := f.route("pg", models.RouteProtocolTCP, 5432, models.RouteStatusPendingDeploy)
+	f.expectDeploy(route, models.ApprovalActionUpdate)
+	f.k8s.On("UpdateTCPRoute", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("route boom"))
+
+	_, err := f.svc.Deploy(route.ID, uuid.New())
+
+	require.ErrorContains(t, err, "route boom")
+	f.k8s.AssertNotCalled(t, "DeleteSecurityPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }

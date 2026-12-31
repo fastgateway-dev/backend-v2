@@ -136,3 +136,9 @@ func btpConfigFromInput(in *routeplan.BackendTrafficPolicyInput) *models.Backend
 		Timeout:          in.Timeout,
 	}
 }
+
+// RenderL4SecurityPolicyYAML renders the SecurityPolicy deployL4 would apply
+// for route's client IP rules on stream ("" for none).
+func (s *RouteService) RenderL4SecurityPolicyYAML(route *models.Route, stream *models.Stream) (string, error) {
+	return generateL4SecurityPolicyYAML(route, stream)
+}

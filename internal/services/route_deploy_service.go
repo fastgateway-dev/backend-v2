@@ -11,6 +11,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
+	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/fastgateway-dev/backend-v2/internal/routestate"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -381,6 +382,19 @@ func (d *routeDeploy) deployL4(ctx context.Context, route *models.Route, approva
 		return nil, fmt.Errorf("unsupported approval action %q for L4 route", approval.Action)
 	}
 
+	// A SecurityPolicy (client IP rules) is applied before the route it
+	// targets, so the route is never live without its rules: a target that
+	// does not exist yet is accepted, and Envoy Gateway attaches the policy
+	// when it appears. A route without rules has its policy removed only
+	// after the route is applied (below).
+	hasIPRules := routeplan.BuildL4SecurityPolicyConfig(route, stream) != nil
+	if approval.Action != models.ApprovalActionDelete && hasIPRules {
+		if err := d.applyL4SecurityPolicy(ctx, route, stream); err != nil {
+			log.Printf("Failed to apply SecurityPolicy in Kubernetes: %v", err)
+			return nil, fmt.Errorf("failed to apply SecurityPolicy in Kubernetes: %w", err)
+		}
+	}
+
 	switch approval.Action {
 	case models.ApprovalActionCreate:
 		err = d.applyL4Route(ctx, route, stream, true)
@@ -412,10 +426,11 @@ func (d *routeDeploy) deployL4(ctx context.Context, route *models.Route, approva
 			log.Printf("Failed to apply BackendTrafficPolicy in Kubernetes: %v", err)
 			return nil, fmt.Errorf("failed to apply BackendTrafficPolicy in Kubernetes: %w", err)
 		}
-		// The SecurityPolicy (client IP rules) targets it too.
-		if err := d.applyL4SecurityPolicy(ctx, route, stream); err != nil {
-			log.Printf("Failed to apply SecurityPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to apply SecurityPolicy in Kubernetes: %w", err)
+		if !hasIPRules {
+			if err := d.applyL4SecurityPolicy(ctx, route, stream); err != nil {
+				log.Printf("Failed to delete SecurityPolicy from Kubernetes: %v", err)
+				return nil, fmt.Errorf("failed to delete SecurityPolicy from Kubernetes: %w", err)
+			}
 		}
 	}
 

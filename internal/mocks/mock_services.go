@@ -336,6 +336,72 @@ func (_c *MockL4ManifestRenderer_RenderL4RouteYAML_Call) RunAndReturn(run func(r
 	return _c
 }
 
+// RenderL4SecurityPolicyYAML provides a mock function for the type MockL4ManifestRenderer
+func (_mock *MockL4ManifestRenderer) RenderL4SecurityPolicyYAML(route *models.Route, stream *models.Stream) (string, error) {
+	ret := _mock.Called(route, stream)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RenderL4SecurityPolicyYAML")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*models.Route, *models.Stream) (string, error)); ok {
+		return returnFunc(route, stream)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*models.Route, *models.Stream) string); ok {
+		r0 = returnFunc(route, stream)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*models.Route, *models.Stream) error); ok {
+		r1 = returnFunc(route, stream)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RenderL4SecurityPolicyYAML'
+type MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call struct {
+	*mock.Call
+}
+
+// RenderL4SecurityPolicyYAML is a helper method to define mock.On call
+//   - route *models.Route
+//   - stream *models.Stream
+func (_e *MockL4ManifestRenderer_Expecter) RenderL4SecurityPolicyYAML(route any, stream any) *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call {
+	return &MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call{Call: _e.mock.On("RenderL4SecurityPolicyYAML", route, stream)}
+}
+
+func (_c *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call) Run(run func(route *models.Route, stream *models.Stream)) *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *models.Route
+		if args[0] != nil {
+			arg0 = args[0].(*models.Route)
+		}
+		var arg1 *models.Stream
+		if args[1] != nil {
+			arg1 = args[1].(*models.Stream)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call) Return(s string, err error) *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call) RunAndReturn(run func(route *models.Route, stream *models.Stream) (string, error)) *MockL4ManifestRenderer_RenderL4SecurityPolicyYAML_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockSSOPolicy creates a new instance of MockSSOPolicy. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockSSOPolicy(t interface {
