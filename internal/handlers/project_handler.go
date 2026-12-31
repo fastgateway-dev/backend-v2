@@ -15,9 +15,11 @@ import (
 )
 
 // CapabilityEvaluator returns the exposed version-derived capabilities for a
-// project. *services.CapabilityService satisfies it.
+// project, and whether its Envoy Gateway version is known.
+// *services.CapabilityService satisfies it.
 type CapabilityEvaluator interface {
 	Evaluate(ctx context.Context, projectID uuid.UUID) map[string]bool
+	VersionKnown(ctx context.Context, projectID uuid.UUID) bool
 }
 
 // ProjectHandler handles project endpoints
@@ -340,7 +342,12 @@ func (h *ProjectHandler) GetCapabilities(c *gin.Context) {
 
 	caps := h.capabilities.Evaluate(c.Request.Context(), projectID)
 	c.JSON(http.StatusOK, gin.H{
-		"rateLimitAvailable": rateLimitAvailable,
-		"streamAvailable":    caps[capabilities.CapStreams],
+		"rateLimitAvailable":          rateLimitAvailable,
+		"streamAvailable":             caps[capabilities.CapStreams],
+		"healthCheckOptionsAvailable": caps[capabilities.CapHealthCheckOptions],
+		"retryAfterToggleAvailable":   caps[capabilities.CapRetryAfterToggle],
+		"corsOriginRegexAvailable":    caps[capabilities.CapCORSOriginRegex],
+		"udpClientIPRulesAvailable":   caps[capabilities.CapUDPClientIPRules],
+		"envoyGatewayVersionKnown":    h.capabilities.VersionKnown(c.Request.Context(), projectID),
 	})
 }

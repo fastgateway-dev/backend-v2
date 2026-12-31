@@ -61,3 +61,39 @@ func TestCapabilityService_EvaluateExposedOnly(t *testing.T) {
 		t.Error("Evaluate must NOT include internal capability 'l4RouteV1'")
 	}
 }
+
+func TestCapabilityService_VersionKnown(t *testing.T) {
+	cases := []struct {
+		name   string
+		getter fakeVersionGetter
+		want   bool
+	}{
+		{"detected", fakeVersionGetter{info: infoWith("1.10.1", "1.6.1")}, true},
+		{"older but parseable", fakeVersionGetter{info: infoWith("v1.9.5", "1.6.1")}, true},
+		{"empty", fakeVersionGetter{info: infoWith("", "1.6.1")}, false},
+		{"unparseable", fakeVersionGetter{info: infoWith("latest", "1.6.1")}, false},
+		{"nil info", fakeVersionGetter{}, false},
+		{"getter error", fakeVersionGetter{err: errors.New("unreachable")}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := NewCapabilityService(tc.getter).VersionKnown(context.Background(), uuid.New())
+			if got != tc.want {
+				t.Errorf("VersionKnown = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCapabilityService_EG110ExposedOnly(t *testing.T) {
+	s := NewCapabilityService(fakeVersionGetter{info: infoWith("1.10.1", "1.6.1")})
+	got := s.Evaluate(context.Background(), uuid.New())
+	for _, name := range []string{"healthCheckOptions", "rateLimitRetryAfterToggle", "corsOriginRegex", "udpClientIPRules"} {
+		if !got[name] {
+			t.Errorf("Evaluate[%q] = false, want true", name)
+		}
+	}
+	if _, ok := got["eg110StrictValidation"]; ok {
+		t.Error("Evaluate must NOT include internal capability 'eg110StrictValidation'")
+	}
+}

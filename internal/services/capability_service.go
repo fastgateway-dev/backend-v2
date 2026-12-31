@@ -46,6 +46,12 @@ func (s *CapabilityService) Has(ctx context.Context, projectID uuid.UUID, name s
 	return capabilities.Evaluate(s.versionsFor(ctx, projectID))[name]
 }
 
+// VersionKnown reports whether the project's Envoy Gateway version was
+// detected, telling "capability unavailable" apart from "version unknown".
+func (s *CapabilityService) VersionKnown(ctx context.Context, projectID uuid.UUID) bool {
+	return capabilities.VersionKnown(s.versionsFor(ctx, projectID).EnvoyGateway)
+}
+
 // Evaluate returns only the Exposed capabilities for the project (API DTO use).
 func (s *CapabilityService) Evaluate(ctx context.Context, projectID uuid.UUID) map[string]bool {
 	all := capabilities.Evaluate(s.versionsFor(ctx, projectID))

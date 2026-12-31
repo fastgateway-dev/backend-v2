@@ -41,3 +41,43 @@ func TestLookup(t *testing.T) {
 		t.Fatal("unknown capability must return ok=false")
 	}
 }
+
+func TestEvaluate_EG110Capabilities(t *testing.T) {
+	exposed := map[string]bool{
+		CapHealthCheckOptions:    true,
+		CapRetryAfterToggle:      true,
+		CapCORSOriginRegex:       true,
+		CapUDPClientIPRules:      true,
+		CapEG110StrictValidation: false,
+	}
+	cases := []struct {
+		envoyGateway string
+		want         bool
+	}{
+		{"1.9.5", false},
+		{"1.10.0", true},
+		{"v1.10.1", true},
+		{"2.0.0", true},
+		{"", false},
+	}
+	for _, c := range cases {
+		t.Run("eg="+c.envoyGateway, func(t *testing.T) {
+			// GatewayAPI is deliberately new: these must read EnvoyGateway only.
+			got := Evaluate(Versions{EnvoyGateway: c.envoyGateway, GatewayAPI: "2.0.0"})
+			for name := range exposed {
+				v, ok := got[name]
+				if !ok {
+					t.Errorf("cap %q is not registered", name)
+				}
+				if v != c.want {
+					t.Errorf("cap %q = %v, want %v", name, v, c.want)
+				}
+			}
+		})
+	}
+	for name, want := range exposed {
+		if c, ok := Lookup(name); !ok || c.Exposed != want {
+			t.Errorf("cap %q: Exposed = %v (found %v), want %v", name, c.Exposed, ok, want)
+		}
+	}
+}

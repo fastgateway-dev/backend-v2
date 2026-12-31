@@ -2185,6 +2185,63 @@ func (_c *MockCapabilityEvaluator_Evaluate_Call) RunAndReturn(run func(ctx conte
 	return _c
 }
 
+// VersionKnown provides a mock function for the type MockCapabilityEvaluator
+func (_mock *MockCapabilityEvaluator) VersionKnown(ctx context.Context, projectID uuid.UUID) bool {
+	ret := _mock.Called(ctx, projectID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for VersionKnown")
+	}
+
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) bool); ok {
+		r0 = returnFunc(ctx, projectID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	return r0
+}
+
+// MockCapabilityEvaluator_VersionKnown_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'VersionKnown'
+type MockCapabilityEvaluator_VersionKnown_Call struct {
+	*mock.Call
+}
+
+// VersionKnown is a helper method to define mock.On call
+//   - ctx context.Context
+//   - projectID uuid.UUID
+func (_e *MockCapabilityEvaluator_Expecter) VersionKnown(ctx any, projectID any) *MockCapabilityEvaluator_VersionKnown_Call {
+	return &MockCapabilityEvaluator_VersionKnown_Call{Call: _e.mock.On("VersionKnown", ctx, projectID)}
+}
+
+func (_c *MockCapabilityEvaluator_VersionKnown_Call) Run(run func(ctx context.Context, projectID uuid.UUID)) *MockCapabilityEvaluator_VersionKnown_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockCapabilityEvaluator_VersionKnown_Call) Return(b bool) *MockCapabilityEvaluator_VersionKnown_Call {
+	_c.Call.Return(b)
+	return _c
+}
+
+func (_c *MockCapabilityEvaluator_VersionKnown_Call) RunAndReturn(run func(ctx context.Context, projectID uuid.UUID) bool) *MockCapabilityEvaluator_VersionKnown_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockAIService creates a new instance of MockAIService. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockAIService(t interface {
