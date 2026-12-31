@@ -151,6 +151,15 @@ func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Rout
 			}
 		}
 
+		// Build SecurityPolicy config (handles both API key and JWT). It is
+		// applied BEFORE the per-client route: that route matches on the
+		// client ID header alone, so without this policy it would let any
+		// request carrying the header through with no credential check.
+		securityConfig := d.assembler.buildAPIKeySecurityPolicyConfig(route, domain, *client, requireIP, secPolicy)
+		if err := d.k8sPolicies.UpdateSecurityPolicy(ctx, domain.ProjectID, securityConfig); err != nil {
+			return fmt.Errorf("failed to create/update per-client SecurityPolicy for client %s: %w", client.ClientName, err)
+		}
+
 		// Build route config with header match (HTTPRoute or GRPCRoute based on protocol)
 		if route.Protocol == models.RouteProtocolGRPC {
 			grpcRouteConfig := d.assembler.buildAPIKeyGRPCRouteConfig(route, domain, *client)
@@ -168,12 +177,6 @@ func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Rout
 					return fmt.Errorf("failed to create/update per-client HTTPRoute for client %s: %w", client.ClientName, err)
 				}
 			}
-		}
-
-		// Build SecurityPolicy config (handles both API key and JWT)
-		securityConfig := d.assembler.buildAPIKeySecurityPolicyConfig(route, domain, *client, requireIP, secPolicy)
-		if err := d.k8sPolicies.UpdateSecurityPolicy(ctx, domain.ProjectID, securityConfig); err != nil {
-			return fmt.Errorf("failed to create/update per-client SecurityPolicy for client %s: %w", client.ClientName, err)
 		}
 
 		// Build and deploy BackendTrafficPolicy if configured (base policy or attachment rate limit)

@@ -13,10 +13,29 @@ import (
 	"gorm.io/gorm"
 )
 
+// securityPolicyPhase splits a route's SecurityPolicy deploy around the
+// route itself. A route serves traffic as soon as it exists, so a policy it
+// should have is applied BEFORE the route is created or updated (Envoy
+// Gateway attaches it once the target appears), and a policy it should no
+// longer have is deleted only AFTER the route is updated. Either way the
+// route is never live with less protection than its stored config asks for.
+type securityPolicyPhase int
+
+const (
+	// securityPolicyApply creates or updates the policy when the route has
+	// one, and does nothing when it has none.
+	securityPolicyApply securityPolicyPhase = iota
+	// securityPolicyRemove deletes the policy when the route has none, and
+	// does nothing when it has one.
+	securityPolicyRemove
+)
+
 // deploySecurityPolicy deploys SecurityPolicy to Kubernetes if configured
 // This merges CORS config from the DB security policy with authorization
 // computed from: (1) direct IP allowlist in security policy, and (2) client attachments
-func (d *routeDeploy) deploySecurityPolicy(ctx context.Context, route *models.Route, domain *models.Domain) error {
+//
+// phase picks which half of the work runs; see securityPolicyPhase.
+func (d *routeDeploy) deploySecurityPolicy(ctx context.Context, route *models.Route, domain *models.Domain, phase securityPolicyPhase) error {
 	// Get SecurityPolicy from database
 	var policy *models.SecurityPolicy
 	p, err := d.securityPolicyRepo.GetByRouteID(route.ID)
@@ -39,7 +58,7 @@ func (d *routeDeploy) deploySecurityPolicy(ctx context.Context, route *models.Ro
 
 	// General mode: build SecurityPolicy directly from stored config
 	if route.SecurityMode == models.SecurityModeGeneral {
-		return d.deployGeneralSecurityPolicy(ctx, route, domain, policy)
+		return d.deployGeneralSecurityPolicy(ctx, route, domain, policy, phase)
 	}
 
 	// Client mode: existing logic below
@@ -120,23 +139,36 @@ func (d *routeDeploy) deploySecurityPolicy(ctx context.Context, route *models.Ro
 	// Check if there's actually anything to deploy
 	if config.CORS == nil && config.Authorization == nil {
 		// No security features to deploy; delete existing SecurityPolicy if any
+		if phase != securityPolicyRemove {
+			return nil
+		}
 		return d.k8sPolicies.DeleteSecurityPolicy(ctx, domain.ProjectID, domain.Namespace, config.Name)
 	}
 
 	// Create or update SecurityPolicy in Kubernetes
+	if phase != securityPolicyApply {
+		return nil
+	}
 	return d.k8sPolicies.UpdateSecurityPolicy(ctx, domain.ProjectID, config)
 }
 
 // deployGeneralSecurityPolicy deploys SecurityPolicy for general mode routes
 // In general mode, all security features (CORS, IP, API key, JWT, OIDC, ExtAuth) come from the DB policy
-func (d *routeDeploy) deployGeneralSecurityPolicy(ctx context.Context, route *models.Route, domain *models.Domain, policy *models.SecurityPolicy) error {
+func (d *routeDeploy) deployGeneralSecurityPolicy(ctx context.Context, route *models.Route, domain *models.Domain, policy *models.SecurityPolicy, phase securityPolicyPhase) error {
 	config := routeplan.SecurityPolicyConfigFromDB(route, domain, policy)
 	if config == nil {
+		if phase != securityPolicyRemove {
+			return nil
+		}
 		policyName := kubernetes.SecurityPolicyName(route.K8sRouteName)
 		// Also clean up ext-auth backend if it exists (legacy cleanup)
 		extAuthBackendName := kubernetes.GenerateExtAuthBackendName(route.ID.String(), "")
 		_ = d.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extAuthBackendName)
 		return d.k8sPolicies.DeleteSecurityPolicy(ctx, domain.ProjectID, domain.Namespace, policyName)
+	}
+
+	if phase != securityPolicyApply {
+		return nil
 	}
 
 	// Note: ExtAuth uses direct K8s Service reference in SecurityPolicy, no Backend CRD needed

@@ -136,6 +136,15 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			return nil, fmt.Errorf("failed to create HTTPRouteFilter/ConfigMap in Kubernetes: %w", err)
 		}
 
+		// Apply the SecurityPolicy BEFORE the route: a route serves traffic as
+		// soon as it exists, so it must never be live without its IP
+		// allowlist, JWT, API key or OIDC protection. Envoy Gateway attaches
+		// the policy once its target route appears.
+		if err := d.deploySecurityPolicy(ctx, route, domain, securityPolicyApply); err != nil {
+			log.Printf("Failed to create SecurityPolicy in Kubernetes: %v", err)
+			return nil, fmt.Errorf("failed to create SecurityPolicy in Kubernetes: %w", err)
+		}
+
 		// Create route in Kubernetes (HTTPRoute or GRPCRoute based on protocol)
 		if route.Protocol == models.RouteProtocolGRPC {
 			grpcRouteConfig := d.assembler.buildGRPCRouteConfig(route, domain)
@@ -151,10 +160,11 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			}
 		}
 
-		// Create SecurityPolicy if configured (Envoy Gateway extension - includes CORS + client IP authorization)
-		if err := d.deploySecurityPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to create SecurityPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to create SecurityPolicy in Kubernetes: %w", err)
+		// Remove a SecurityPolicy the route no longer has, only now that the
+		// route itself no longer expects it.
+		if err := d.deploySecurityPolicy(ctx, route, domain, securityPolicyRemove); err != nil {
+			log.Printf("Failed to remove SecurityPolicy in Kubernetes: %v", err)
+			return nil, fmt.Errorf("failed to remove SecurityPolicy in Kubernetes: %w", err)
 		}
 
 		// Deploy per-client routes only in client mode
@@ -208,6 +218,15 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			return nil, fmt.Errorf("failed to update HTTPRouteFilter/ConfigMap in Kubernetes: %w", err)
 		}
 
+		// Apply the SecurityPolicy BEFORE the route: a route serves traffic as
+		// soon as it exists, so it must never be live without its IP
+		// allowlist, JWT, API key or OIDC protection. Envoy Gateway attaches
+		// the policy once its target route appears.
+		if err := d.deploySecurityPolicy(ctx, route, domain, securityPolicyApply); err != nil {
+			log.Printf("Failed to update SecurityPolicy in Kubernetes: %v", err)
+			return nil, fmt.Errorf("failed to update SecurityPolicy in Kubernetes: %w", err)
+		}
+
 		// Update route in Kubernetes (HTTPRoute or GRPCRoute based on protocol)
 		if route.Protocol == models.RouteProtocolGRPC {
 			grpcRouteConfig := d.assembler.buildGRPCRouteConfig(route, domain)
@@ -223,10 +242,11 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			}
 		}
 
-		// Update SecurityPolicy if configured (Envoy Gateway extension - includes CORS + client IP authorization)
-		if err := d.deploySecurityPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to update SecurityPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to update SecurityPolicy in Kubernetes: %w", err)
+		// Remove a SecurityPolicy the route no longer has, only now that the
+		// route itself no longer expects it.
+		if err := d.deploySecurityPolicy(ctx, route, domain, securityPolicyRemove); err != nil {
+			log.Printf("Failed to remove SecurityPolicy in Kubernetes: %v", err)
+			return nil, fmt.Errorf("failed to remove SecurityPolicy in Kubernetes: %w", err)
 		}
 
 		// Deploy per-client routes only in client mode

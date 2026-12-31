@@ -1877,7 +1877,7 @@ func TestBuildEnvoyExtensionPolicy_Lua_Inline(t *testing.T) {
 		t.Fatal("expected non-nil")
 	}
 	spec := eep.Object["spec"].(map[string]interface{})
-	lua := spec["lua"].([]map[string]interface{})
+	lua := specMaps(t, spec["lua"])
 	if len(lua) != 1 {
 		t.Fatal("expected 1 lua config")
 	}
@@ -1905,7 +1905,7 @@ func TestBuildEnvoyExtensionPolicy_Lua_ValueRef(t *testing.T) {
 	}
 	eep := kubernetes.BuildEnvoyExtensionPolicy(config)
 	spec := eep.Object["spec"].(map[string]interface{})
-	lua := spec["lua"].([]map[string]interface{})
+	lua := specMaps(t, spec["lua"])
 	vr := lua[0]["valueRef"].(map[string]interface{})
 	if vr["kind"] != "ConfigMap" {
 		t.Error("valueRef kind wrong")
@@ -1935,7 +1935,7 @@ func TestBuildEnvoyExtensionPolicy_Wasm_HTTP(t *testing.T) {
 	}
 	eep := kubernetes.BuildEnvoyExtensionPolicy(config)
 	spec := eep.Object["spec"].(map[string]interface{})
-	wasm := spec["wasm"].([]map[string]interface{})
+	wasm := specMaps(t, spec["wasm"])
 	if len(wasm) != 1 {
 		t.Fatal("expected 1 wasm")
 	}
@@ -1978,7 +1978,7 @@ func TestBuildEnvoyExtensionPolicy_Wasm_Image(t *testing.T) {
 	}
 	eep := kubernetes.BuildEnvoyExtensionPolicy(config)
 	spec := eep.Object["spec"].(map[string]interface{})
-	wasm := spec["wasm"].([]map[string]interface{})
+	wasm := specMaps(t, spec["wasm"])
 	code := wasm[0]["code"].(map[string]interface{})
 	img := code["image"].(map[string]interface{})
 	if img["url"] != "oci://registry.example.com/wasm:v1" {
@@ -4116,7 +4116,7 @@ func TestBuildEnvoyExtensionPolicy_Wasm_ImageWithPullSecret(t *testing.T) {
 		t.Fatal("expected non-nil")
 	}
 	spec := eep.Object["spec"].(map[string]interface{})
-	wasms := spec["wasm"].([]map[string]interface{})
+	wasms := specMaps(t, spec["wasm"])
 	if len(wasms) != 1 {
 		t.Fatal("expected 1 wasm entry")
 	}
@@ -4316,10 +4316,10 @@ func TestBuildEnvoyExtensionPolicy_ExtProc_WithLuaAndWasm(t *testing.T) {
 	assert.Contains(t, spec, "wasm", "should contain wasm")
 	assert.Contains(t, spec, "extProc", "should contain extProc")
 
-	luaList := spec["lua"].([]map[string]interface{})
+	luaList := specMaps(t, spec["lua"])
 	assert.Len(t, luaList, 1)
 
-	wasmList := spec["wasm"].([]map[string]interface{})
+	wasmList := specMaps(t, spec["wasm"])
 	assert.Len(t, wasmList, 1)
 
 	extProcList := spec["extProc"].([]interface{})
@@ -4369,7 +4369,7 @@ func TestBuildEnvoyExtensionPolicy_ExtProc_WithWaf(t *testing.T) {
 	assert.Contains(t, spec, "wasm")
 	assert.Contains(t, spec, "extProc")
 
-	wasmList := spec["wasm"].([]map[string]interface{})
+	wasmList := specMaps(t, spec["wasm"])
 	assert.Len(t, wasmList, 1)
 	assert.Equal(t, "waf", wasmList[0]["name"])
 
@@ -4464,7 +4464,7 @@ func TestBuildEnvoyExtensionPolicy_ExtProcOnly(t *testing.T) {
 	assert.Equal(t, true, entry["failOpen"])
 
 	// targetRefs
-	targetRefs := spec["targetRefs"].([]map[string]interface{})
+	targetRefs := specMaps(t, spec["targetRefs"])
 	require.Len(t, targetRefs, 1)
 	assert.Equal(t, "gateway.networking.k8s.io", targetRefs[0]["group"])
 	assert.Equal(t, "HTTPRoute", targetRefs[0]["kind"])
