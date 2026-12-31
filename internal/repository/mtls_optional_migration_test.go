@@ -23,23 +23,39 @@ func TestMigration000053_ClearsOptionalWithMatchers(t *testing.T) {
 		return domainID
 	}
 
-	withSAN := seed(`{"mtls":{"enabled":true,"optional":true,"sanWhitelist":[{"type":"DNS","value":"a.example"}]}}`)
-	withHash := seed(`{"mtls":{"enabled":true,"optional":true,"hashWhitelist":["abababababababababababababababababababababababababababababababab"]}}`)
-	noMatchers := seed(`{"mtls":{"enabled":true,"optional":true}}`)
+	withSAN := seed(`{"clientConnection":{"bufferLimit":"32Ki"},"mtls":{"enabled":true,"optional":true,"caCerts":[{"id":"ca-1","name":"root","secretName":"root-ca"}],"sanWhitelist":[{"type":"DNS","value":"a.example"}]}}`)
+	withHash := seed(`{"mtls":{"enabled":true,"optional":true,"sanWhitelist":null,"hashWhitelist":["abababababababababababababababababababababababababababababababab"]}}`)
+
+	// Rows the migration must leave exactly as they are.
+	untouched := map[string]string{
+		"no matchers":      `{"mtls":{"enabled":true,"optional":true}}`,
+		"no mtls key":      `{"clientConnection":{"bufferLimit":"32Ki"}}`,
+		"empty arrays":     `{"mtls":{"enabled":true,"optional":true,"sanWhitelist":[],"hashWhitelist":[]}}`,
+		"null whitelists":  `{"mtls":{"enabled":true,"optional":true,"sanWhitelist":null,"hashWhitelist":null}}`,
+		"required already": `{"mtls":{"enabled":true,"optional":false,"sanWhitelist":null}}`,
+	}
+	untouchedIDs := map[string]uuid.UUID{}
+	for name, config := range untouched {
+		untouchedIDs[name] = seed(config)
+	}
 
 	up, err := os.ReadFile("../../migrations/000053_mtls_optional_with_matchers.up.sql")
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(string(up)).Error)
 
-	optional := func(domainID uuid.UUID) string {
+	stored := func(domainID uuid.UUID) string {
 		var value string
 		require.NoError(t, db.Raw(
-			`SELECT config->'mtls'->>'optional' FROM client_traffic_policies WHERE domain_id = ?`,
+			`SELECT config::text FROM client_traffic_policies WHERE domain_id = ?`,
 			domainID).Scan(&value).Error)
 		return value
 	}
 
-	assert.Equal(t, "false", optional(withSAN))
-	assert.Equal(t, "false", optional(withHash))
-	assert.Equal(t, "true", optional(noMatchers))
+	// Only mtls.optional changes; the rest of the config survives.
+	assert.JSONEq(t, `{"clientConnection":{"bufferLimit":"32Ki"},"mtls":{"enabled":true,"optional":false,"caCerts":[{"id":"ca-1","name":"root","secretName":"root-ca"}],"sanWhitelist":[{"type":"DNS","value":"a.example"}]}}`, stored(withSAN))
+	assert.JSONEq(t, `{"mtls":{"enabled":true,"optional":false,"sanWhitelist":null,"hashWhitelist":["abababababababababababababababababababababababababababababababab"]}}`, stored(withHash))
+
+	for name, id := range untouchedIDs {
+		assert.JSONEq(t, untouched[name], stored(id), name)
+	}
 }
