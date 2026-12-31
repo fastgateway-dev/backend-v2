@@ -192,6 +192,22 @@ jobs:
           # against a not-yet-ready limiter and observe non-enforcement
           # (no 429) instead of a clean infra error. Name confirmed against
           # envoyproxy/gateway's ratelimit.InfraName ("envoy-ratelimit").
+          #
+          # `rollout status` fails at once with NotFound if the Deployment
+          # doesn't exist yet, so first wait for envoy-gateway to create it.
+          # On EG 1.10.1 it appears a few seconds after envoy-gateway is
+          # ready (the rate-limit service now requires client certificates,
+          # so its TLS material is set up first); on 1.9 it was already there.
+          for i in $(seq 1 90); do
+            kubectl -n envoy-gateway-system get deployment/envoy-ratelimit >/dev/null 2>&1 && break
+            if [ "$i" -eq 90 ]; then
+              echo "envoy-ratelimit Deployment was not created within 180s" >&2
+              kubectl -n envoy-gateway-system get deployments,pods >&2 || true
+              kubectl -n envoy-gateway-system logs deployment/envoy-gateway --tail=50 >&2 || true
+              exit 1
+            fi
+            sleep 2
+          done
           kubectl -n envoy-gateway-system rollout status deployment/envoy-ratelimit --timeout=180s
 
       # e2e/testdata/certificate/*.key is gitignored (only *.crt is
