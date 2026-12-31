@@ -23,6 +23,17 @@ func TestLuaBannedGlobal(t *testing.T) {
 		{`local s = [=[ ]] ]=] getfenv(1)`, "getfenv"},
 		{`local x = t[a[1]] getfenv(1)`, "getfenv"},
 		{`local x = 5 - -1 getfenv(1)`, "getfenv"},
+		{`x = newproxy(true)`, "newproxy"},
+		{`module = 1`, "module"},
+		{`local x = 1 module = 1`, "module"},
+		{"local x\nmodule = 1", "module"},
+		{`local t = {} module = 1`, "module"},
+		{`local t = { module }`, "module"},
+		{`local t = { a == 1, module == 2 }`, "module"},
+		{`local t = { f = function() module("x") end }`, "module"},
+		{`function module() end`, "module"},
+		{`local function f(a) end getfenv(a)`, "getfenv"},
+		{`for k in pairs(t) do setfenv(k, {}) end`, "setfenv"},
 	}
 	for _, tc := range banned {
 		name, found := LuaBannedGlobal(tc.script)
@@ -51,6 +62,27 @@ func TestLuaBannedGlobal(t *testing.T) {
 		`t . module = 2`,
 		"t.\n-- c\nmodule = 2",
 		`obj:newproxy()`,
+		// Locals, parameters and loop variables shadow the global.
+		`local module = {} module.x = 1 return module`,
+		`local module, x = 1, 2 print(module)`,
+		`local x, module = 1, 2 print(module)`,
+		`local module <const> = {} return module`,
+		`local x <const>, module = 1, 2 return module`,
+		`local function module() end module()`,
+		`function f(module) return module end`,
+		`local function f(a, module) return module end`,
+		`function t.a:b(module) return module end`,
+		`local f = function(..., module) return module end`,
+		`for module in pairs(t) do print(module) end`,
+		`for k, module in pairs(t) do print(module) end`,
+		`for module = 1, 10 do print(module) end`,
+		`module("x") local module`,
+		// Table-constructor keys.
+		`local t = { module = 1 }`,
+		`local t = { a = 1, module = 2 }`,
+		`local t = { a = 1; module = 2 }`,
+		"local t = {\n  -- c\n  module\n  = 2 }",
+		`local t = { f(1, 2), module = { getfenv = 3 } }`,
 	}
 	for _, script := range allowed {
 		name, found := LuaBannedGlobal(script)
