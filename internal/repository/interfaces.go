@@ -143,6 +143,8 @@ type DomainRepositoryInterface interface {
 	ExistsByHostname(projectID uuid.UUID, hostname string) (bool, error)
 	ListByTemplateID(templateID uuid.UUID) ([]models.Domain, error)
 	CountByProjectID(projectID uuid.UUID) (int, error)
+	// CountRoutes returns how many routes the domain still has.
+	CountRoutes(domainID uuid.UUID) (int64, error)
 	ListByManagedCertificateID(certID uuid.UUID) ([]models.Domain, error)
 	ListByManagedCertificateIDs(certIDs []uuid.UUID) ([]models.Domain, error)
 }
@@ -247,6 +249,23 @@ type ProjectRepositoryInterface interface {
 	IsAdmin(projectID, userID uuid.UUID) (bool, error)
 	Count() (int, error)
 	FindByConnectionType(connectionType string) (*models.Project, error)
+	// CountDeployedResources counts the project's children that put objects
+	// in a cluster (or a control-plane Certificate), so Delete can refuse
+	// while any remain.
+	CountDeployedResources(projectID uuid.UUID) (ProjectResourceCounts, error)
+}
+
+// ProjectResourceCounts is what a project still has deployed. A project is
+// only empty when every count is zero.
+type ProjectResourceCounts struct {
+	Domains             int64
+	Streams             int64
+	ManagedCertificates int64
+}
+
+// Empty reports whether nothing is left.
+func (c ProjectResourceCounts) Empty() bool {
+	return c.Domains == 0 && c.Streams == 0 && c.ManagedCertificates == 0
 }
 
 // RouteListFilters carries optional filters for project-scoped route listing.

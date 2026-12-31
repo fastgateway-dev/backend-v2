@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // helpers -----------------------------------------------------------------
@@ -1581,6 +1582,8 @@ func TestCreateDomain_WithDNS_EnableFailureIsBestEffort(t *testing.T) {
 // on the DNS side effect.
 func expectDomainTeardownMocks(domainRepo *mocks.MockDomainRepository, settingsRepo *mocks.MockDomainSettingsRepository, k8sMock *mocks.MockKubernetesService, domain *models.Domain) {
 	domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+	domainRepo.On("CountRoutes", domain.ID).Return(int64(0), nil)
+	settingsRepo.On("GetByDomainID", domain.ID).Return(nil, gorm.ErrRecordNotFound).Maybe()
 	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, domain.ProjectID, domain.Namespace, domain.K8sGatewayName+"-btp").Return(nil)
 	k8sMock.On("DeleteBackend", mock.Anything, domain.ProjectID, domain.Namespace, mock.Anything).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, domain.ProjectID, domain.Namespace, domain.K8sGatewayName+"-eep").Return(nil)
@@ -1619,13 +1622,14 @@ func TestDomainService_Delete_TearsDownDNSRecord(t *testing.T) {
 	assert.Equal(t, domain.ProjectID, dnsMock.deleteProjects[0])
 }
 
-// TestDomainService_Delete_DNSTeardownFailureIsBestEffort verifies a DNS
-// teardown failure does not block domain deletion, matching the best-effort
-// style of the other teardowns in Delete (e.g. DeleteGateway/
-// DeleteClientTrafficPolicy already log-and-continue on error).
-func TestDomainService_Delete_DNSTeardownFailureIsBestEffort(t *testing.T) {
+// TestDomainService_Delete_DNSTeardownFailureKeepsDomain verifies a DNS
+// teardown failure stops the delete before the Gateway and keeps the domain
+// row: deleting the Gateway first would free its load-balancer address while
+// the live record still points at it, and deleting the row would forget the
+// record for good. The error is ErrClusterCleanup so the handler answers 502.
+func TestDomainService_Delete_DNSTeardownFailureKeepsDomain(t *testing.T) {
 	svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
-	dnsMock := &mockDNSEnabler{deleteErr: errors.New("k8s boom")}
+	dnsMock := &mockDNSEnabler{deleteErr: errors.New("provider boom")}
 	svc.SetDNSRecords(dnsMock)
 
 	domain := &models.Domain{
@@ -1638,11 +1642,110 @@ func TestDomainService_Delete_DNSTeardownFailureIsBestEffort(t *testing.T) {
 
 	err := svc.Delete(domain.ID)
 
-	require.NoError(t, err)
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	assert.Contains(t, err.Error(), "provider boom")
 	if !dnsMock.deleteCalled {
-		t.Fatal("expected DNSRecordManager.Delete to be attempted even though it fails")
+		t.Fatal("expected DNSRecordManager.Delete to be attempted")
 	}
-	domainRepo.AssertExpectations(t)
+	k8sMock.AssertNotCalled(t, "DeleteGateway", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
+}
+
+// TestDomainService_Delete_RefusesWhileRoutesRemain verifies the guard:
+// deleting the domain row would cascade its routes away without removing
+// their HTTPRoutes, policies and Backends from the cluster.
+func TestDomainService_Delete_RefusesWhileRoutesRemain(t *testing.T) {
+	svc, domainRepo, _, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: kubernetes.FastGatewayNamespace}
+	domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+	domainRepo.On("CountRoutes", domain.ID).Return(int64(2), nil)
+
+	err := svc.Delete(domain.ID)
+
+	require.ErrorIs(t, err, services.ErrDomainHasRoutes)
+	k8sMock.AssertNotCalled(t, "DeleteGateway", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
+}
+
+// TestDomainService_Delete_CountRoutesErrorFailsClosed: an unknown route
+// count must not be read as zero.
+func TestDomainService_Delete_CountRoutesErrorFailsClosed(t *testing.T) {
+	svc, domainRepo, _, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: kubernetes.FastGatewayNamespace}
+	domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+	domainRepo.On("CountRoutes", domain.ID).Return(int64(0), errors.New("db down"))
+
+	err := svc.Delete(domain.ID)
+
+	require.Error(t, err)
+	k8sMock.AssertNotCalled(t, "DeleteGateway", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
+}
+
+// TestDomainService_Delete_GatewayFailureKeepsDomainAndPolicies verifies a
+// failed Gateway delete keeps the row (ErrClusterCleanup) and leaves the
+// domain-level policies in place, so the Gateway never keeps serving without
+// them.
+func TestDomainService_Delete_GatewayFailureKeepsDomainAndPolicies(t *testing.T) {
+	svc, domainRepo, _, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: kubernetes.FastGatewayNamespace}
+	domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+	domainRepo.On("CountRoutes", domain.ID).Return(int64(0), nil)
+	k8sMock.On("DeleteGateway", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw").Return(errors.New("apiserver unreachable"))
+
+	err := svc.Delete(domain.ID)
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	k8sMock.AssertNotCalled(t, "DeleteClientTrafficPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	k8sMock.AssertNotCalled(t, "DeleteEnvoyExtensionPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	k8sMock.AssertNotCalled(t, "DeleteBackendTrafficPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
+}
+
+// TestDomainService_Delete_PolicyFailureKeepsDomain verifies any later step
+// failing still keeps the row, after every other step has run.
+func TestDomainService_Delete_PolicyFailureKeepsDomain(t *testing.T) {
+	svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: kubernetes.FastGatewayNamespace}
+	domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+	domainRepo.On("CountRoutes", domain.ID).Return(int64(0), nil)
+	settingsRepo.On("GetByDomainID", domain.ID).Return(nil, gorm.ErrRecordNotFound)
+	k8sMock.On("DeleteGateway", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw").Return(nil)
+	k8sMock.On("DeleteClientTrafficPolicy", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-ctp").Return(errors.New("ctp boom"))
+	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-eep").Return(nil)
+	k8sMock.On("DeleteBackend", mock.Anything, domain.ProjectID, domain.Namespace, mock.Anything).Return(nil)
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-btp").Return(nil)
+
+	err := svc.Delete(domain.ID)
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	assert.Contains(t, err.Error(), "ctp boom")
+	k8sMock.AssertCalled(t, "DeleteBackendTrafficPolicy", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-btp")
+	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
+}
+
+// TestDomainService_Delete_RemovesMTLSCASecrets verifies the CA Secrets the
+// domain uploaded are deleted with it: its settings row is the only record
+// of their names.
+func TestDomainService_Delete_RemovesMTLSCASecrets(t *testing.T) {
+	svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: kubernetes.FastGatewayNamespace}
+	settingsRepo.On("GetByDomainID", domain.ID).Return(&models.DomainSettings{
+		DomainID: domain.ID,
+		Config: models.DomainSettingsConfig{MTLS: &models.DomainMTLSConfig{
+			Enabled: true,
+			CACerts: []models.MTLSCACert{{ID: "a", SecretName: "test-gw-ca-a"}, {ID: "b", SecretName: "test-gw-ca-b"}},
+		}},
+	}, nil)
+	expectDomainTeardownMocks(domainRepo, settingsRepo, k8sMock, domain)
+	k8sMock.On("DeleteSecret", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-ca-a").Return(nil)
+	k8sMock.On("DeleteSecret", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-ca-b").Return(nil)
+
+	require.NoError(t, svc.Delete(domain.ID))
+
+	k8sMock.AssertCalled(t, "DeleteSecret", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-ca-a")
+	k8sMock.AssertCalled(t, "DeleteSecret", mock.Anything, domain.ProjectID, domain.Namespace, "test-gw-ca-b")
+	domainRepo.AssertCalled(t, "Delete", domain.ID)
 }
 
 // TestDomainService_Delete_NoDNSRecordsWired verifies Delete still succeeds
@@ -1738,4 +1841,41 @@ func TestCreateDomain_WithDNS_MissingOrBadZoneFailsCreate(t *testing.T) {
 
 	domainRepo.AssertNotCalled(t, "Create", mock.Anything)
 	assert.False(t, dnsMock.checkCalled, "missing/bad zone id rejects before CheckCollision")
+}
+
+// TestDomainService_RemoveDomainMTLSCA_SecretFailureKeepsCA: the settings
+// entry is the only record of the CA Secret's name, so a failed Secret delete
+// keeps it (ErrClusterCleanup) instead of dropping it and leaving the Secret
+// behind for good.
+func TestDomainService_RemoveDomainMTLSCA_SecretFailureKeepsCA(t *testing.T) {
+	svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "gw", Namespace: kubernetes.FastGatewayNamespace}
+	domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+	settingsRepo.On("GetByDomainID", domain.ID).Return(&models.DomainSettings{
+		DomainID: domain.ID,
+		Config: models.DomainSettingsConfig{MTLS: &models.DomainMTLSConfig{
+			Enabled: true,
+			CACerts: []models.MTLSCACert{{ID: "a", SecretName: "gw-ca-a"}},
+		}},
+	}, nil)
+	k8sMock.On("DeleteSecret", mock.Anything, domain.ProjectID, domain.Namespace, "gw-ca-a").Return(errors.New("apiserver down"))
+
+	_, err := svc.RemoveDomainMTLSCA(context.Background(), domain.ID, "a")
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	settingsRepo.AssertNotCalled(t, "Upsert", mock.Anything)
+}
+
+// TestDomainService_Delete_SettingsReadErrorKeepsDomain: settings that could
+// not be read may still name CA Secrets, so the row is kept.
+func TestDomainService_Delete_SettingsReadErrorKeepsDomain(t *testing.T) {
+	svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
+	domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: kubernetes.FastGatewayNamespace}
+	settingsRepo.On("GetByDomainID", domain.ID).Return(nil, errors.New("db down"))
+	expectDomainTeardownMocks(domainRepo, settingsRepo, k8sMock, domain)
+
+	err := svc.Delete(domain.ID)
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
 }

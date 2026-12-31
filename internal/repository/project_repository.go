@@ -58,6 +58,22 @@ func (r *ProjectRepository) GetByIDWithCounts(id uuid.UUID) (*models.Project, er
 	return &project, nil
 }
 
+// CountDeployedResources counts the project's domains, streams and managed
+// certificates.
+func (r *ProjectRepository) CountDeployedResources(projectID uuid.UUID) (ProjectResourceCounts, error) {
+	var c ProjectResourceCounts
+	if err := r.db.Model(&models.Domain{}).Where("project_id = ?", projectID).Count(&c.Domains).Error; err != nil {
+		return c, err
+	}
+	if err := r.db.Model(&models.Stream{}).Where("project_id = ?", projectID).Count(&c.Streams).Error; err != nil {
+		return c, err
+	}
+	if err := r.db.Model(&models.ManagedCertificate{}).Where("project_id = ?", projectID).Count(&c.ManagedCertificates).Error; err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
 // List lists projects with pagination
 func (r *ProjectRepository) List(page, limit int) ([]models.Project, int64, error) {
 	var projects []models.Project

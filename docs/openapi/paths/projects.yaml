@@ -89,16 +89,36 @@ projects_{projectId}:
   delete:
     tags: [Projects]
     summary: Delete project (Owner or Project Admin)
+    description: >-
+      Fails with 409 while the project still has domains, streams or managed
+      certificates: deleting the project would drop their records while their
+      Gateways, routes, Secrets and Certificates keep running in the cluster.
+      Delete those first. `force=true` (system owner only) deletes the project
+      anyway and leaves everything it deployed in the cluster, untracked; it is
+      meant for a cluster that is gone for good.
     operationId: deleteProject
     security:
       - bearerAuth: []
     parameters:
       - $ref: '../components/parameters.yaml#/projectId'
+      - name: force
+        in: query
+        required: false
+        description: Skip the empty-project check and leave the project's cluster objects behind. System owner only.
+        schema:
+          type: boolean
+          default: false
     responses:
       '204':
         description: Project deleted
       '403':
         $ref: '../components/responses.yaml#/Forbidden'
+      '409':
+        description: Project still has domains, streams or managed certificates
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
 
 test-connection:
   post:

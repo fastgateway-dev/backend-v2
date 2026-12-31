@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	approvalpkg "github.com/fastgateway-dev/backend-v2/internal/approval"
+	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -757,15 +758,17 @@ func (s *ManagedCertificateService) HasUsableExportGrant(certID, userID uuid.UUI
 }
 
 // Delete removes a managed certificate. It refuses to delete a certificate
-// that is still attached to one or more domains (ErrCertificateInUse, mapped
-// by the handler to 409) -- checked BEFORE any deletion happens, so a
-// referenced certificate is left fully intact. Once the referential guard
-// passes, the DB row is deleted (the certificate_distributions row cascades
-// via its ON DELETE CASCADE FK -- see migration 000042, no explicit
-// DistRepo delete needed), followed by best-effort cluster cleanup: the
-// cert-manager leaf Certificate CRD and the pushed tenant TLS Secret.
-// Cleanup failures are logged, not returned -- the row is already gone and
-// the user's delete action succeeded.
+// that is still attached to one or more domains or a client
+// (ErrCertificateInUse, mapped by the handler to 409) -- checked BEFORE any
+// deletion happens, so a referenced certificate is left fully intact.
+//
+// Cluster cleanup comes before the row: the cert-manager leaf Certificate CRD
+// and the pushed tenant TLS Secret are only known through this row, so a
+// failure keeps it and returns ErrClusterCleanup for a retry. The row is first
+// moved out of ready/issuing so the certdist controller, which only
+// distributes ready and issuing certificates, does not push the Secret back
+// between the cleanup and the row delete. Deleting the row cascades its
+// certificate_distributions row (migration 000042).
 func (s *ManagedCertificateService) Delete(id uuid.UUID) error {
 	cert, err := s.repo.GetByID(id)
 	if err != nil {
@@ -786,19 +789,31 @@ func (s *ManagedCertificateService) Delete(id uuid.UUID) error {
 		return err
 	}
 
-	if err := s.repo.Delete(id); err != nil {
-		return err
+	cert.Status = models.ManagedCertStatusError
+	cert.StatusMessage = "Deleting"
+	if err := s.repo.Update(cert); err != nil {
+		return fmt.Errorf("mark certificate deleting: %w", err)
 	}
 
 	ctx := context.Background()
+	var steps cleanup.Errors
 	if err := s.controlPlane.Delete(ctx, kubernetes.CertManagerCertificateGVR, cert.Config.CertificateName, true); err != nil {
 		log.Printf("managed certificate %s: failed to delete leaf Certificate CRD %q: %v", id, cert.Config.CertificateName, err)
+		steps.Add("Certificate "+cert.Config.CertificateName, err)
 	}
 	if err := s.tenantSecrets.DeleteSecret(ctx, cert.ProjectID, kubernetes.FastGatewayNamespace, cert.Config.SecretName); err != nil {
 		log.Printf("managed certificate %s: failed to delete tenant TLS secret %q: %v", id, cert.Config.SecretName, err)
+		steps.Add("TLS Secret "+cert.Config.SecretName, err)
+	}
+	if err := steps.Err(); err != nil {
+		cert.StatusMessage = "Delete failed, retry it: " + err.Error()
+		if uerr := s.repo.Update(cert); uerr != nil {
+			log.Printf("managed certificate %s: failed to record delete failure: %v", id, uerr)
+		}
+		return err
 	}
 
-	return nil
+	return s.repo.Delete(id)
 }
 
 // Status reads the live cert-manager Certificate for cert id and reports

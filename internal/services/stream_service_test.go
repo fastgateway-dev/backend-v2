@@ -624,13 +624,18 @@ func TestStreamDelete_DeletesGateway(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{s.ID}, e.store.deleted)
 }
 
-func TestStreamDelete_GatewayDeleteFailureStillDeletesRow(t *testing.T) {
+// TestStreamDelete_GatewayDeleteFailureKeepsRow: the row is the only record
+// of the Gateway, so a failed Gateway delete keeps it (ErrClusterCleanup ->
+// 502) and the delete can be retried.
+func TestStreamDelete_GatewayDeleteFailureKeepsRow(t *testing.T) {
 	e := newGatewayEnv(t)
 	s := e.seed(models.StreamPorts{{Transport: "TCP", Port: 5432}})
 	e.applier.EXPECT().DeleteGateway(mock.Anything, e.projectID, "ns", "str-db").Return(errors.New("boom")).Once()
 
-	require.NoError(t, e.svc.Delete(s.ID))
-	assert.Equal(t, []uuid.UUID{s.ID}, e.store.deleted)
+	err := e.svc.Delete(s.ID)
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	assert.Empty(t, e.store.deleted)
 }
 
 // statusWriteFailingStore fails UpdateStatus once armed, to model a DB outage that

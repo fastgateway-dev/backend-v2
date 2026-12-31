@@ -270,6 +270,11 @@ deploy:
   post:
     tags: [Routes]
     summary: Deploy approved route to Kubernetes
+    description: >-
+      For an approved delete, the route's HTTPRoute/GRPCRoute is removed first,
+      then its policies, Backends and per-client routes, and only then the
+      route. If any removal fails the route stays approved (502) and deploying
+      again retries the delete.
     operationId: deployRoute
     security:
       - bearerAuth: []
@@ -294,6 +299,8 @@ deploy:
         $ref: '../components/responses.yaml#/Forbidden'
       '404':
         $ref: '../components/responses.yaml#/NotFound'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 route-versions:
   get:

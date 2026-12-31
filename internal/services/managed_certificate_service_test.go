@@ -636,11 +636,10 @@ func TestManagedCertificateService_Delete_InUseReturnsError(t *testing.T) {
 }
 
 // TestManagedCertificateService_Delete_NoReferences_CleansUpCluster covers
-// the happy path: no referencing domains, so the row is deleted and
-// best-effort cluster cleanup (leaf Certificate CRD + tenant TLS Secret) is
-// invoked with the right GVR/name/namespace. One of the cleanup calls
-// returns an error, which must not fail the overall Delete -- the row is
-// already gone and the user's action succeeded.
+// the happy path: no referencing domains, so the cert is first moved out of
+// ready/issuing (the certdist controller only pushes those, so it cannot put
+// the Secret back), the leaf Certificate CRD and tenant TLS Secret are
+// deleted with the right GVR/name/namespace, and only then the row.
 func TestManagedCertificateService_Delete_NoReferences_CleansUpCluster(t *testing.T) {
 	repo := new(mocks.MockManagedCertificateRepository)
 	issuerRepo := new(mocks.MockCertificateIssuerRepository)
@@ -659,24 +658,73 @@ func TestManagedCertificateService_Delete_NoReferences_CleansUpCluster(t *testin
 	cert := &models.ManagedCertificate{
 		ID:        certID,
 		ProjectID: projectID,
+		Status:    models.ManagedCertStatusReady,
 		Config: models.ManagedCertConfig{
 			CertificateName: "cert-" + certID.String(),
 			SecretName:      "cert-" + certID.String(),
 		},
 	}
+	var order []string
 	repo.On("GetByID", certID).Return(cert, nil)
 	domainRepo.On("ListByManagedCertificateID", certID).Return(nil, nil)
-	repo.On("Delete", certID).Return(nil)
-	applier.On("Delete", mock.Anything, kubernetes.CertManagerCertificateGVR, "cert-"+certID.String(), true).Return(errors.New("crd not found"))
-	tenantSecrets.On("DeleteSecret", mock.Anything, projectID, kubernetes.FastGatewayNamespace, "cert-"+certID.String()).Return(nil)
+	repo.On("Update", mock.MatchedBy(func(c *models.ManagedCertificate) bool {
+		return c.ID == certID && c.Status != models.ManagedCertStatusReady && c.Status != models.ManagedCertStatusIssuing
+	})).Run(func(mock.Arguments) { order = append(order, "mark") }).Return(nil).Once()
+	applier.On("Delete", mock.Anything, kubernetes.CertManagerCertificateGVR, "cert-"+certID.String(), true).
+		Run(func(mock.Arguments) { order = append(order, "crd") }).Return(nil)
+	tenantSecrets.On("DeleteSecret", mock.Anything, projectID, kubernetes.FastGatewayNamespace, "cert-"+certID.String()).
+		Run(func(mock.Arguments) { order = append(order, "secret") }).Return(nil)
+	repo.On("Delete", certID).Run(func(mock.Arguments) { order = append(order, "row") }).Return(nil)
 
 	err := svc.Delete(certID)
 
 	require.NoError(t, err)
+	assert.Equal(t, []string{"mark", "crd", "secret", "row"}, order)
 	repo.AssertExpectations(t)
 	domainRepo.AssertExpectations(t)
 	applier.AssertExpectations(t)
 	tenantSecrets.AssertExpectations(t)
+}
+
+// TestManagedCertificateService_Delete_CleanupFailureKeepsRow: a failed
+// cluster cleanup keeps the row (the only record of the CRD and Secret
+// names) and returns ErrClusterCleanup, after still trying every step and
+// recording the failure on the cert.
+func TestManagedCertificateService_Delete_CleanupFailureKeepsRow(t *testing.T) {
+	repo := new(mocks.MockManagedCertificateRepository)
+	issuerRepo := new(mocks.MockCertificateIssuerRepository)
+	grantRepo := new(mocks.MockIssuerProjectGrantRepository)
+	projectRepo := new(mocks.MockProjectRepository)
+	applier := new(mocks.MockCertInfraApplier)
+	distRepo := new(mocks.MockCertificateDistributionRepository)
+	domainRepo := new(mocks.MockDomainRepository)
+	tenantSecrets := new(mocks.MockTenantSecretDeleter)
+	submitter := &fakeCertApprovalSubmitter{}
+
+	svc := newTestManagedCertificateService(repo, issuerRepo, grantRepo, projectRepo, applier, submitter, distRepo, domainRepo, tenantSecrets)
+
+	certID := uuid.New()
+	projectID := uuid.New()
+	cert := &models.ManagedCertificate{
+		ID:        certID,
+		ProjectID: projectID,
+		Status:    models.ManagedCertStatusReady,
+		Config:    models.ManagedCertConfig{CertificateName: "cert-x", SecretName: "cert-x"},
+	}
+	repo.On("GetByID", certID).Return(cert, nil)
+	domainRepo.On("ListByManagedCertificateID", certID).Return(nil, nil)
+	repo.On("Update", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
+	applier.On("Delete", mock.Anything, kubernetes.CertManagerCertificateGVR, "cert-x", true).Return(errors.New("control plane down"))
+	tenantSecrets.On("DeleteSecret", mock.Anything, projectID, kubernetes.FastGatewayNamespace, "cert-x").Return(nil)
+
+	err := svc.Delete(certID)
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	assert.Contains(t, err.Error(), "control plane down")
+	tenantSecrets.AssertExpectations(t)
+	repo.AssertNotCalled(t, "Delete", mock.Anything)
+	assert.Contains(t, cert.StatusMessage, "Delete failed")
+	assert.NotEqual(t, models.ManagedCertStatusReady, cert.Status)
 }
 
 // TestManagedCertificateService_Delete_ClientInUseReturnsError covers the
@@ -760,6 +808,7 @@ func TestManagedCertificateService_Delete_NoClientNoDomain_Proceeds(t *testing.T
 	repo.On("GetByID", certID).Return(cert, nil)
 	domainRepo.On("ListByManagedCertificateID", certID).Return(nil, nil)
 	clientRepo.On("GetByManagedCertificateID", certID).Return(nil, gorm.ErrRecordNotFound)
+	repo.On("Update", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
 	repo.On("Delete", certID).Return(nil)
 	applier.On("Delete", mock.Anything, kubernetes.CertManagerCertificateGVR, "cert-"+certID.String(), true).Return(nil)
 	tenantSecrets.On("DeleteSecret", mock.Anything, projectID, kubernetes.FastGatewayNamespace, "cert-"+certID.String()).Return(nil)

@@ -482,3 +482,29 @@ func TestProjectNamespaceService_EnsureReferenceGrant_CleansStaleRG(t *testing.T
 	err := svc.EnsureReferenceGrant(nsID)
 	require.NoError(t, err)
 }
+
+// TestProjectNamespaceService_Delete_ReferenceGrantFailureKeepsRow: the row
+// is the only record that this ReferenceGrant exists, so a failed delete
+// keeps it (ErrClusterCleanup -> 502) for a retry.
+func TestProjectNamespaceService_Delete_ReferenceGrantFailureKeepsRow(t *testing.T) {
+	svc, mockNSRepo, _, _, mockK8s := newTestProjectNamespaceServiceWithK8s()
+	nsID, projectID := uuid.New(), uuid.New()
+	mockNSRepo.On("GetByID", nsID).Return(&models.ProjectNamespace{ID: nsID, ProjectID: projectID, Namespace: "apps", ReferenceGrantCreated: true}, nil)
+	mockK8s.On("DeleteReferenceGrant", mock.Anything, projectID, "apps", mock.Anything).Return(errors.New("forbidden"))
+
+	err := svc.Delete(nsID)
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	mockNSRepo.AssertNotCalled(t, "Delete", nsID)
+}
+
+func TestProjectNamespaceService_Delete_ReferenceGrantGoneDeletesRow(t *testing.T) {
+	svc, mockNSRepo, _, _, mockK8s := newTestProjectNamespaceServiceWithK8s()
+	nsID, projectID := uuid.New(), uuid.New()
+	mockNSRepo.On("GetByID", nsID).Return(&models.ProjectNamespace{ID: nsID, ProjectID: projectID, Namespace: "apps", ReferenceGrantCreated: true}, nil)
+	mockK8s.On("DeleteReferenceGrant", mock.Anything, projectID, "apps", mock.Anything).Return(nil)
+	mockNSRepo.On("Delete", nsID).Return(nil)
+
+	require.NoError(t, svc.Delete(nsID))
+	mockNSRepo.AssertExpectations(t)
+}

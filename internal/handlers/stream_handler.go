@@ -53,6 +53,8 @@ func streamError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrStreamNotFound), errors.Is(err, services.ErrStreamTemplateNotFound), errors.Is(err, services.ErrStreamTemplateWrongProject):
 		// Cross-project template references are reported as not-found.
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrClusterCleanup):
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	}

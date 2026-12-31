@@ -234,7 +234,7 @@ func (h *ClientHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.clientService.Delete(c.Request.Context(), id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(cleanupStatus(err, http.StatusInternalServerError), gin.H{"error": err.Error()})
 		return
 	}
 

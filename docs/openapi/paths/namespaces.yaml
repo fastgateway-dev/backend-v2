@@ -92,6 +92,8 @@ namespaces_{id}:
     responses:
       '204':
         description: Namespace removed
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 ensure-reference-grant:
   post:

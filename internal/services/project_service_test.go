@@ -8,6 +8,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -175,11 +176,59 @@ func TestProjectService_Delete(t *testing.T) {
 	svc, mockRepo := newTestProjectService()
 
 	id := uuid.New()
+	mockRepo.On("CountDeployedResources", id).Return(repository.ProjectResourceCounts{}, nil)
 	mockRepo.On("Delete", id).Return(nil)
 
 	err := svc.Delete(id)
 
 	require.NoError(t, err)
+	mockRepo.AssertExpectations(t)
+}
+
+// TestProjectService_Delete_RefusesWhileResourcesRemain: deleting the project
+// row would cascade its domains, streams and certificates away while every
+// Gateway, route, Secret and cert-manager Certificate they deployed keeps
+// running in the cluster with nothing tracking it.
+func TestProjectService_Delete_RefusesWhileResourcesRemain(t *testing.T) {
+	cases := map[string]repository.ProjectResourceCounts{
+		"domains":      {Domains: 1},
+		"streams":      {Streams: 2},
+		"certificates": {ManagedCertificates: 1},
+	}
+	for name, counts := range cases {
+		t.Run(name, func(t *testing.T) {
+			svc, mockRepo := newTestProjectService()
+			id := uuid.New()
+			mockRepo.On("CountDeployedResources", id).Return(counts, nil)
+
+			err := svc.Delete(id)
+
+			require.ErrorIs(t, err, services.ErrProjectNotEmpty)
+			mockRepo.AssertNotCalled(t, "Delete", id)
+		})
+	}
+}
+
+func TestProjectService_Delete_CountErrorFailsClosed(t *testing.T) {
+	svc, mockRepo := newTestProjectService()
+	id := uuid.New()
+	mockRepo.On("CountDeployedResources", id).Return(repository.ProjectResourceCounts{}, errors.New("db down"))
+
+	err := svc.Delete(id)
+
+	require.Error(t, err)
+	mockRepo.AssertNotCalled(t, "Delete", id)
+}
+
+// TestProjectService_ForceDelete_SkipsGuard: the escape hatch for a cluster
+// that is gone for good removes the row without counting.
+func TestProjectService_ForceDelete_SkipsGuard(t *testing.T) {
+	svc, mockRepo := newTestProjectService()
+	id := uuid.New()
+	mockRepo.On("Delete", id).Return(nil)
+
+	require.NoError(t, svc.ForceDelete(id))
+	mockRepo.AssertNotCalled(t, "CountDeployedResources", id)
 	mockRepo.AssertExpectations(t)
 }
 
@@ -235,6 +284,7 @@ func TestProjectService_Delete_Error(t *testing.T) {
 	svc, mockRepo := newTestProjectService()
 
 	id := uuid.New()
+	mockRepo.On("CountDeployedResources", id).Return(repository.ProjectResourceCounts{}, nil)
 	mockRepo.On("Delete", id).Return(errors.New("db error"))
 
 	err := svc.Delete(id)

@@ -1083,3 +1083,5 @@ func TestGenerateAPIKeyClientResourceYAMLs_CategorizeErrorPropagates(t *testing.
 	assert.Contains(t, err.Error(), "illegal base64")
 	assert.Nil(t, got)
 }
+
+func (r *failopenDomainRepo) CountRoutes(uuid.UUID) (int64, error) { return 0, nil }

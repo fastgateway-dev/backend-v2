@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
@@ -76,17 +77,16 @@ func (d *routeDeploy) deleteDirectResponse(ctx context.Context, route *models.Ro
 	hrfName := kubernetes.HTTPRouteFilterName(route.K8sRouteName)
 	cmName := route.K8sRouteName + "-dr-cm"
 
-	// Delete HTTPRouteFilter
+	var errs []error
 	if err := d.k8sRoutes.DeleteHTTPRouteFilter(ctx, domain.ProjectID, domain.Namespace, hrfName); err != nil {
 		log.Printf("Warning: failed to delete HTTPRouteFilter %s: %v", hrfName, err)
+		errs = append(errs, fmt.Errorf("HTTPRouteFilter %s: %w", hrfName, err))
 	}
-
-	// Delete ConfigMap
 	if err := d.k8sRoutes.DeleteDirectResponseConfigMap(ctx, domain.ProjectID, domain.Namespace, cmName); err != nil {
 		log.Printf("Warning: failed to delete ConfigMap %s: %v", cmName, err)
+		errs = append(errs, fmt.Errorf("ConfigMap %s: %w", cmName, err))
 	}
-
-	return nil
+	return errors.Join(errs...)
 }
 
 // deployBackends creates or updates Backend CRDs for external backends,

@@ -435,3 +435,7 @@ func (m *approvalCharTestAttachmentRepo) ListActiveByClientIDWithHeaderAuth(clie
 // internal/approval/traversal_test.go
 // TestEngine_RejectStage_CompleterErrorPropagates, which is this test with
 // the assertion inverted. (Task 8.)
+
+func (r *approvalCharTestProjectRepo) CountDeployedResources(uuid.UUID) (repository.ProjectResourceCounts, error) {
+	return repository.ProjectResourceCounts{}, nil
+}

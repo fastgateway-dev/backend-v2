@@ -5401,6 +5401,66 @@ func (_c *MockDomainRepository_CountByProjectID_Call) RunAndReturn(run func(proj
 	return _c
 }
 
+// CountRoutes provides a mock function for the type MockDomainRepository
+func (_mock *MockDomainRepository) CountRoutes(domainID uuid.UUID) (int64, error) {
+	ret := _mock.Called(domainID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountRoutes")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) (int64, error)); ok {
+		return returnFunc(domainID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) int64); ok {
+		r0 = returnFunc(domainID)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(uuid.UUID) error); ok {
+		r1 = returnFunc(domainID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockDomainRepository_CountRoutes_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountRoutes'
+type MockDomainRepository_CountRoutes_Call struct {
+	*mock.Call
+}
+
+// CountRoutes is a helper method to define mock.On call
+//   - domainID uuid.UUID
+func (_e *MockDomainRepository_Expecter) CountRoutes(domainID any) *MockDomainRepository_CountRoutes_Call {
+	return &MockDomainRepository_CountRoutes_Call{Call: _e.mock.On("CountRoutes", domainID)}
+}
+
+func (_c *MockDomainRepository_CountRoutes_Call) Run(run func(domainID uuid.UUID)) *MockDomainRepository_CountRoutes_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 uuid.UUID
+		if args[0] != nil {
+			arg0 = args[0].(uuid.UUID)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockDomainRepository_CountRoutes_Call) Return(n int64, err error) *MockDomainRepository_CountRoutes_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockDomainRepository_CountRoutes_Call) RunAndReturn(run func(domainID uuid.UUID) (int64, error)) *MockDomainRepository_CountRoutes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Create provides a mock function for the type MockDomainRepository
 func (_mock *MockDomainRepository) Create(domain *models.Domain) error {
 	ret := _mock.Called(domain)
@@ -9677,6 +9737,66 @@ func (_c *MockProjectRepository_Count_Call) Return(n int, err error) *MockProjec
 }
 
 func (_c *MockProjectRepository_Count_Call) RunAndReturn(run func() (int, error)) *MockProjectRepository_Count_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountDeployedResources provides a mock function for the type MockProjectRepository
+func (_mock *MockProjectRepository) CountDeployedResources(projectID uuid.UUID) (repository.ProjectResourceCounts, error) {
+	ret := _mock.Called(projectID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountDeployedResources")
+	}
+
+	var r0 repository.ProjectResourceCounts
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) (repository.ProjectResourceCounts, error)); ok {
+		return returnFunc(projectID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) repository.ProjectResourceCounts); ok {
+		r0 = returnFunc(projectID)
+	} else {
+		r0 = ret.Get(0).(repository.ProjectResourceCounts)
+	}
+	if returnFunc, ok := ret.Get(1).(func(uuid.UUID) error); ok {
+		r1 = returnFunc(projectID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockProjectRepository_CountDeployedResources_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountDeployedResources'
+type MockProjectRepository_CountDeployedResources_Call struct {
+	*mock.Call
+}
+
+// CountDeployedResources is a helper method to define mock.On call
+//   - projectID uuid.UUID
+func (_e *MockProjectRepository_Expecter) CountDeployedResources(projectID any) *MockProjectRepository_CountDeployedResources_Call {
+	return &MockProjectRepository_CountDeployedResources_Call{Call: _e.mock.On("CountDeployedResources", projectID)}
+}
+
+func (_c *MockProjectRepository_CountDeployedResources_Call) Run(run func(projectID uuid.UUID)) *MockProjectRepository_CountDeployedResources_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 uuid.UUID
+		if args[0] != nil {
+			arg0 = args[0].(uuid.UUID)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockProjectRepository_CountDeployedResources_Call) Return(projectResourceCounts repository.ProjectResourceCounts, err error) *MockProjectRepository_CountDeployedResources_Call {
+	_c.Call.Return(projectResourceCounts, err)
+	return _c
+}
+
+func (_c *MockProjectRepository_CountDeployedResources_Call) RunAndReturn(run func(projectID uuid.UUID) (repository.ProjectResourceCounts, error)) *MockProjectRepository_CountDeployedResources_Call {
 	_c.Call.Return(run)
 	return _c
 }

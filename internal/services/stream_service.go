@@ -421,8 +421,8 @@ func (s *StreamService) List(projectID uuid.UUID) ([]models.Stream, error) {
 }
 
 // Delete removes a stream, refusing while it still has routes. Its Gateway is
-// deleted first; a failure there is logged, not returned, so the row can still
-// be removed (the Gateway is then an orphan an operator can clean up).
+// deleted first; a failure there keeps the row and returns ErrClusterCleanup,
+// so the delete can be retried instead of leaving a Gateway nothing tracks.
 func (s *StreamService) Delete(id uuid.UUID) error {
 	stream, err := s.getStream(id)
 	if err != nil {
@@ -437,6 +437,7 @@ func (s *StreamService) Delete(id uuid.UUID) error {
 	}
 	if err := s.k8sGateways.DeleteGateway(context.Background(), stream.ProjectID, stream.Namespace, stream.K8sGatewayName); err != nil && !k8serrors.IsNotFound(err) {
 		log.Printf("Failed to delete Stream Gateway %s/%s: %v", stream.Namespace, stream.K8sGatewayName, err)
+		return fmt.Errorf("%w: delete Gateway %s: %w", ErrClusterCleanup, stream.K8sGatewayName, err)
 	}
 	return s.streamRepo.Delete(id)
 }

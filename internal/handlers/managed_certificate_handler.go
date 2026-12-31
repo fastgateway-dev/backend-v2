@@ -423,7 +423,7 @@ func (h *ManagedCertificateHandler) Delete(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": "certificate is attached to one or more domains or clients; detach it first"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(cleanupStatus(err, http.StatusInternalServerError), gin.H{"error": err.Error()})
 		return
 	}
 

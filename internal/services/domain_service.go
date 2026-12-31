@@ -17,12 +17,14 @@ import (
 	"strings"
 
 	"github.com/fastgateway-dev/backend-v2/internal/ai"
+	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"github.com/fastgateway-dev/backend-v2/internal/cluster"
 	"github.com/fastgateway-dev/backend-v2/internal/domainplan"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // DomainService handles domain business logic
@@ -758,62 +760,89 @@ func (s *DomainService) DetachCertificate(domainID, projectID uuid.UUID) (*model
 	return domain, nil
 }
 
-// Delete deletes a domain
+// ErrDomainHasRoutes is returned by Delete while the domain still has routes.
+// Deleting the domain row cascades the route rows away, but nothing deletes
+// their HTTPRoutes, policies and Backends; they would stay in the cluster and
+// re-attach to any later Gateway with the same name (it is derived from the
+// hostname). Routes must be deleted first, through their approval flow.
+var ErrDomainHasRoutes = errors.New("domain still has routes; delete its routes first")
+
+// Delete deletes a domain: its cluster objects and DNS record first, then its
+// rows. Any cleanup failure keeps every row and returns ErrClusterCleanup, so
+// the delete can be retried; removing the rows first would forget objects
+// that are still deployed (a Gateway that keeps serving, a DNS record that
+// keeps pointing at its address). Every step treats "already gone" as done.
 func (s *DomainService) Delete(id uuid.UUID) error {
 	domain, err := s.domainRepo.GetByID(id)
 	if err != nil {
 		return err
 	}
 
+	routes, err := s.domainRepo.CountRoutes(id)
+	if err != nil {
+		return fmt.Errorf("count domain routes: %w", err)
+	}
+	if routes > 0 {
+		return ErrDomainHasRoutes
+	}
+
 	ctx := context.Background()
+	var steps cleanup.Errors
 
-	// Delete domain-level BackendTrafficPolicy from K8s and DB
-	btpName := domain.K8sGatewayName + "-btp"
-	if err := s.k8sPolicies.DeleteBackendTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, btpName); err != nil {
-		log.Printf("Failed to delete domain BackendTrafficPolicy from Kubernetes: %v", err)
-	}
-	_ = s.btpRepo.DeleteByDomainID(id)
-
-	// Delete domain-level EnvoyExtensionPolicy from K8s and DB
-	eepName := domain.K8sGatewayName + "-eep"
-	extProcBackendName := kubernetes.GenerateExtProcBackendNameForDomain(domain.K8sGatewayName)
-	_ = s.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extProcBackendName)
-	if err := s.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName); err != nil {
-		log.Printf("Failed to delete domain EnvoyExtensionPolicy from Kubernetes: %v", err)
-	}
-	_ = s.extPolicyRepo.DeleteByDomainID(id)
-
-	// Delete gateway-specific resources from Kubernetes
-	ctpName := domain.K8sGatewayName + "-ctp"
-	if err := s.k8sGateways.DeleteClientTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, ctpName); err != nil {
-		log.Printf("Failed to delete ClientTrafficPolicy from Kubernetes: %v", err)
-		// Continue with deletion even if K8s deletion fails
-	}
-
-	// Delete domain settings from database if exists
-	_ = s.settingsRepo.DeleteByDomainID(id)
-
-	// Best-effort: tear down the domain's managed DNS record (the live
-	// provider record + DB row), the same way the K8s teardowns above are
-	// best-effort. Only possible when dnsRecords was wired (see
-	// SetDNSRecords -- nil outside a cluster). Without this step the
-	// DomainDNSRecord row would cascade away with the domain while its live
-	// provider record is never cleaned up, orphaning it forever. A failure
-	// here must not block domain deletion: the Gateway and every other
-	// domain resource are already gone or on their way out.
+	// DNS goes first, and its failure stops the delete before the Gateway:
+	// once the Gateway is gone its load-balancer address can be handed to
+	// someone else, and a record still pointing at it would send this
+	// hostname's traffic there. Only possible when dnsRecords was wired (see
+	// SetDNSRecords -- nil outside a cluster).
 	if s.dnsRecords != nil {
 		if err := s.dnsRecords.Delete(id, domain.ProjectID); err != nil {
 			log.Printf("Failed to delete DNS record for domain %s: %v", id, err)
+			return cleanup.Wrap(fmt.Errorf("DNS record: %w", err))
 		}
 	}
 
-	// Delete Gateway from Kubernetes
+	// The Gateway goes before the domain-level policies attached to it, so a
+	// failure never leaves it serving without them.
 	if err := s.k8sGateways.DeleteGateway(ctx, domain.ProjectID, domain.Namespace, domain.K8sGatewayName); err != nil {
 		log.Printf("Failed to delete Gateway from Kubernetes: %v", err)
-		// Continue with database deletion even if K8s deletion fails
+		steps.Add("Gateway", err)
+	} else {
+		ctpName := domain.K8sGatewayName + "-ctp"
+		steps.Add("ClientTrafficPolicy", s.k8sGateways.DeleteClientTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, ctpName))
+
+		eepName := domain.K8sGatewayName + "-eep"
+		steps.Add("EnvoyExtensionPolicy", s.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName))
+		extProcBackendName := kubernetes.GenerateExtProcBackendNameForDomain(domain.K8sGatewayName)
+		steps.Add("ext-proc Backend", s.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extProcBackendName))
+
+		btpName := domain.K8sGatewayName + "-btp"
+		steps.Add("BackendTrafficPolicy", s.k8sPolicies.DeleteBackendTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, btpName))
+
+		// mTLS CA Secrets the domain uploaded; only its settings row knows
+		// their names.
+		settings, err := s.settingsRepo.GetByDomainID(id)
+		switch {
+		case err == nil && settings.Config.MTLS != nil:
+			for _, ca := range settings.Config.MTLS.CACerts {
+				steps.Add("mTLS CA Secret "+ca.SecretName, s.k8sSecrets.DeleteSecret(ctx, domain.ProjectID, domain.Namespace, ca.SecretName))
+			}
+		case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
+			// Unread settings are not "no CA Secrets".
+			steps.Add("read domain settings", err)
+		}
 	}
 
-	// Sync ReferenceGrants after deleting K8s resources
+	if err := steps.Err(); err != nil {
+		log.Printf("Domain %s delete kept its rows: %v", id, err)
+		return err
+	}
+
+	// Everything deployed is gone; the rows may follow. These cascade with
+	// the domain row too, but are removed explicitly as before.
+	_ = s.btpRepo.DeleteByDomainID(id)
+	_ = s.extPolicyRepo.DeleteByDomainID(id)
+	_ = s.settingsRepo.DeleteByDomainID(id)
+
 	projectID := domain.ProjectID
 	domainNamespace := domain.Namespace
 

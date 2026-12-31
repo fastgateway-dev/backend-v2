@@ -535,8 +535,33 @@ func (s *ProjectService) Update(id uuid.UUID, input *UpdateProjectInput) (*model
 	return project, nil
 }
 
-// Delete deletes a project
+// ErrProjectNotEmpty is returned by Delete while the project still has
+// domains, streams or managed certificates. Deleting the project row cascades
+// their rows away without removing any of their cluster objects (Gateways,
+// routes, policies, Secrets, cert-manager Certificates), which would keep
+// running with nothing left that tracks them.
+var ErrProjectNotEmpty = errors.New("project still has domains, streams or certificates; delete them first")
+
+// Delete deletes a project once it has nothing deployed left: its domains,
+// streams and managed certificates must be deleted first, each through its
+// own delete, which removes its cluster objects.
 func (s *ProjectService) Delete(id uuid.UUID) error {
+	counts, err := s.projectRepo.CountDeployedResources(id)
+	if err != nil {
+		return fmt.Errorf("count project resources: %w", err)
+	}
+	if !counts.Empty() {
+		return fmt.Errorf("%w (domains: %d, streams: %d, certificates: %d)",
+			ErrProjectNotEmpty, counts.Domains, counts.Streams, counts.ManagedCertificates)
+	}
+	return s.projectRepo.Delete(id)
+}
+
+// ForceDelete deletes a project and everything it records without touching
+// its cluster: whatever it deployed stays there, untracked. It exists for a
+// cluster that is gone or unreachable for good, where the normal deletes
+// cannot finish; the handler restricts it to the system owner.
+func (s *ProjectService) ForceDelete(id uuid.UUID) error {
 	return s.projectRepo.Delete(id)
 }
 
