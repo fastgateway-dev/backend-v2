@@ -8,7 +8,7 @@ name: e2e
 #
 # This workflow plays two roles:
 #   1. On push/PR to main it runs the single newest supported pair -- Envoy
-#      Gateway 1.9.1 on Gateway API 1.6.1 -- as the representative smoke of
+#      Gateway 1.10.1 on Gateway API 1.6.1 -- as the representative smoke of
 #      the compatibility surface (the inputs default to that pair).
 #   2. It is a reusable workflow (workflow_call): e2e-compatibility.yml calls
 #      it once per supported Envoy Gateway / Gateway API pair to run the full
@@ -25,7 +25,7 @@ on:
       envoy-gateway-version:
         description: "Envoy Gateway version to install (without leading v)."
         type: string
-        default: "1.9.1"
+        default: "1.10.1"
       gateway-api-version:
         description: "Gateway API version whose CRDs to install (without leading v)."
         type: string
@@ -33,10 +33,10 @@ on:
 
 jobs:
   e2e:
-    # On push/PR the `inputs` context is empty, so `|| '1.9.1'` supplies the
+    # On push/PR the `inputs` context is empty, so `|| '1.10.1'` supplies the
     # default pair; when called via workflow_call the inputs carry the
     # matrix's versions.
-    name: E2E (Envoy Gateway ${{ inputs.envoy-gateway-version || '1.9.1' }})
+    name: E2E (Envoy Gateway ${{ inputs.envoy-gateway-version || '1.10.1' }})
     runs-on: ubuntu-latest
     # go test arms a fresh 10-minute-per-package timeout by default; -p 1
     # serializes packages but doesn't raise that timer, and
@@ -65,8 +65,8 @@ jobs:
     env:
       KIND_CLUSTER: fastgateway-e2e
       GATEWAY_API_VERSION: ${{ inputs.gateway-api-version || '1.6.1' }}
-      ENVOY_GATEWAY_VERSION: ${{ inputs.envoy-gateway-version || '1.9.1' }}
-      KIND_VERSION: "v0.29.0"
+      ENVOY_GATEWAY_VERSION: ${{ inputs.envoy-gateway-version || '1.10.1' }}
+      KIND_VERSION: "v0.33.0"
       CLOUD_PROVIDER_KIND_VERSION: "0.11.1"
       STEP_CLI_VERSION: "0.28.7"
     steps:
@@ -84,7 +84,7 @@ jobs:
           sudo mv /tmp/kind /usr/local/bin/kind
 
       - name: Create kind cluster
-        run: kind create cluster --name "$KIND_CLUSTER" --wait 120s
+        run: kind create cluster --name "$KIND_CLUSTER" --image kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0 --wait 120s
 
       # cloud-provider-kind gives Services of type LoadBalancer (which is
       # exactly what FastGateway's "default-public" domain template

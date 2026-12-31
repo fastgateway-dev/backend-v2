@@ -31,6 +31,7 @@ func TestCapabilityService_Has(t *testing.T) {
 		getter             fakeVersionGetter
 		streams, l4RouteV1 bool
 	}{
+		{"eg110 gw16", fakeVersionGetter{info: infoWith("1.10.1", "1.6.1")}, true, true},
 		{"eg19 gw16", fakeVersionGetter{info: infoWith("1.9.1", "1.6.1")}, true, true},
 		{"eg18 gw15", fakeVersionGetter{info: infoWith("1.8.4", "1.5.1")}, true, false},
 		{"eg17 gw14", fakeVersionGetter{info: infoWith("1.7.5", "1.4.1")}, false, false},

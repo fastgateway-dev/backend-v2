@@ -9,6 +9,7 @@ func TestL4Supported(t *testing.T) {
 		v    string
 		want bool
 	}{
+		{"1.10.1", true},
 		{"1.9.1", true},
 		{"1.8.4", true},
 		{"1.8.0", true},

@@ -11,10 +11,10 @@ type VersionPair struct {
 // SupportedVersionPairs are the (EG, GatewayAPI) combinations FastGateway has
 // been explicitly tested against. Add new pairs as new versions are validated.
 var SupportedVersionPairs = []VersionPair{
+	{EnvoyGateway: "1.10.1", GatewayAPI: "1.6.1"},
 	{EnvoyGateway: "1.9.1", GatewayAPI: "1.6.1"},
 	{EnvoyGateway: "1.8.4", GatewayAPI: "1.5.1"},
 	{EnvoyGateway: "1.7.0", GatewayAPI: "1.4.1"},
-	{EnvoyGateway: "1.6.2", GatewayAPI: "1.4.1"},
 }
 
 // VersionStatus is the compatibility classification of a detected version pair.

@@ -8,6 +8,7 @@ func TestEvaluate(t *testing.T) {
 		versions Versions
 		want     map[string]bool
 	}{
+		{"eg110 gw16 -> both v1/streams", Versions{"1.10.1", "1.6.1"}, map[string]bool{"streams": true, "l4RouteV1": true}},
 		{"eg19 gw16 -> both v1/streams", Versions{"1.9.1", "1.6.1"}, map[string]bool{"streams": true, "l4RouteV1": true}},
 		{"eg18 gw15 -> streams yes, l4 alpha", Versions{"1.8.4", "1.5.1"}, map[string]bool{"streams": true, "l4RouteV1": false}},
 		{"eg17 gw14 -> neither", Versions{"1.7.5", "1.4.1"}, map[string]bool{"streams": false, "l4RouteV1": false}},
