@@ -28,11 +28,6 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
-// RefreshTokenRequest represents the refresh token request body
-type RefreshTokenRequest struct {
-	RefreshToken string `json:"refreshToken" binding:"required"`
-}
-
 // CreateAPITokenRequest represents the create API token request body
 type CreateAPITokenRequest struct {
 	Name      string     `json:"name" binding:"required"`
@@ -59,30 +54,48 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
 	c.JSON(http.StatusOK, response)
 }
 
-// RefreshToken handles token refresh
+// RefreshToken exchanges the refresh cookie for a new access token, and
+// rotates the cookie. It takes no body: the refresh token is never visible to
+// page scripts.
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
-	var req RefreshTokenRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	secure := requestIsHTTPS(c, "")
+	refreshToken, err := c.Cookie(refreshCookieName)
+	if err != nil || refreshToken == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "not signed in"})
 		return
 	}
 
-	response, err := h.authService.RefreshToken(req.RefreshToken)
+	response, err := h.authService.RefreshToken(refreshToken)
 	if err != nil {
+		clearRefreshCookie(c, secure)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return
 	}
 
+	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, secure)
 	c.JSON(http.StatusOK, response)
 }
 
-// Logout handles user logout
+// Logout signs the user out everywhere: it revokes every access and refresh
+// token issued for them, on every device, and clears this browser's cookie.
+// API tokens are not affected.
 func (h *AuthHandler) Logout(c *gin.Context) {
-	// For JWT, logout is handled client-side by removing the token
-	// Here we could add token to a blocklist if needed
+	secure := requestIsHTTPS(c, "")
+	clearRefreshCookie(c, secure)
+
+	user := middleware.GetCurrentUser(c)
+	if user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not found"})
+		return
+	}
+	if err := h.authService.RevokeSessions(user.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to end sessions: " + err.Error()})
+		return
+	}
 	c.Status(http.StatusNoContent)
 }
 
@@ -195,12 +208,20 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	if err := h.authService.ChangePassword(user.ID, req.CurrentPassword, req.NewPassword); err != nil {
+	response, err := h.authService.ChangePassword(user.ID, req.CurrentPassword, req.NewPassword)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Password changed successfully"})
+	// Every other session of the user just ended; this one continues with
+	// the new tokens.
+	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
+	c.JSON(http.StatusOK, gin.H{
+		"message":     "Password changed successfully",
+		"accessToken": response.AccessToken,
+		"expiresAt":   response.ExpiresAt,
+	})
 }
 
 // GetAPITokenCapabilities returns API token feature status for the current user

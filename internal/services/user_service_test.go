@@ -233,3 +233,49 @@ func TestUserService_SeedDefaultAdmin_LookupError(t *testing.T) {
 	assert.EqualError(t, err, "db connection error")
 	mockRepo.AssertExpectations(t)
 }
+
+func TestUserService_Update_PasswordResetRevokesSessions(t *testing.T) {
+	mockRepo := new(mocks.MockUserRepository)
+	svc := services.NewUserService(mockRepo)
+
+	id := uuid.New()
+	mockRepo.On("GetByID", id).Return(&models.User{ID: id, IsActive: true}, nil)
+	mockRepo.On("Update", mock.AnythingOfType("*models.User")).Return(nil)
+	mockRepo.On("BumpTokenVersion", id).Return(1, nil).Once()
+
+	_, err := svc.Update(id, &services.UpdateUserInput{Password: "a-new-password"})
+
+	require.NoError(t, err)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestUserService_Update_DeactivateRevokesSessions(t *testing.T) {
+	mockRepo := new(mocks.MockUserRepository)
+	svc := services.NewUserService(mockRepo)
+
+	id := uuid.New()
+	inactive := false
+	mockRepo.On("GetByID", id).Return(&models.User{ID: id, IsActive: true}, nil)
+	mockRepo.On("Update", mock.AnythingOfType("*models.User")).Return(nil)
+	mockRepo.On("BumpTokenVersion", id).Return(1, nil).Once()
+
+	_, err := svc.Update(id, &services.UpdateUserInput{IsActive: &inactive})
+
+	require.NoError(t, err)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestUserService_Update_EmailOnlyKeepsSessions(t *testing.T) {
+	mockRepo := new(mocks.MockUserRepository)
+	svc := services.NewUserService(mockRepo)
+
+	id := uuid.New()
+	mockRepo.On("GetByID", id).Return(&models.User{ID: id, IsActive: true}, nil)
+	mockRepo.On("GetByEmail", "x@example.com").Return(nil, gorm.ErrRecordNotFound)
+	mockRepo.On("Update", mock.AnythingOfType("*models.User")).Return(nil)
+
+	_, err := svc.Update(id, &services.UpdateUserInput{Email: "x@example.com"})
+
+	require.NoError(t, err)
+	mockRepo.AssertNotCalled(t, "BumpTokenVersion", mock.Anything)
+}

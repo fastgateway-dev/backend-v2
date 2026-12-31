@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/handlers"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
@@ -299,6 +300,7 @@ func TestSSOHandler_Callback_Success(t *testing.T) {
 	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("http://localhost:3000")
+	mockSettings.On("GetRefreshTokenExpiry").Return(time.Hour)
 	result := &services.SSOCallbackResult{
 		AccessToken:  "access-token-123",
 		RefreshToken: "refresh-token-456",
@@ -315,10 +317,21 @@ func TestSSOHandler_Callback_Success(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusFound, w.Code)
-	loc := w.Header().Get("Location")
-	assert.Contains(t, loc, "login/callback")
-	assert.Contains(t, loc, "accessToken=access-token-123")
-	assert.Contains(t, loc, "refreshToken=refresh-token-456")
+	// No token in the URL: the refresh token goes in its HttpOnly cookie.
+	assert.Equal(t, "http://localhost:3000/login/callback", w.Header().Get("Location"))
+	var refresh *http.Cookie
+	for _, ck := range w.Result().Cookies() {
+		if ck.Name == "fg_refresh" {
+			refresh = ck
+		}
+	}
+	if assert.NotNil(t, refresh) {
+		assert.Equal(t, "refresh-token-456", refresh.Value)
+		assert.True(t, refresh.HttpOnly)
+		assert.Equal(t, http.SameSiteStrictMode, refresh.SameSite)
+		assert.Equal(t, "/api/v1/auth", refresh.Path)
+		assert.False(t, refresh.Secure, "plain-http base URL")
+	}
 	mockSSO.AssertExpectations(t)
 }
 

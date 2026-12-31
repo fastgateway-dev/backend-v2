@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"log"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -104,20 +105,36 @@ func (s *UserService) Update(id uuid.UUID, input *UpdateUserInput) (*models.User
 		user.Email = input.Email
 	}
 
+	// A password reset or a deactivation ends every session the user has:
+	// whoever held their tokens should not keep them.
+	revoke := false
+
 	if input.Password != "" {
 		passwordHash, err := HashPassword(input.Password)
 		if err != nil {
 			return nil, err
 		}
 		user.PasswordHash = &passwordHash
+		revoke = true
 	}
 
 	if input.IsActive != nil {
+		if user.IsActive && !*input.IsActive {
+			revoke = true
+		}
 		user.IsActive = *input.IsActive
 	}
 
 	if err := s.userRepo.Update(user); err != nil {
 		return nil, err
+	}
+
+	if revoke {
+		version, err := s.userRepo.BumpTokenVersion(user.ID)
+		if err != nil {
+			return nil, fmt.Errorf("user updated, but revoking their sessions failed: %w", err)
+		}
+		user.TokenVersion = version
 	}
 
 	return user, nil

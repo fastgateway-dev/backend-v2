@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/handlers"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
@@ -110,7 +111,7 @@ func TestAuthHandler_ChangePassword_Success(t *testing.T) {
 	h := handlers.NewAuthHandler(mockAuth)
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
-	mockAuth.On("ChangePassword", user.ID, "oldpass12", "newpass12").Return(nil)
+	mockAuth.On("ChangePassword", user.ID, "oldpass12", "newpass12").Return(&services.LoginResponse{AccessToken: "a", RefreshToken: "r", RefreshExpiresAt: time.Now().Add(time.Hour)}, nil)
 
 	body, _ := json.Marshal(map[string]string{"currentPassword": "oldpass12", "newPassword": "newpass12"})
 	w := httptest.NewRecorder()
@@ -176,8 +177,12 @@ func TestAuthHandler_Logout_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
 	h := handlers.NewAuthHandler(mockAuth)
 
+	user := &models.User{ID: uuid.New(), Username: "admin"}
+	mockAuth.On("RevokeSessions", user.ID).Return(nil).Once()
+
 	router := gin.New()
 	router.POST("/auth/logout", func(c *gin.Context) {
+		c.Set("user", user)
 		h.Logout(c)
 	})
 
@@ -186,6 +191,7 @@ func TestAuthHandler_Logout_Success(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNoContent, w.Code)
+	mockAuth.AssertExpectations(t)
 }
 
 func TestAuthHandler_RefreshToken_Success(t *testing.T) {
@@ -199,11 +205,10 @@ func TestAuthHandler_RefreshToken_Success(t *testing.T) {
 	}
 	mockAuth.On("RefreshToken", "old-refresh-token").Return(resp, nil)
 
-	body, _ := json.Marshal(map[string]string{"refreshToken": "old-refresh-token"})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request, _ = http.NewRequest("POST", "/auth/refresh", bytes.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request, _ = http.NewRequest("POST", "/auth/refresh", nil)
+	c.Request.AddCookie(&http.Cookie{Name: "fg_refresh", Value: "old-refresh-token"})
 
 	h.RefreshToken(c)
 
@@ -289,7 +294,23 @@ func TestAuthHandler_RefreshToken_InvalidToken(t *testing.T) {
 
 	mockAuth.On("RefreshToken", "bad-token").Return(nil, errors.New("invalid or expired refresh token"))
 
-	body, _ := json.Marshal(map[string]string{"refreshToken": "bad-token"})
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequest("POST", "/auth/refresh", nil)
+	c.Request.AddCookie(&http.Cookie{Name: "fg_refresh", Value: "bad-token"})
+
+	h.RefreshToken(c)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	mockAuth.AssertExpectations(t)
+}
+
+func TestAuthHandler_RefreshToken_NoCookieIgnoresBodyToken(t *testing.T) {
+	mockAuth := new(mocks.MockAuthService)
+	h := handlers.NewAuthHandler(mockAuth)
+
+	// A refresh token in the body is no longer read: only the cookie counts.
+	body, _ := json.Marshal(map[string]string{"refreshToken": "body-token"})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request, _ = http.NewRequest("POST", "/auth/refresh", bytes.NewReader(body))
@@ -298,23 +319,7 @@ func TestAuthHandler_RefreshToken_InvalidToken(t *testing.T) {
 	h.RefreshToken(c)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
-	mockAuth.AssertExpectations(t)
-}
-
-func TestAuthHandler_RefreshToken_BadBody(t *testing.T) {
-	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
-
-	// Empty body
-	body, _ := json.Marshal(map[string]string{})
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request, _ = http.NewRequest("POST", "/auth/refresh", bytes.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
-
-	h.RefreshToken(c)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	mockAuth.AssertNotCalled(t, "RefreshToken", mock.Anything)
 }
 
 func TestAuthHandler_GetCurrentUser_NoUser(t *testing.T) {
@@ -469,7 +474,7 @@ func TestAuthHandler_ChangePassword_WrongOldPassword(t *testing.T) {
 	h := handlers.NewAuthHandler(mockAuth)
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
-	mockAuth.On("ChangePassword", user.ID, "wrongpass", "newpass12").Return(errors.New("current password is incorrect"))
+	mockAuth.On("ChangePassword", user.ID, "wrongpass", "newpass12").Return(nil, errors.New("current password is incorrect"))
 
 	body, _ := json.Marshal(map[string]string{"currentPassword": "wrongpass", "newPassword": "newpass12"})
 	w := httptest.NewRecorder()

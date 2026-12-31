@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -97,20 +98,96 @@ func NewAuthService(deps AuthServiceDeps) *AuthService {
 	}
 }
 
+// Token types. An access token authenticates API calls; a refresh token is
+// only good for /auth/refresh. They are signed with the same secret, so the
+// type claim is what keeps a long-lived refresh token from being used as an
+// access token.
+const (
+	tokenTypeAccess  = "access"
+	tokenTypeRefresh = "refresh"
+)
+
 // Claims represents JWT claims
 type Claims struct {
 	UserID   string `json:"userId"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
+	// TokenType is tokenTypeAccess or tokenTypeRefresh. Tokens issued before
+	// it existed have none and are refused.
+	TokenType string `json:"typ"`
+	// TokenVersion must equal the user's current token_version.
+	TokenVersion int `json:"ver"`
 	jwt.RegisteredClaims
 }
 
-// LoginResponse represents the login response
+// LoginResponse represents the login response. The refresh token never goes
+// in a response body: handlers put it in an HttpOnly cookie.
 type LoginResponse struct {
-	AccessToken  string       `json:"accessToken"`
-	RefreshToken string       `json:"refreshToken"`
-	ExpiresAt    time.Time    `json:"expiresAt"`
-	User         *models.User `json:"user"`
+	AccessToken      string       `json:"accessToken"`
+	RefreshToken     string       `json:"-"`
+	RefreshExpiresAt time.Time    `json:"-"`
+	ExpiresAt        time.Time    `json:"expiresAt"`
+	User             *models.User `json:"user"`
+}
+
+var (
+	errInvalidToken = errors.New("invalid token")
+	errTokenRevoked = errors.New("token revoked")
+)
+
+// parseToken checks signature, expiry, type and version, and returns the
+// token's user. An unusable token returns errInvalidToken; a token from before
+// the user's last revocation returns errTokenRevoked; a lookup failure is
+// returned as is.
+func (s *AuthService) parseToken(tokenString, wantType string) (*models.User, error) {
+	claims := &Claims{}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
+		return []byte(s.config.JWTSecret), nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+	if err != nil || !token.Valid || claims.TokenType != wantType {
+		return nil, errInvalidToken
+	}
+
+	userID, err := uuid.Parse(claims.UserID)
+	if err != nil {
+		return nil, errInvalidToken
+	}
+
+	user, err := s.userRepo.GetByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.TokenVersion != claims.TokenVersion {
+		return nil, errTokenRevoked
+	}
+	return user, nil
+}
+
+// RevokeSessions ends every access and refresh token issued for the user so
+// far, on every device. API tokens are separate and stay valid.
+func (s *AuthService) RevokeSessions(userID uuid.UUID) error {
+	_, err := s.userRepo.BumpTokenVersion(userID)
+	return err
+}
+
+// issueTokens returns a fresh access and refresh token for the user's current
+// token version.
+func (s *AuthService) issueTokens(user *models.User) (*LoginResponse, error) {
+	accessToken, expiresAt, err := s.generateAccessToken(user)
+	if err != nil {
+		return nil, err
+	}
+	refreshToken, refreshExpiresAt, err := s.generateRefreshToken(user)
+	if err != nil {
+		return nil, err
+	}
+	return &LoginResponse{
+		AccessToken:      accessToken,
+		RefreshToken:     refreshToken,
+		RefreshExpiresAt: refreshExpiresAt,
+		ExpiresAt:        expiresAt,
+		User:             user,
+	}, nil
 }
 
 // Login authenticates a user and returns tokens
@@ -142,42 +219,19 @@ func (s *AuthService) Login(username, password string) (*LoginResponse, error) {
 		return nil, errors.New("invalid credentials")
 	}
 
-	accessToken, expiresAt, err := s.generateAccessToken(user)
-	if err != nil {
-		return nil, err
-	}
-
-	refreshToken, err := s.generateRefreshToken(user)
-	if err != nil {
-		return nil, err
-	}
-
-	return &LoginResponse{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
-		ExpiresAt:    expiresAt,
-		User:         user,
-	}, nil
+	return s.issueTokens(user)
 }
 
-// RefreshToken refreshes the access token
+// RefreshToken exchanges a valid refresh token for a new access and refresh
+// token. Only a refresh token of the user's current token version works.
 func (s *AuthService) RefreshToken(refreshToken string) (*LoginResponse, error) {
-	claims := &Claims{}
-	token, err := jwt.ParseWithClaims(refreshToken, claims, func(token *jwt.Token) (interface{}, error) {
-		return []byte(s.config.JWTSecret), nil
-	})
-
-	if err != nil || !token.Valid {
+	user, err := s.parseToken(refreshToken, tokenTypeRefresh)
+	switch {
+	case errors.Is(err, errInvalidToken):
 		return nil, errors.New("invalid refresh token")
-	}
-
-	userID, err := uuid.Parse(claims.UserID)
-	if err != nil {
-		return nil, errors.New("invalid user ID in token")
-	}
-
-	user, err := s.userRepo.GetByID(userID)
-	if err != nil {
+	case errors.Is(err, errTokenRevoked):
+		return nil, err
+	case err != nil:
 		return nil, errors.New("user not found")
 	}
 
@@ -185,41 +239,12 @@ func (s *AuthService) RefreshToken(refreshToken string) (*LoginResponse, error) 
 		return nil, errors.New("user account is disabled")
 	}
 
-	accessToken, expiresAt, err := s.generateAccessToken(user)
-	if err != nil {
-		return nil, err
-	}
-
-	newRefreshToken, err := s.generateRefreshToken(user)
-	if err != nil {
-		return nil, err
-	}
-
-	return &LoginResponse{
-		AccessToken:  accessToken,
-		RefreshToken: newRefreshToken,
-		ExpiresAt:    expiresAt,
-		User:         user,
-	}, nil
+	return s.issueTokens(user)
 }
 
 // ValidateToken validates a JWT token and returns the user
 func (s *AuthService) ValidateToken(tokenString string) (*models.User, error) {
-	claims := &Claims{}
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
-		return []byte(s.config.JWTSecret), nil
-	})
-
-	if err != nil || !token.Valid {
-		return nil, errors.New("invalid token")
-	}
-
-	userID, err := uuid.Parse(claims.UserID)
-	if err != nil {
-		return nil, errors.New("invalid user ID in token")
-	}
-
-	return s.userRepo.GetByID(userID)
+	return s.parseToken(tokenString, tokenTypeAccess)
 }
 
 // ValidateAPIToken validates an API token and returns the user
@@ -304,35 +329,46 @@ func HashPassword(password string) (string, error) {
 	return string(hash), nil
 }
 
-// ChangePassword changes a user's password after validating the current password
-func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassword string) error {
+// ChangePassword changes a user's password after validating the current
+// password. It revokes every session of the user, on every device, and
+// returns new tokens so the caller's own session carries on.
+func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassword string) (*LoginResponse, error) {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
-		return errors.New("user not found")
+		return nil, errors.New("user not found")
 	}
 
 	// Validate current password
 	if user.PasswordHash == nil {
-		return errors.New("password login not available for this account")
+		return nil, errors.New("password login not available for this account")
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(currentPassword)); err != nil {
-		return errors.New("current password is incorrect")
+		return nil, errors.New("current password is incorrect")
 	}
 
 	// Validate new password
 	if len(newPassword) < 8 {
-		return errors.New("new password must be at least 8 characters")
+		return nil, errors.New("new password must be at least 8 characters")
 	}
 
 	// Hash new password
 	newHash, err := HashPassword(newPassword)
 	if err != nil {
-		return errors.New("failed to hash password")
+		return nil, errors.New("failed to hash password")
 	}
 
-	// Update password
 	user.PasswordHash = &newHash
-	return s.userRepo.Update(user)
+	if err := s.userRepo.Update(user); err != nil {
+		return nil, err
+	}
+
+	version, err := s.userRepo.BumpTokenVersion(user.ID)
+	if err != nil {
+		return nil, fmt.Errorf("password changed, but revoking old sessions failed: %w", err)
+	}
+	user.TokenVersion = version
+
+	return s.issueTokens(user)
 }
 
 // GenerateTokensForUser generates access and refresh tokens for a given user.
@@ -343,7 +379,7 @@ func (s *AuthService) GenerateTokensForUser(user *models.User) (accessToken, ref
 		return "", "", err
 	}
 
-	refresh, err := s.generateRefreshToken(user)
+	refresh, _, err := s.generateRefreshToken(user)
 	if err != nil {
 		return "", "", err
 	}
@@ -356,9 +392,11 @@ func (s *AuthService) generateAccessToken(user *models.User) (string, time.Time,
 	// nothing is stored, so there is no second fallback to make here.
 	expiresAt := time.Now().Add(s.settings.GetJWTExpiry())
 	claims := &Claims{
-		UserID:   user.ID.String(),
-		Username: user.Username,
-		Role:     string(user.Role),
+		UserID:       user.ID.String(),
+		Username:     user.Username,
+		Role:         string(user.Role),
+		TokenType:    tokenTypeAccess,
+		TokenVersion: user.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -375,14 +413,16 @@ func (s *AuthService) generateAccessToken(user *models.User) (string, time.Time,
 	return tokenString, expiresAt, nil
 }
 
-func (s *AuthService) generateRefreshToken(user *models.User) (string, error) {
+func (s *AuthService) generateRefreshToken(user *models.User) (string, time.Time, error) {
 	// SystemSettingsService.GetRefreshTokenExpiry falls back to
 	// config.RefreshTokenExpiry when nothing is stored.
 	expiresAt := time.Now().Add(s.settings.GetRefreshTokenExpiry())
 	claims := &Claims{
-		UserID:   user.ID.String(),
-		Username: user.Username,
-		Role:     string(user.Role),
+		UserID:       user.ID.String(),
+		Username:     user.Username,
+		Role:         string(user.Role),
+		TokenType:    tokenTypeRefresh,
+		TokenVersion: user.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -391,7 +431,11 @@ func (s *AuthService) generateRefreshToken(user *models.User) (string, error) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(s.config.JWTSecret))
+	signed, err := token.SignedString([]byte(s.config.JWTSecret))
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return signed, expiresAt, nil
 }
 
 func generateRandomToken(length int) (string, error) {

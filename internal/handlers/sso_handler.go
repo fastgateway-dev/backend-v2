@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
@@ -112,11 +113,12 @@ func (h *SSOHandler) Callback(c *gin.Context) {
 		return
 	}
 
-	// Redirect to frontend callback page with tokens
-	redirectURL := fmt.Sprintf("%s/login/callback?accessToken=%s&refreshToken=%s",
-		h.getFrontendURL(), url.QueryEscape(result.AccessToken), url.QueryEscape(result.RefreshToken))
-
-	c.Redirect(http.StatusFound, redirectURL)
+	// Tokens never go in the URL, where they would land in browser history,
+	// proxy logs and Referer headers. The refresh token goes in its HttpOnly
+	// cookie; the callback page exchanges it for an access token.
+	expires := time.Now().Add(h.settingsService.GetRefreshTokenExpiry())
+	setRefreshCookie(c, result.RefreshToken, expires, requestIsHTTPS(c, h.getFrontendURL()))
+	c.Redirect(http.StatusFound, h.getFrontendURL()+"/login/callback")
 }
 
 // getFrontendURL returns the frontend URL for redirects

@@ -116,6 +116,10 @@ paths:
       tags:
         - Auth
       summary: Login with username and password
+      description: |
+        Returns a short-lived access token in the body. The refresh token is set as the `fg_refresh` cookie (HttpOnly,
+        SameSite=Strict, Path=/api/v1/auth, Secure when the browser used https).
+        It is never in the response body.
       operationId: login
       requestBody:
         required: true
@@ -126,6 +130,11 @@ paths:
       responses:
         '200':
           description: Login successful
+          headers:
+            Set-Cookie:
+              description: The `fg_refresh` refresh-token cookie.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -136,28 +145,50 @@ paths:
     post:
       tags:
         - Auth
-      summary: Logout and invalidate token
+      summary: Sign out everywhere
+      description: |
+        Revokes every access and refresh token issued for the current user, on
+        every device, and clears the `fg_refresh` cookie. API tokens are not
+        affected.
       operationId: logout
       security:
         - bearerAuth: []
       responses:
         '204':
-          description: Logout successful
+          description: Signed out; all of the user's sessions ended
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          description: Revoking the sessions failed; other copies of the user's tokens may still work
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/refresh:
     post:
       tags:
         - Auth
       summary: Refresh access token
+      description: |
+        Exchanges the `fg_refresh` cookie for a new access token and rotates the
+        cookie. Takes no body; a refresh token sent any other way is ignored.
+        Fails with 401, and clears the cookie, when the token is missing,
+        invalid, expired, or revoked by a logout or password change.
       operationId: refreshToken
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RefreshTokenRequest'
+      parameters:
+        - name: fg_refresh
+          in: cookie
+          required: true
+          schema:
+            type: string
       responses:
         '200':
           description: Token refreshed
+          headers:
+            Set-Cookie:
+              description: The rotated `fg_refresh` cookie.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -234,6 +265,10 @@ paths:
       tags:
         - Auth
       summary: Change password for current user
+      description: |
+        Ends every other session of the user, on every device. This session
+        continues: the response carries a new access token and rotates the
+        `fg_refresh` cookie.
       operationId: changePassword
       security:
         - bearerAuth: []
@@ -254,6 +289,11 @@ paths:
                   message:
                     type: string
                     example: Password changed successfully
+                  accessToken:
+                    type: string
+                  expiresAt:
+                    type: string
+                    format: date-time
         '400':
           description: Invalid request (wrong current password or weak new password)
           content:
@@ -338,7 +378,11 @@ paths:
       tags:
         - SSO
       summary: Handle SSO callback from identity provider
-      description: Processes the callback from the OIDC identity provider and redirects to frontend with tokens
+      description: |
+        Processes the callback from the OIDC identity provider. On success it
+        sets the `fg_refresh` refresh-token cookie and redirects to
+        `/login/callback`, which exchanges the cookie for an access token. No
+        token is ever put in the redirect URL.
       operationId: ssoCallback
       parameters:
         - name: code
@@ -363,7 +407,7 @@ paths:
           description: Error description from IdP
       responses:
         '302':
-          description: Redirect to frontend with tokens or error
+          description: Redirect to `/login/callback` (with the `fg_refresh` cookie set) or to `/login?error=...`
   /settings/sso:
     get:
       tags:
@@ -6309,27 +6353,18 @@ components:
           type: string
     LoginResponse:
       type: object
+      description: The refresh token is not here; it is set as the `fg_refresh` HttpOnly cookie.
       required:
         - accessToken
-        - refreshToken
         - expiresAt
       properties:
         accessToken:
-          type: string
-        refreshToken:
           type: string
         expiresAt:
           type: string
           format: date-time
         user:
           $ref: '#/components/schemas/User'
-    RefreshTokenRequest:
-      type: object
-      required:
-        - refreshToken
-      properties:
-        refreshToken:
-          type: string
     ChangePasswordRequest:
       type: object
       required:
