@@ -98,9 +98,23 @@ jobs:
           sudo nohup cloud-provider-kind > /tmp/cloud-provider-kind.log 2>&1 &
           sleep 3
 
+      # Same channel and apply mode as e2e.yml. cloud-provider-kind installs
+      # its own Gateway API CRDs, and the Envoy Gateway chart server-side
+      # applies its experimental-channel copy of them. A client-side
+      # standard-channel apply leaves cloud-provider-kind and
+      # kubectl-client-side-apply owning fields whose values differ from the
+      # chart's, so `helm install` fails with field-manager conflicts.
+      # Server-side applying the experimental bundle with --force-conflicts
+      # takes ownership with the values the chart sets, so its apply agrees.
       - name: Install Gateway API CRDs
         run: |
-          kubectl apply -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/standard-install.yaml"
+          MINOR="$(echo "$GATEWAY_API_VERSION" | cut -d. -f2)"
+          if [ "$MINOR" -ge 5 ]; then
+            kubectl apply --server-side --force-conflicts \
+              -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/experimental-install.yaml"
+          else
+            kubectl apply -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/standard-install.yaml"
+          fi
 
       # Minimal install: no Redis / rate-limit backend. The certificate
       # suite (e2e/suites/certificate/) does not exercise rate limiting,
