@@ -561,7 +561,7 @@ func TestDeploySecurityPolicy_ClientCountRepoErrorFailsDeployInsteadOfSkippingDe
 		assembler:          &routeAssembler{clientAttachmentRepo: attachRepo},
 	}
 
-	err := svc.deploySecurityPolicy(context.Background(), route, domain)
+	err := svc.deploySecurityPolicy(context.Background(), route, domain, securityPolicyApply)
 
 	require.Error(t, err,
 		"SINCE Phase 2G: the deploy must now fail loudly when the client-"+

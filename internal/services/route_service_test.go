@@ -6227,7 +6227,7 @@ func TestRouteService_Deploy_CreateHTTPRoute_K8sError(t *testing.T) {
 		Return(&models.Approval{Action: models.ApprovalActionCreate}, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
-	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
@@ -7196,7 +7196,7 @@ func TestRouteService_Deploy_Update_UpdateHTTPRouteError(t *testing.T) {
 		Return(&models.Approval{Action: models.ApprovalActionUpdate}, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
-	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
@@ -7233,7 +7233,7 @@ func TestRouteService_Deploy_Update_UpdateGRPCRouteError(t *testing.T) {
 		Return(&models.Approval{Action: models.ApprovalActionUpdate}, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
-	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))

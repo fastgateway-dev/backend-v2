@@ -93,8 +93,8 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 	}
 
 	spec := map[string]interface{}{
-		"targetRefs": []map[string]interface{}{
-			{
+		"targetRefs": []interface{}{
+			map[string]interface{}{
 				"group": config.TargetRef.Group,
 				"kind":  config.TargetRef.Kind,
 				"name":  config.TargetRef.Name,
@@ -105,7 +105,7 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 	hasContent := false
 
 	if len(config.Lua) > 0 {
-		luaConfigs := make([]map[string]interface{}, 0, len(config.Lua))
+		luaConfigs := make([]interface{}, 0, len(config.Lua))
 		for _, lua := range config.Lua {
 			luaMap := map[string]interface{}{
 				"type": lua.Type,
@@ -133,7 +133,7 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 	}
 
 	if len(config.Wasm) > 0 {
-		wasmConfigs := make([]map[string]interface{}, 0, len(config.Wasm))
+		wasmConfigs := make([]interface{}, 0, len(config.Wasm))
 		for _, wasm := range config.Wasm {
 			wasmMap := map[string]interface{}{
 				"name": wasm.Name,

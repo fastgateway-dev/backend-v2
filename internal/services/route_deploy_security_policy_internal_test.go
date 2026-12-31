@@ -176,31 +176,34 @@ func TestDeploySecurityPolicy_LookupFailureDoesNotDeleteLivePolicy(t *testing.T)
 	route, domain := secPolicyLookupFixtures()
 
 	dbErr := errors.New("dial tcp 10.0.0.5:5432: connect: connection refused")
-	policies := &secPolicyLookupTestPolicies{}
-	backends := &secPolicyLookupTestBackends{}
-	svc := secPolicyLookupService(&secPolicyLookupTestRepo{err: dbErr}, policies, backends)
+	// Both phases must refuse: the remove phase is the one that would delete.
+	for _, phase := range []securityPolicyPhase{securityPolicyApply, securityPolicyRemove} {
+		policies := &secPolicyLookupTestPolicies{}
+		backends := &secPolicyLookupTestBackends{}
+		svc := secPolicyLookupService(&secPolicyLookupTestRepo{err: dbErr}, policies, backends)
 
-	err := svc.deploySecurityPolicy(context.Background(), route, domain)
+		err := svc.deploySecurityPolicy(context.Background(), route, domain, phase)
 
-	// Deliberately t.Error, not t.Fatal: the delete assertion below is the
-	// heart of this test and must still run when this one fails.
-	if err == nil {
-		t.Error("expected an error when the SecurityPolicy lookup fails, got nil (deploy would report success)")
-	} else if !errors.Is(err, dbErr) {
-		t.Errorf("expected the repository error to be wrapped, got %v", err)
-	}
+		// Deliberately t.Error, not t.Fatal: the delete assertion below is the
+		// heart of this test and must still run when this one fails.
+		if err == nil {
+			t.Error("expected an error when the SecurityPolicy lookup fails, got nil (deploy would report success)")
+		} else if !errors.Is(err, dbErr) {
+			t.Errorf("expected the repository error to be wrapped, got %v", err)
+		}
 
-	// The defect, asserted directly: a transient lookup failure must never
-	// reach the delete branch. Deleting here strips OIDC/JWT/API-key/IP
-	// authorization from a route that is still serving traffic.
-	if len(policies.deleteNames) != 0 {
-		t.Errorf("DeleteSecurityPolicy must NOT be called on a lookup failure, but was called for %v", policies.deleteNames)
-	}
-	if len(policies.updated) != 0 {
-		t.Errorf("UpdateSecurityPolicy must not be called on a lookup failure, but was called %d time(s)", len(policies.updated))
-	}
-	if len(backends.deleteNames) != 0 {
-		t.Errorf("DeleteBackend must not be called on a lookup failure, but was called for %v", backends.deleteNames)
+		// The defect, asserted directly: a transient lookup failure must never
+		// reach the delete branch. Deleting here strips OIDC/JWT/API-key/IP
+		// authorization from a route that is still serving traffic.
+		if len(policies.deleteNames) != 0 {
+			t.Errorf("DeleteSecurityPolicy must NOT be called on a lookup failure, but was called for %v", policies.deleteNames)
+		}
+		if len(policies.updated) != 0 {
+			t.Errorf("UpdateSecurityPolicy must not be called on a lookup failure, but was called %d time(s)", len(policies.updated))
+		}
+		if len(backends.deleteNames) != 0 {
+			t.Errorf("DeleteBackend must not be called on a lookup failure, but was called for %v", backends.deleteNames)
+		}
 	}
 }
 
@@ -215,7 +218,7 @@ func TestDeploySecurityPolicy_RecordNotFoundStillCleansUp(t *testing.T) {
 	backends := &secPolicyLookupTestBackends{}
 	svc := secPolicyLookupService(&secPolicyLookupTestRepo{err: gorm.ErrRecordNotFound}, policies, backends)
 
-	if err := svc.deploySecurityPolicy(context.Background(), route, domain); err != nil {
+	if err := svc.deploySecurityPolicy(context.Background(), route, domain, securityPolicyRemove); err != nil {
 		t.Fatalf("a route with no SecurityPolicy must deploy cleanly, got %v", err)
 	}
 
@@ -252,7 +255,7 @@ func TestDeploySecurityPolicy_PolicyFoundIsDeployed(t *testing.T) {
 	backends := &secPolicyLookupTestBackends{}
 	svc := secPolicyLookupService(&secPolicyLookupTestRepo{policy: policy}, policies, backends)
 
-	if err := svc.deploySecurityPolicy(context.Background(), route, domain); err != nil {
+	if err := svc.deploySecurityPolicy(context.Background(), route, domain, securityPolicyApply); err != nil {
 		t.Fatalf("expected a clean deploy, got %v", err)
 	}
 
@@ -269,6 +272,55 @@ func TestDeploySecurityPolicy_PolicyFoundIsDeployed(t *testing.T) {
 	}
 	if got.CORS == nil || len(got.CORS.AllowOrigins) != 1 || got.CORS.AllowOrigins[0] != "https://example.com" {
 		t.Errorf("expected the stored CORS config to reach Kubernetes, got %+v", got.CORS)
+	}
+}
+
+// ---------------------------------------------------------------------
+// Case 4: each phase does only its own half. The apply phase runs before
+// the route and must never delete; the remove phase runs after it and must
+// never write.
+// ---------------------------------------------------------------------
+
+func TestDeploySecurityPolicy_ApplyPhaseNeverDeletes(t *testing.T) {
+	route, domain := secPolicyLookupFixtures()
+
+	policies := &secPolicyLookupTestPolicies{}
+	backends := &secPolicyLookupTestBackends{}
+	svc := secPolicyLookupService(&secPolicyLookupTestRepo{err: gorm.ErrRecordNotFound}, policies, backends)
+
+	if err := svc.deploySecurityPolicy(context.Background(), route, domain, securityPolicyApply); err != nil {
+		t.Fatalf("expected a clean apply phase, got %v", err)
+	}
+	if len(policies.deleteNames) != 0 || len(backends.deleteNames) != 0 {
+		t.Errorf("the apply phase must not delete anything, got policies %v, backends %v", policies.deleteNames, backends.deleteNames)
+	}
+	if len(policies.updated) != 0 {
+		t.Errorf("a route with no policy has nothing to apply, got %d write(s)", len(policies.updated))
+	}
+}
+
+func TestDeploySecurityPolicy_RemovePhaseNeverWrites(t *testing.T) {
+	route, domain := secPolicyLookupFixtures()
+
+	policy := &models.SecurityPolicy{
+		ID:      uuid.New(),
+		RouteID: route.ID,
+		Config: models.SecurityPolicyConfig{
+			CORS: &models.CORSConfig{AllowOrigins: []string{"https://example.com"}},
+		},
+	}
+	policies := &secPolicyLookupTestPolicies{}
+	backends := &secPolicyLookupTestBackends{}
+	svc := secPolicyLookupService(&secPolicyLookupTestRepo{policy: policy}, policies, backends)
+
+	if err := svc.deploySecurityPolicy(context.Background(), route, domain, securityPolicyRemove); err != nil {
+		t.Fatalf("expected a clean remove phase, got %v", err)
+	}
+	if len(policies.updated) != 0 {
+		t.Errorf("the remove phase must not write, got %d write(s)", len(policies.updated))
+	}
+	if len(policies.deleteNames) != 0 || len(backends.deleteNames) != 0 {
+		t.Errorf("a route that has a policy must keep it, got policies %v, backends %v", policies.deleteNames, backends.deleteNames)
 	}
 }
 
