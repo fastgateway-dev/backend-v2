@@ -47,6 +47,10 @@ type routeWrite struct {
 	// It is wired after construction (SetL4PortChecker) because the
 	// StreamService that implements it is built after RouteService.
 	l4Ports L4PortChecker
+
+	// capabilities answers whether the project's cluster accepts
+	// version-gated values (see checkGates).
+	capabilities l4VersionResolver
 }
 
 // ensureReferenceGrantsForDomain verifies backend namespace ReferenceGrants include

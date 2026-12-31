@@ -61,6 +61,11 @@ type DomainService struct {
 	// merged template rejects an HTTP/HTTPS port that a stream L4 route already
 	// holds, and fails closed (error) if it was never wired.
 	streamPorts L4PortReader
+
+	// capabilities answers whether the project's cluster accepts
+	// version-gated values (see checkGates). Wired after construction via
+	// SetCapabilities; nil skips the check.
+	capabilities l4VersionResolver
 }
 
 // DNSRecordManager is the slice of DNSRecordService that DomainService
@@ -237,6 +242,12 @@ func (s *DomainService) SetDNSRecords(r DNSRecordManager) {
 // main.go; without it, creating a domain on a merged template fails closed.
 func (s *DomainService) SetStreamPorts(r L4PortReader) {
 	s.streamPorts = r
+}
+
+// SetCapabilities wires the capability resolver that gates version-specific
+// domain settings. Called from main.go.
+func (s *DomainService) SetCapabilities(c l4VersionResolver) {
+	s.capabilities = c
 }
 
 // ErrDomainNotFound is returned by DomainService methods that scope a
