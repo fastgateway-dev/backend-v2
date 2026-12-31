@@ -18,13 +18,15 @@ type StreamYAMLs struct {
 }
 
 // StreamRouteYAMLs is one live L4 route's manifests. BackendTrafficPolicyYAML
-// is "" when the route has no policy.
+// is "" when the route has no policy; SecurityPolicyYAML is "" when it has no
+// client IP rules.
 type StreamRouteYAMLs struct {
 	RouteID                  uuid.UUID            `json:"routeId"`
 	Name                     string               `json:"name"`
 	Protocol                 models.RouteProtocol `json:"protocol"`
 	RouteYAML                string               `json:"routeYaml"`
 	BackendTrafficPolicyYAML string               `json:"backendTrafficPolicyYaml"`
+	SecurityPolicyYAML       string               `json:"securityPolicyYaml,omitempty"`
 }
 
 // GenerateStreamYAMLs renders the stream's manifests from what is applied: the
@@ -67,12 +69,17 @@ func (q *routeQuery) GenerateStreamYAMLs(projectID, streamID uuid.UUID) (*Stream
 		if err != nil {
 			return nil, err
 		}
+		spYAML, err := generateL4SecurityPolicyYAML(route, stream)
+		if err != nil {
+			return nil, err
+		}
 		out.Routes = append(out.Routes, StreamRouteYAMLs{
 			RouteID:                  route.ID,
 			Name:                     route.Name,
 			Protocol:                 route.Protocol,
 			RouteYAML:                routeYAML,
 			BackendTrafficPolicyYAML: btpYAML,
+			SecurityPolicyYAML:       spYAML,
 		})
 	}
 	return out, nil

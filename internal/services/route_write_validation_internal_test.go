@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -508,4 +509,79 @@ func TestValidateRouteConfig_ClientIPRulesOnlyL4(t *testing.T) {
 			assert.Contains(t, err.Error(), "clientIPRules")
 		})
 	}
+}
+
+func TestValidateRouteConfig_EmptyClientIPRulesAllowedOnL7(t *testing.T) {
+	for name, validate := range map[string]func(*models.RouteConfig) error{
+		"http": validateHTTPRouteConfig,
+		"grpc": validateGRPCRouteConfig,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.NoError(t, validate(&models.RouteConfig{ClientIPRules: &models.L4ClientIPRules{}}))
+			assert.NoError(t, validate(&models.RouteConfig{ClientIPRules: &models.L4ClientIPRules{Allow: []string{}, Deny: []string{}}}))
+			err := validate(&models.RouteConfig{ClientIPRules: &models.L4ClientIPRules{Deny: []string{"10.0.0.0/8"}}})
+			assert.ErrorIs(t, err, errClientIPRulesNotL4)
+		})
+	}
+}
+
+// forbiddenCaps fails the test when the capability is looked up.
+type forbiddenCaps struct{ t *testing.T }
+
+func (f forbiddenCaps) Has(context.Context, uuid.UUID, string) bool {
+	f.t.Error("capability looked up with nothing to check")
+	return true
+}
+
+func TestValidateStrictEG110_NoLookupWithNothingToCheck(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sp  *routeplan.SecurityPolicyInput
+		ext *routeplan.EnvoyExtensionPolicyInput
+	}{
+		"nothing":   {},
+		"empty":     {sp: &routeplan.SecurityPolicyInput{}, ext: &routeplan.EnvoyExtensionPolicyInput{}},
+		"value ref": {ext: &routeplan.EnvoyExtensionPolicyInput{Lua: &models.LuaExtensionConfig{Type: "ValueRef"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &routeWrite{capabilities: forbiddenCaps{t}}
+			assert.NoError(t, w.validateStrictEG110(uuid.New(), tc.sp, tc.ext))
+		})
+	}
+}
+
+func TestRouteWrite_CORSRegexReorderIsNotAChange(t *testing.T) {
+	projectID, routeID := uuid.New(), uuid.New()
+	stored := []string{"^https://b$", "^https://a$"}
+	w := &routeWrite{capabilities: fakeGateCaps{projectID: projectID}, securityPolicyRepo: fakeStoredSPRepo{policy: &models.SecurityPolicy{
+		Config: models.SecurityPolicyConfig{CORS: &models.CORSConfig{AllowOriginRegexes: stored}},
+	}}}
+	check := func(regexes []string) error {
+		return w.checkCORSOriginRegexes(projectID, &routeID, &routeplan.SecurityPolicyInput{CORS: &models.CORSConfig{AllowOriginRegexes: regexes}})
+	}
+
+	input := []string{"^https://a$", "^https://b$"}
+	assert.NoError(t, check(input))
+	assert.Equal(t, []string{"^https://a$", "^https://b$"}, input, "input is not reordered")
+	assert.Equal(t, []string{"^https://b$", "^https://a$"}, stored, "stored value is not reordered")
+	assert.ErrorIs(t, check([]string{"^https://a$", "^https://c$"}), ErrNeedsEnvoyGateway110)
+	assert.ErrorIs(t, check([]string{"^https://a$", "^https://a$"}), ErrNeedsEnvoyGateway110)
+}
+
+func TestRouteWrite_UDPClientIPRulesReorderIsNotAChange(t *testing.T) {
+	projectID := uuid.New()
+	w := &routeWrite{capabilities: fakeGateCaps{projectID: projectID}}
+	stored := &models.L4ClientIPRules{Allow: []string{"10.0.0.2/32", "10.0.0.1/32"}, Deny: []string{"10.0.1.2/32", "10.0.1.1/32"}}
+	check := func(rules *models.L4ClientIPRules) error {
+		return w.checkUDPClientIPRules(projectID, models.RouteProtocolUDP, rules, stored)
+	}
+
+	input := &models.L4ClientIPRules{Allow: []string{"10.0.0.1/32", "10.0.0.2/32"}, Deny: []string{"10.0.1.1/32", "10.0.1.2/32"}}
+	assert.NoError(t, check(input))
+	assert.Equal(t, []string{"10.0.0.1/32", "10.0.0.2/32"}, input.Allow, "input is not reordered")
+	assert.Equal(t, []string{"10.0.0.2/32", "10.0.0.1/32"}, stored.Allow, "stored value is not reordered")
+	assert.Equal(t, []string{"10.0.1.2/32", "10.0.1.1/32"}, stored.Deny, "stored value is not reordered")
+
+	assert.ErrorIs(t, check(&models.L4ClientIPRules{Allow: []string{"10.0.0.1/32", "10.0.0.3/32"}, Deny: input.Deny}), ErrNeedsEnvoyGateway110)
+	// Moving entries between allow and deny is a change.
+	assert.ErrorIs(t, check(&models.L4ClientIPRules{Allow: input.Deny, Deny: input.Allow}), ErrNeedsEnvoyGateway110)
 }

@@ -304,3 +304,6 @@ StreamRouteYAMLs:
     backendTrafficPolicyYaml:
       type: string
       description: BackendTrafficPolicy YAML, empty when the route has no policy.
+    securityPolicyYaml:
+      type: string
+      description: SecurityPolicy YAML for the client IP rules, absent when the route has none.

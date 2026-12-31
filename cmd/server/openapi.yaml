@@ -2503,8 +2503,9 @@ paths:
       description: |
         The Gateway is rendered from the stream's claimed ports through the same
         builders the apply path uses; a stream with no claims has no Gateway, so
-        the YAML is empty. Each live route carries its TCPRoute/UDPRoute and
-        BackendTrafficPolicy (empty when it has none).
+        the YAML is empty. Each live route carries its TCPRoute/UDPRoute,
+        BackendTrafficPolicy (empty when it has none) and the SecurityPolicy for
+        its client IP rules (absent when it has none).
       operationId: getStreamYamls
       security:
         - bearerAuth: []
@@ -2622,7 +2623,7 @@ paths:
     post:
       tags:
         - Streams
-      summary: Preview an L4 route create (TCPRoute/UDPRoute and BackendTrafficPolicy, no write)
+      summary: Preview an L4 route create (TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy, no write)
       description: |
         Runs the same validation as creating the route (name, tcp/udp
         protocol, listener port validity, reserved ports, the stream's port claims
@@ -2810,7 +2811,7 @@ paths:
     post:
       tags:
         - Streams
-      summary: Preview an L4 route update (current and proposed TCPRoute/UDPRoute and BackendTrafficPolicy)
+      summary: Preview an L4 route update (current and proposed TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy)
       description: |
         Runs the same input validation as updating the route, including the
         listener-port re-check with the route itself excluded.
@@ -2852,7 +2853,7 @@ paths:
     get:
       tags:
         - Streams
-      summary: Preview an L4 route delete (TCPRoute/UDPRoute and BackendTrafficPolicy that will be removed)
+      summary: Preview an L4 route delete (TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy that will be removed)
       operationId: previewDeleteStreamRoute
       security:
         - bearerAuth: []
@@ -12853,6 +12854,9 @@ components:
         backendTrafficPolicyYaml:
           type: string
           description: BackendTrafficPolicy YAML, empty when the route has no policy.
+        securityPolicyYaml:
+          type: string
+          description: SecurityPolicy YAML for the client IP rules, absent when the route has none.
     L4ClientIPRules:
       type: object
       description: |

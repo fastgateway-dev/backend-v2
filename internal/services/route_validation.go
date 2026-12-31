@@ -18,7 +18,7 @@ var errClientIPRulesNotL4 = errors.New("config.clientIPRules is only supported f
 
 // validateGRPCRouteConfig validates that gRPC routes don't use HTTP-only features
 func validateGRPCRouteConfig(config *models.RouteConfig) error {
-	if config.ClientIPRules != nil {
+	if !config.ClientIPRules.IsEmpty() {
 		return errClientIPRulesNotL4
 	}
 	// gRPC only supports backend route type for now
@@ -90,7 +90,7 @@ func validateGRPCBackendTrafficPolicy(btp *routeplan.BackendTrafficPolicyInput) 
 
 // validateHTTPRouteConfig validates that HTTP routes don't use gRPC-only features
 func validateHTTPRouteConfig(config *models.RouteConfig) error {
-	if config.ClientIPRules != nil {
+	if !config.ClientIPRules.IsEmpty() {
 		return errClientIPRulesNotL4
 	}
 	for i, match := range config.Matches {

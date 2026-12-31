@@ -60,13 +60,18 @@ func validateOIDCIssuerStrict(issuer string) error {
 // validateLuaStrict rejects an inline Lua script Envoy Gateway 1.10 would
 // refuse. A referenced script (ValueRef) cannot be inspected here.
 func validateLuaStrict(lua *models.LuaExtensionConfig) error {
-	if lua == nil || lua.Type != "Inline" {
+	if !inlineLua(lua) {
 		return nil
 	}
 	if name, found := models.LuaBannedGlobal(lua.Inline); found {
 		return fmt.Errorf("lua script uses %q, which Envoy Gateway 1.10 or later does not allow", name)
 	}
 	return nil
+}
+
+// inlineLua reports whether lua carries a script that can be inspected.
+func inlineLua(lua *models.LuaExtensionConfig) bool {
+	return lua != nil && lua.Type == "Inline"
 }
 
 // strictEG110 reports whether the project's cluster enforces the stricter
@@ -78,10 +83,12 @@ func strictEG110(ctx context.Context, caps l4VersionResolver, projectID uuid.UUI
 // validateStrictEG110 applies the Envoy Gateway 1.10 OIDC issuer and Lua rules
 // to a route write when the project's cluster enforces them.
 func (w *routeWrite) validateStrictEG110(projectID uuid.UUID, sp *routeplan.SecurityPolicyInput, ext *routeplan.EnvoyExtensionPolicyInput) error {
-	if !strictEG110(context.Background(), w.capabilities, projectID) {
+	hasOIDC := sp != nil && sp.OIDC != nil
+	hasLua := ext != nil && inlineLua(ext.Lua)
+	if (!hasOIDC && !hasLua) || !strictEG110(context.Background(), w.capabilities, projectID) {
 		return nil
 	}
-	if sp != nil && sp.OIDC != nil {
+	if hasOIDC {
 		if err := validateOIDCIssuerStrict(sp.OIDC.Issuer); err != nil {
 			return err
 		}
@@ -149,7 +156,8 @@ func healthCheckOptionsSet(hc *models.HealthCheckConfig) bool {
 	return disableReuse != nil || protocol != nil || hostname != nil
 }
 
-// checkCORSOriginRegexes gates cors.allowOriginRegexes. routeID names the route
+// checkCORSOriginRegexes gates cors.allowOriginRegexes; reordering them is not
+// a change. routeID names the route
 // whose stored policy the input is compared with; it is nil on create.
 func (w *routeWrite) checkCORSOriginRegexes(projectID uuid.UUID, routeID *uuid.UUID, sp *routeplan.SecurityPolicyInput) error {
 	if w.capabilities == nil || sp == nil || sp.CORS == nil || len(sp.CORS.AllowOriginRegexes) == 0 {
@@ -169,7 +177,7 @@ func (w *routeWrite) checkCORSOriginRegexes(projectID uuid.UUID, routeID *uuid.U
 		Capability: capabilities.CapCORSOriginRegex,
 		Field:      "cors.allowOriginRegexes",
 		Set:        true,
-		Changed:    !slices.Equal(sp.CORS.AllowOriginRegexes, stored),
+		Changed:    !sameElements(sp.CORS.AllowOriginRegexes, stored),
 	}})
 }
 
@@ -188,8 +196,15 @@ func (w *routeWrite) checkUDPClientIPRules(projectID uuid.UUID, protocol models.
 	}})
 }
 
-// sameClientIPRules compares normalized rules with stored ones, which are
-// normalized on a copy so the stored route is not modified.
+// sameElements reports whether a and b hold the same values in any order.
+// Neither slice is modified.
+func sameElements(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+// sameClientIPRules compares normalized rules with stored ones, ignoring order
+// within each list. The stored rules are normalized on a copy so the stored
+// route is not modified.
 func sameClientIPRules(rules, stored *models.L4ClientIPRules) bool {
 	if stored == nil {
 		return false
@@ -197,5 +212,5 @@ func sameClientIPRules(rules, stored *models.L4ClientIPRules) bool {
 	normalized := *stored
 	// Entries that no longer validate are compared as stored.
 	_ = normalized.Normalize()
-	return slices.Equal(rules.Allow, normalized.Allow) && slices.Equal(rules.Deny, normalized.Deny)
+	return sameElements(rules.Allow, normalized.Allow) && sameElements(rules.Deny, normalized.Deny)
 }

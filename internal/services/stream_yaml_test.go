@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"sigs.k8s.io/yaml"
 )
 
@@ -147,4 +148,25 @@ func TestStreamYAMLs_JSONContract(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"gatewayYaml":"g","routes":[{"routeId":"22222222-2222-2222-2222-222222222222",
 		"name":"postgres","protocol":"tcp","routeYaml":"r","backendTrafficPolicyYaml":""}]}`, string(raw))
+}
+
+func TestGenerateStreamYAMLs_SecurityPolicy(t *testing.T) {
+	f := newL4Fixture(t)
+	guarded := f.route("pg", models.RouteProtocolTCP, 5432, models.RouteStatusActive)
+	guarded.Config.ClientIPRules = &models.L4ClientIPRules{Allow: []string{"10.0.0.0/8"}, Deny: []string{"10.1.0.0/16"}}
+	open := f.route("redis", models.RouteProtocolTCP, 6379, models.RouteStatusActive)
+	f.btpRepo.On("GetByRouteID", mock.Anything).Return(nil, gorm.ErrRecordNotFound)
+	f.routeRepo.On("ListActiveByStreamID", f.stream.ID).Return([]models.Route{*guarded, *open}, nil)
+
+	yamls, err := f.svc.GenerateStreamYAMLs(f.stream.ProjectID, f.stream.ID)
+	require.NoError(t, err)
+	require.Len(t, yamls.Routes, 2)
+
+	assert.Contains(t, yamls.Routes[0].SecurityPolicyYAML, "kind: SecurityPolicy")
+	assert.Contains(t, yamls.Routes[0].SecurityPolicyYAML, "10.0.0.0/8")
+	assert.Contains(t, yamls.Routes[0].SecurityPolicyYAML, "10.1.0.0/16")
+	assert.Empty(t, yamls.Routes[1].SecurityPolicyYAML, "no rules, no policy YAML")
+	raw, err := json.Marshal(yamls.Routes[1])
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "securityPolicyYaml")
 }
