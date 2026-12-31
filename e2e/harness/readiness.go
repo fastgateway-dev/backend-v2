@@ -270,6 +270,34 @@ func WaitForPolicyAccepted(ctx context.Context, k *Kube, gvr schema.GroupVersion
 	return fmt.Errorf("%s for route %s (label %s) in %s not accepted within %s (last: %s)", gvr.Resource, routeID, labelSelector, ns, timeout, last)
 }
 
+// WaitForNamedPolicyAccepted is WaitForPolicyAccepted for a policy that is
+// addressed by name because it carries no route-id label, such as a domain's
+// ClientTrafficPolicy.
+func WaitForNamedPolicyAccepted(ctx context.Context, k *Kube, gvr schema.GroupVersionResource, ns, name string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	var last string
+
+	for time.Now().Before(deadline) {
+		obj, err := k.GetUnstructured(ctx, gvr, ns, name)
+		if err != nil {
+			last = fmt.Sprintf("error: %v", err)
+		} else {
+			ok, msg := ancestorConditionStatus(obj, "Accepted")
+			if ok {
+				return nil
+			}
+			last = msg
+		}
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s %s/%s not accepted: %w (last: %s)", gvr.Resource, ns, name, ctx.Err(), last)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("%s %s/%s not accepted within %s (last: %s)", gvr.Resource, ns, name, timeout, last)
+}
+
 // ancestorConditionStatus reports whether every ancestor entry in
 // status.ancestors[] (the GEP-713 PolicyStatus shape Envoy Gateway's
 // policy CRDs use) carries a condType condition with status "True". It

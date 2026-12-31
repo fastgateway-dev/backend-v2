@@ -51,7 +51,7 @@ type SecurityPolicyAssembly struct {
 	// CORS is gathered by each path from whichever source it has: the persisted
 	// row, the submitted input, or -- on the client-mode deploy and per-client
 	// paths -- the route-level policy row. Every path that carries CORS at all
-	// mapped it with the same six-field copy.
+	// mapped it with the same field-for-field copy.
 	CORS *models.CORSConfig
 
 	// Persisted and Input carry the FULL general-mode feature set
@@ -122,6 +122,8 @@ func AssembleSecurityPolicyConfig(in SecurityPolicyAssembly) *kubernetes.Securit
 			ExposeHeaders:    in.CORS.ExposeHeaders,
 			MaxAge:           in.CORS.MaxAge,
 			AllowCredentials: in.CORS.AllowCredentials,
+
+			AllowOriginRegexes: in.CORS.AllowOriginRegexes,
 		}
 	}
 

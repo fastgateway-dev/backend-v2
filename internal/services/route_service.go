@@ -283,6 +283,7 @@ func NewRouteService(deps RouteServiceDeps) *RouteService {
 		state:                    svc.state,
 		assembler:                svc.assembler,
 		query:                    svc.query,
+		capabilities:             deps.Capabilities,
 	}
 	svc.deploy = &routeDeploy{
 		routeRepo:                deps.RouteRepo,

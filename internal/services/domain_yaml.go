@@ -342,6 +342,7 @@ func (s *DomainService) PreviewSettingsChanges(domainID uuid.UUID, input *Domain
 		TLS:               input.TLS,
 		ClientIPDetection: input.ClientIPDetection,
 		MTLS:              input.MTLS,
+		Headers:           input.Headers,
 	}
 	if !proposedConfig.IsEmpty() {
 		caRefs, err := s.collectCASecretRefs(domain, &proposedConfig)

@@ -313,8 +313,10 @@ func clientTrafficPolicyFixtures() []domainManifestFixture {
 				})
 			},
 		},
-		// mTLS, several CAs, cert OPTIONAL, plus SAN matchers and certificate
-		// hashes -- the full ClientValidation shape and its ordering.
+		// mTLS, several CAs, plus SAN matchers and certificate hashes -- the
+		// full ClientValidation shape and its ordering. Optional is stored true
+		// (a config saved before that combination was rejected), so the golden
+		// shows the builder rendering it as required.
 		{
 			Name: "ctp-mtls-multiple-cas",
 			Build: func() any {
@@ -440,6 +442,18 @@ func clientTrafficPolicyFixtures() []domainManifestFixture {
 				return BuildClientTrafficPolicyConfig(fixtureDomain(), cfg, []kubernetes.SecretRefPolicyConfig{
 					caRef("corp-root-ca"),
 				})
+			},
+		},
+		// Retry-After turned off with no mTLS: the headers block exists on its
+		// own, without XFCC.
+		{
+			Name: "ctp-disable-retry-after",
+			Build: func() any {
+				disable := true
+				cfg := &models.DomainSettingsConfig{
+					Headers: &models.DomainHeadersConfig{DisableRetryAfterHeader: &disable},
+				}
+				return BuildClientTrafficPolicyConfig(fixtureDomain(), cfg, nil)
 			},
 		},
 	}

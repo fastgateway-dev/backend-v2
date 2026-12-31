@@ -1,6 +1,7 @@
 package domainplan
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
@@ -509,4 +510,48 @@ func TestBuildGatewayConfig_RenderedGatewayByteIdenticalForMigratedBoth(t *testi
 		},
 	}
 	require.Equal(t, want, got)
+}
+
+// Render-time backstop: a stored optional+matchers config renders as required.
+func TestBuildClientTrafficPolicy_OptionalWithMatchersRendersRequired(t *testing.T) {
+	tests := map[string]*models.DomainMTLSConfig{
+		"san":  {Enabled: true, Optional: true, SANWhitelist: []models.MTLSSANEntry{{Type: "DNS", Value: "a.example"}}},
+		"hash": {Enabled: true, Optional: true, HashWhitelist: []string{strings.Repeat("ab", 32)}},
+	}
+	for name, mtls := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := BuildClientTrafficPolicyConfig(testDomainForBTP(), &models.DomainSettingsConfig{MTLS: mtls}, nil)
+			require.NotNil(t, got.ClientValidation)
+			assert.False(t, got.ClientValidation.Optional)
+		})
+	}
+
+	t.Run("no matchers stays optional", func(t *testing.T) {
+		got := BuildClientTrafficPolicyConfig(testDomainForBTP(), &models.DomainSettingsConfig{MTLS: &models.DomainMTLSConfig{Enabled: true, Optional: true}}, nil)
+		require.NotNil(t, got.ClientValidation)
+		assert.True(t, got.ClientValidation.Optional)
+	})
+}
+
+func TestDomainplan_RetryAfterWithoutMTLS(t *testing.T) {
+	disable := true
+	ctp := BuildClientTrafficPolicyConfig(&models.Domain{}, &models.DomainSettingsConfig{
+		Headers: &models.DomainHeadersConfig{DisableRetryAfterHeader: &disable},
+	}, nil)
+
+	require.NotNil(t, ctp.Headers)
+	assert.True(t, ctp.Headers.DisableRetryAfterHeader)
+	assert.Nil(t, ctp.Headers.XForwardedClientCert)
+}
+
+func TestDomainplan_RetryAfterWithMTLSKeepsXFCC(t *testing.T) {
+	disable := true
+	ctp := BuildClientTrafficPolicyConfig(&models.Domain{}, &models.DomainSettingsConfig{
+		MTLS:    &models.DomainMTLSConfig{Enabled: true},
+		Headers: &models.DomainHeadersConfig{DisableRetryAfterHeader: &disable},
+	}, nil)
+
+	require.NotNil(t, ctp.Headers)
+	assert.True(t, ctp.Headers.DisableRetryAfterHeader)
+	assert.NotNil(t, ctp.Headers.XForwardedClientCert)
 }

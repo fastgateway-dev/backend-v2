@@ -8,6 +8,7 @@ func TestEvaluate(t *testing.T) {
 		versions Versions
 		want     map[string]bool
 	}{
+		{"eg110 gw16 -> both v1/streams", Versions{"1.10.1", "1.6.1"}, map[string]bool{"streams": true, "l4RouteV1": true}},
 		{"eg19 gw16 -> both v1/streams", Versions{"1.9.1", "1.6.1"}, map[string]bool{"streams": true, "l4RouteV1": true}},
 		{"eg18 gw15 -> streams yes, l4 alpha", Versions{"1.8.4", "1.5.1"}, map[string]bool{"streams": true, "l4RouteV1": false}},
 		{"eg17 gw14 -> neither", Versions{"1.7.5", "1.4.1"}, map[string]bool{"streams": false, "l4RouteV1": false}},
@@ -38,5 +39,45 @@ func TestLookup(t *testing.T) {
 	}
 	if _, ok := Lookup("nope"); ok {
 		t.Fatal("unknown capability must return ok=false")
+	}
+}
+
+func TestEvaluate_EG110Capabilities(t *testing.T) {
+	exposed := map[string]bool{
+		CapHealthCheckOptions:    true,
+		CapRetryAfterToggle:      true,
+		CapCORSOriginRegex:       true,
+		CapUDPClientIPRules:      true,
+		CapEG110StrictValidation: false,
+	}
+	cases := []struct {
+		envoyGateway string
+		want         bool
+	}{
+		{"1.9.5", false},
+		{"1.10.0", true},
+		{"v1.10.1", true},
+		{"2.0.0", true},
+		{"", false},
+	}
+	for _, c := range cases {
+		t.Run("eg="+c.envoyGateway, func(t *testing.T) {
+			// GatewayAPI is deliberately new: these must read EnvoyGateway only.
+			got := Evaluate(Versions{EnvoyGateway: c.envoyGateway, GatewayAPI: "2.0.0"})
+			for name := range exposed {
+				v, ok := got[name]
+				if !ok {
+					t.Errorf("cap %q is not registered", name)
+				}
+				if v != c.want {
+					t.Errorf("cap %q = %v, want %v", name, v, c.want)
+				}
+			}
+		})
+	}
+	for name, want := range exposed {
+		if c, ok := Lookup(name); !ok || c.Exposed != want {
+			t.Errorf("cap %q: Exposed = %v (found %v), want %v", name, c.Exposed, ok, want)
+		}
 	}
 }

@@ -46,19 +46,13 @@ func TestRateLimitPerIP(t *testing.T) {
 		t.Fatalf("rate limit per ip: route never became live: %v", err)
 	}
 
-	got429 := false
-	const burst = 10
-	for i := 0; i < burst; i++ {
-		resp, err := env.GW.HTTP(ctx, "GET", path)
-		if err != nil {
-			t.Fatalf("rate limit per ip: request %d: %v", i, err)
-		}
-		if resp.StatusCode == 429 {
-			got429 = true
-			break
-		}
-	}
-	if !got429 {
-		t.Fatalf("rate limit per ip: no request among %d got 429 after exceeding the 3/minute per-IP limit", burst)
+	// Poll rather than fire one burst: a BackendTrafficPolicy can be
+	// Accepted before the envoy-ratelimit service has loaded its rules, and
+	// until then requests pass unlimited (upstream envoyproxy/gateway#9911).
+	// One request a second against a 3/minute limit must hit 429 once the
+	// limit is in effect; if it never is, this fails with the last status.
+	is429 := func(r *harness.Response) bool { return r.StatusCode == 429 }
+	if _, err := harness.WaitForResponse(ctx, probe, is429, routeLiveTimeout); err != nil {
+		t.Fatalf("rate limit per ip: never got 429 after exceeding the 3/minute per-IP limit: %v", err)
 	}
 }

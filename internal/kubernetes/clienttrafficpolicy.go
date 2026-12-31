@@ -11,10 +11,12 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 	}
 
 	spec := map[string]interface{}{
-		"targetRef": map[string]interface{}{
-			"group": config.TargetRef.Group,
-			"kind":  config.TargetRef.Kind,
-			"name":  config.TargetRef.Name,
+		"targetRefs": []interface{}{
+			map[string]interface{}{
+				"group": config.TargetRef.Group,
+				"kind":  config.TargetRef.Kind,
+				"name":  config.TargetRef.Name,
+			},
 		},
 	}
 
@@ -40,7 +42,7 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 
 	// Add PROXY protocol configuration if enabled
 	if config.EnableProxyProtocol {
-		spec["enableProxyProtocol"] = true
+		spec["proxyProtocol"] = map[string]interface{}{}
 		hasConfig = true
 	}
 
@@ -200,20 +202,25 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 		hasConfig = true
 	}
 
-	// Add headers configuration (XFCC) if present
-	if config.Headers != nil && config.Headers.XForwardedClientCert != nil {
-		xfcc := config.Headers.XForwardedClientCert
-		headers := map[string]interface{}{
-			"xForwardedClientCert": map[string]interface{}{
+	// Add headers configuration (XFCC, Retry-After) if present
+	if config.Headers != nil {
+		headers := map[string]interface{}{}
+		if xfcc := config.Headers.XForwardedClientCert; xfcc != nil {
+			headers["xForwardedClientCert"] = map[string]interface{}{
 				"mode":             xfcc.Mode,
 				"certDetailsToAdd": stringSliceToInterfaceSlice(xfcc.CertDetailsToAdd),
-			},
+			}
 		}
-		spec["headers"] = headers
-		hasConfig = true
+		if config.Headers.DisableRetryAfterHeader {
+			headers["disableRetryAfterHeader"] = true
+		}
+		if len(headers) > 0 {
+			spec["headers"] = headers
+			hasConfig = true
+		}
 	}
 
-	// Only create if there's actual config beyond targetRef
+	// Only create if there's actual config beyond targetRefs
 	if !hasConfig {
 		return nil
 	}

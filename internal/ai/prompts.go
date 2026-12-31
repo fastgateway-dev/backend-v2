@@ -59,7 +59,7 @@ const mappingIstio = `
 | retries | backendTrafficPolicy.retry |
 | mirror | config.mirrors[] |
 | redirect | config.redirect |
-| corsPolicy | securityPolicy.cors (allowOrigins, allowMethods, allowHeaders, maxAge, allowCredentials) |
+| corsPolicy | securityPolicy.cors (allowOrigins, allowMethods, allowHeaders, maxAge, allowCredentials; regex origins go in allowOriginRegexes (Envoy Gateway 1.10 or later only)) |
 | headers.request.set | config.requestHeaderModifier.set |
 | headers.response.set | config.responseHeaderModifier.set |
 
@@ -293,6 +293,7 @@ const RouteConfigSchema = `{
           "description": "CORS configuration",
           "properties": {
             "allowOrigins": { "type": "array", "items": { "type": "string" }, "description": "Allowed origins (e.g., ['https://example.com', '*.domain.com'])" },
+            "allowOriginRegexes": { "type": "array", "items": { "type": "string" }, "description": "RE2 regexes matched against the Origin header (e.g., ['https://.*[.]example[.]com']); must not match '*' (Envoy Gateway 1.10 or later only)" },
             "allowMethods": { "type": "array", "items": { "type": "string" }, "description": "Allowed HTTP methods (e.g., ['GET', 'POST', 'OPTIONS'])" },
             "allowHeaders": { "type": "array", "items": { "type": "string" }, "description": "Allowed headers (e.g., ['Content-Type', 'Authorization'] or ['*'])" },
             "exposeHeaders": { "type": "array", "items": { "type": "string" }, "description": "Headers exposed to browser" },
@@ -376,7 +377,10 @@ const RouteConfigSchema = `{
             "interval": { "type": "string", "description": "Check interval (e.g., '10s')" },
             "timeout": { "type": "string", "description": "Check timeout (e.g., '5s')" },
             "healthyThreshold": { "type": "integer" },
-            "unhealthyThreshold": { "type": "integer" }
+            "unhealthyThreshold": { "type": "integer" },
+            "disableConnectionReuse": { "type": "boolean", "description": "New connection for every check; not for TCP/UDP routes (Envoy Gateway 1.10 or later only)" },
+            "protocol": { "type": "string", "enum": ["Auto", "HTTP1", "HTTP2"], "description": "HTTP health checks only (Envoy Gateway 1.10 or later only)" },
+            "hostname": { "type": "string", "description": "Lowercase DNS name sent with gRPC health checks only (Envoy Gateway 1.10 or later only)" }
           }
         },
         "loadBalancing": {

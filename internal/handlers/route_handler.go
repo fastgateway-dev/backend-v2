@@ -38,7 +38,8 @@ func routeWriteKnownErrorStatus(err error) (status int, ok bool) {
 		errors.Is(err, services.ErrL4ExternalBackend),
 		errors.Is(err, services.ErrL4MissingListenerPort),
 		errors.Is(err, services.ErrL4MissingBackend),
-		errors.Is(err, services.ErrPortNotClaimed):
+		errors.Is(err, services.ErrPortNotClaimed),
+		errors.Is(err, services.ErrNeedsEnvoyGateway110):
 		return http.StatusBadRequest, true
 	}
 	return 0, false

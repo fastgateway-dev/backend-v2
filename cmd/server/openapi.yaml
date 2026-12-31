@@ -2547,8 +2547,9 @@ paths:
       description: |
         The Gateway is rendered from the stream's claimed ports through the same
         builders the apply path uses; a stream with no claims has no Gateway, so
-        the YAML is empty. Each live route carries its TCPRoute/UDPRoute and
-        BackendTrafficPolicy (empty when it has none).
+        the YAML is empty. Each live route carries its TCPRoute/UDPRoute,
+        BackendTrafficPolicy (empty when it has none) and the SecurityPolicy for
+        its client IP rules (absent when it has none).
       operationId: getStreamYamls
       security:
         - bearerAuth: []
@@ -2666,7 +2667,7 @@ paths:
     post:
       tags:
         - Streams
-      summary: Preview an L4 route create (TCPRoute/UDPRoute and BackendTrafficPolicy, no write)
+      summary: Preview an L4 route create (TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy, no write)
       description: |
         Runs the same validation as creating the route (name, tcp/udp
         protocol, listener port validity, reserved ports, the stream's port claims
@@ -2820,13 +2821,14 @@ paths:
     get:
       tags:
         - Streams
-      summary: Get an L4 route's manifests (TCPRoute/UDPRoute and BackendTrafficPolicy)
+      summary: Get an L4 route's manifests (TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy)
       description: |
         The TCPRoute or UDPRoute is returned in `httpRouteYaml` (the same
-        response shape as the domain route endpoint) and the
+        response shape as the domain route endpoint), the
         BackendTrafficPolicy deploy applies in `backendTrafficPolicyYaml`
-        (absent when the route has no policy). Rendered through the deploy
-        builders.
+        (absent when the route has no policy) and the SecurityPolicy for the
+        client IP rules in `securityPolicyYaml` (absent when the route has no
+        rules). Rendered through the deploy builders.
       operationId: getStreamRouteYamls
       security:
         - bearerAuth: []
@@ -2853,7 +2855,7 @@ paths:
     post:
       tags:
         - Streams
-      summary: Preview an L4 route update (current and proposed TCPRoute/UDPRoute and BackendTrafficPolicy)
+      summary: Preview an L4 route update (current and proposed TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy)
       description: |
         Runs the same input validation as updating the route, including the
         listener-port re-check with the route itself excluded.
@@ -2895,7 +2897,7 @@ paths:
     get:
       tags:
         - Streams
-      summary: Preview an L4 route delete (TCPRoute/UDPRoute and BackendTrafficPolicy that will be removed)
+      summary: Preview an L4 route delete (TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy that will be removed)
       operationId: previewDeleteStreamRoute
       security:
         - bearerAuth: []
@@ -2920,7 +2922,8 @@ paths:
         - Streams
       summary: Deploy approved L4 route to Kubernetes
       description: |
-        Applies the route's TCPRoute/UDPRoute (and BackendTrafficPolicy). The
+        Applies the route's TCPRoute/UDPRoute, its BackendTrafficPolicy and, when
+        the route has client IP rules, its SecurityPolicy. The
         stream's Gateway is not written here: the stream owns it and applies it
         from its port claims, so the route's listener already exists. Fails with
         409 if the stream no longer claims the route's port.
@@ -6812,6 +6815,24 @@ components:
         rateLimitAvailable:
           type: boolean
           description: Whether rate limiting is available (requires Redis backend in Envoy Gateway)
+        streamAvailable:
+          type: boolean
+          description: Whether streams are available (Envoy Gateway 1.8+, or version unknown)
+        healthCheckOptionsAvailable:
+          type: boolean
+          description: Whether the Envoy Gateway 1.10 health check options are available
+        retryAfterToggleAvailable:
+          type: boolean
+          description: Whether the rate limit Retry-After toggle is available (Envoy Gateway 1.10+)
+        corsOriginRegexAvailable:
+          type: boolean
+          description: Whether regex CORS origins are available (Envoy Gateway 1.10+)
+        udpClientIPRulesAvailable:
+          type: boolean
+          description: Whether client IP rules on UDP are available (Envoy Gateway 1.10+)
+        envoyGatewayVersionKnown:
+          type: boolean
+          description: Whether the Envoy Gateway version was detected; when false, the 1.10 features are reported as unavailable
     ProjectTeamRole:
       type: object
       properties:
@@ -8037,6 +8058,8 @@ components:
           $ref: '#/components/schemas/TLSSettingsConfig'
         mtls:
           $ref: '#/components/schemas/DomainMTLSConfig'
+        headers:
+          $ref: '#/components/schemas/DomainHeadersConfig'
     ClientConnectionConfig:
       type: object
       description: Client connection settings
@@ -8115,6 +8138,8 @@ components:
           $ref: '#/components/schemas/TLSSettingsConfig'
         mtls:
           $ref: '#/components/schemas/DomainMTLSConfig'
+        headers:
+          $ref: '#/components/schemas/DomainHeadersConfig'
         backendTrafficPolicy:
           $ref: '#/components/schemas/BackendTrafficPolicyConfig'
         extensionPolicy:
@@ -8221,7 +8246,9 @@ components:
           description: Enable mTLS
         optional:
           type: boolean
-          description: Make client certificate optional
+          description: |
+            Make client certificate optional. Can't be combined with
+            `sanWhitelist` or `hashWhitelist` (the API rejects it).
         caCerts:
           type: array
           items:
@@ -8304,6 +8331,8 @@ components:
           $ref: '#/components/schemas/ClientIPDetectionConfig'
         mtls:
           $ref: '#/components/schemas/DomainMTLSConfig'
+        headers:
+          $ref: '#/components/schemas/DomainHeadersConfig'
         backendTrafficPolicy:
           $ref: '#/components/schemas/BackendTrafficPolicyConfig'
         extensionPolicy:
@@ -8535,6 +8564,8 @@ components:
           items:
             type: string
           description: CIDRs allowed when defaultTrafficPolicy is require_ip_allowlist
+        clientIPRules:
+          $ref: '#/components/schemas/L4ClientIPRules'
     GRPCMethodMatch:
       type: object
       properties:
@@ -9201,6 +9232,16 @@ components:
           items:
             type: string
           description: Origins allowed (supports wildcards)
+        allowOriginRegexes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 1024
+          description: |
+            Requires Envoy Gateway 1.10 or later. RE2 regular expressions matched against the Origin header. A
+            pattern must not use \C and must not match `*` (use `allowOrigins`
+            to allow every origin).
         allowMethods:
           type: array
           items:
@@ -9762,6 +9803,11 @@ components:
           $ref: '#/components/schemas/TCPActiveHealthCheckConfig'
         grpc:
           $ref: '#/components/schemas/GRPCActiveHealthCheckConfig'
+        disableConnectionReuse:
+          type: boolean
+          description: |
+            Requires Envoy Gateway 1.10 or later. Opens a new connection for every health check instead of reusing
+            one. Not allowed on L4 (TCP/UDP) routes.
     HTTPActiveHealthCheckConfig:
       type: object
       required:
@@ -9786,6 +9832,15 @@ components:
           items:
             type: integer
           description: Expected HTTP status codes. Default [200].
+        protocol:
+          type: string
+          enum:
+            - Auto
+            - HTTP1
+            - HTTP2
+          description: |
+            Requires Envoy Gateway 1.10 or later. HTTP protocol of the health check requests. Only for health check
+            type HTTP. Not allowed on L4 (TCP/UDP) routes.
     TCPActiveHealthCheckConfig:
       type: object
       properties:
@@ -9799,6 +9854,12 @@ components:
         service:
           type: string
           description: gRPC service name for health checks
+        hostname:
+          type: string
+          maxLength: 253
+          description: |
+            Requires Envoy Gateway 1.10 or later. Hostname sent with gRPC health checks, as a lowercase DNS name.
+            Only for health check type GRPC. Not allowed on L4 (TCP/UDP) routes.
     HealthCheckPayload:
       type: object
       required:
@@ -12828,6 +12889,37 @@ components:
         backendTrafficPolicyYaml:
           type: string
           description: BackendTrafficPolicy YAML, empty when the route has no policy.
+        securityPolicyYaml:
+          type: string
+          description: SecurityPolicy YAML for the client IP rules, absent when the route has none.
+    L4ClientIPRules:
+      type: object
+      description: |
+        Requires Envoy Gateway 1.10 or later for UDP routes. TCP routes work on
+        Envoy Gateway 1.8 or later.
+
+        Client IP allow and deny lists of an L4 (tcp/udp) route; rejected on HTTP
+        and gRPC routes. A denied address is rejected even when the allow list
+        covers it. With an allow list every other address is denied; with only a
+        deny list every other address is allowed. An entry can't be in both lists.
+      properties:
+        allow:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+          description: |
+            Allowed CIDRs. A bare IP address is normalized to /32 (IPv4) or /128
+            (IPv6), and host bits are cleared. No duplicates.
+        deny:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+          description: |
+            Denied CIDRs, normalized like `allow`. No duplicates.
     ApprovalStageReview:
       type: object
       description: An individual reviewer decision on a multi-approver stage
@@ -13007,6 +13099,15 @@ components:
         envoyExtensionPolicyYaml:
           type: string
           description: Per-client EnvoyExtensionPolicy Kubernetes YAML (if configured)
+    DomainHeadersConfig:
+      type: object
+      description: Domain header behavior settings
+      properties:
+        disableRetryAfterHeader:
+          type: boolean
+          description: |
+            Requires Envoy Gateway 1.10 or later. Turns off the Retry-After header that Envoy Gateway adds to
+            rate-limited responses.
     DefaultBackend:
       type: object
       required:

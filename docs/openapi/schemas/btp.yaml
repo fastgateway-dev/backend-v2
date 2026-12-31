@@ -315,6 +315,11 @@ ActiveHealthCheckConfig:
       $ref: '#/TCPActiveHealthCheckConfig'
     grpc:
       $ref: '#/GRPCActiveHealthCheckConfig'
+    disableConnectionReuse:
+      type: boolean
+      description: |
+        Requires Envoy Gateway 1.10 or later. Opens a new connection for every health check instead of reusing
+        one. Not allowed on L4 (TCP/UDP) routes.
 
 HTTPActiveHealthCheckConfig:
   type: object
@@ -332,6 +337,12 @@ HTTPActiveHealthCheckConfig:
       items:
         type: integer
       description: Expected HTTP status codes. Default [200].
+    protocol:
+      type: string
+      enum: [Auto, HTTP1, HTTP2]
+      description: |
+        Requires Envoy Gateway 1.10 or later. HTTP protocol of the health check requests. Only for health check
+        type HTTP. Not allowed on L4 (TCP/UDP) routes.
 
 TCPActiveHealthCheckConfig:
   type: object
@@ -347,6 +358,12 @@ GRPCActiveHealthCheckConfig:
     service:
       type: string
       description: gRPC service name for health checks
+    hostname:
+      type: string
+      maxLength: 253
+      description: |
+        Requires Envoy Gateway 1.10 or later. Hostname sent with gRPC health checks, as a lowercase DNS name.
+        Only for health check type GRPC. Not allowed on L4 (TCP/UDP) routes.
 
 HealthCheckPayload:
   type: object

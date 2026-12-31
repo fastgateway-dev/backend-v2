@@ -76,6 +76,7 @@ type ApprovalStreamReader interface {
 type L4ManifestRenderer interface {
 	RenderL4RouteYAML(route *models.Route, stream *models.Stream) (string, error)
 	RenderL4BackendTrafficPolicyYAML(route *models.Route, stream *models.Stream, cfg *models.BackendTrafficPolicyConfig) (string, error)
+	RenderL4SecurityPolicyYAML(route *models.Route, stream *models.Stream) (string, error)
 }
 
 // NewApprovalService builds a fully-wired ApprovalService. It panics if a
@@ -503,18 +504,22 @@ func (s *ApprovalService) l4Diff(approval *models.Approval, route *models.Route)
 		}
 	}
 
-	render := func(cfg models.RouteConfig, btp *models.BackendTrafficPolicyConfig) (string, string, error) {
+	render := func(cfg models.RouteConfig, btp *models.BackendTrafficPolicyConfig) (string, string, string, error) {
 		temp := *route
 		temp.Config = cfg
 		routeYAML, err := s.l4Manifests.RenderL4RouteYAML(&temp, stream)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		btpYAML, err := s.l4Manifests.RenderL4BackendTrafficPolicyYAML(&temp, stream, btp)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
-		return routeYAML, btpYAML, nil
+		spYAML, err := s.l4Manifests.RenderL4SecurityPolicyYAML(&temp, stream)
+		if err != nil {
+			return "", "", "", err
+		}
+		return routeYAML, btpYAML, spYAML, nil
 	}
 
 	result := &ApprovalDiffResult{
@@ -526,23 +531,23 @@ func (s *ApprovalService) l4Diff(approval *models.Approval, route *models.Route)
 	switch approval.Action {
 	case models.ApprovalActionCreate:
 		if snapshot.RouteConfig != nil {
-			if result.ProposedYAML, result.ProposedBackendTrafficPolicyYAML, err = render(*snapshot.RouteConfig, snapshot.BackendTrafficPolicy); err != nil {
+			if result.ProposedYAML, result.ProposedBackendTrafficPolicyYAML, result.ProposedSecurityPolicyYAML, err = render(*snapshot.RouteConfig, snapshot.BackendTrafficPolicy); err != nil {
 				return nil, err
 			}
 		}
 	case models.ApprovalActionUpdate:
 		if previousSnapshot.RouteConfig != nil {
-			if result.CurrentYAML, result.CurrentBackendTrafficPolicyYAML, err = render(*previousSnapshot.RouteConfig, previousSnapshot.BackendTrafficPolicy); err != nil {
+			if result.CurrentYAML, result.CurrentBackendTrafficPolicyYAML, result.CurrentSecurityPolicyYAML, err = render(*previousSnapshot.RouteConfig, previousSnapshot.BackendTrafficPolicy); err != nil {
 				return nil, err
 			}
 		}
 		if snapshot.RouteConfig != nil {
-			if result.ProposedYAML, result.ProposedBackendTrafficPolicyYAML, err = render(*snapshot.RouteConfig, snapshot.BackendTrafficPolicy); err != nil {
+			if result.ProposedYAML, result.ProposedBackendTrafficPolicyYAML, result.ProposedSecurityPolicyYAML, err = render(*snapshot.RouteConfig, snapshot.BackendTrafficPolicy); err != nil {
 				return nil, err
 			}
 		}
 	case models.ApprovalActionDelete:
-		if result.CurrentYAML, result.CurrentBackendTrafficPolicyYAML, err = render(route.Config, snapshot.BackendTrafficPolicy); err != nil {
+		if result.CurrentYAML, result.CurrentBackendTrafficPolicyYAML, result.CurrentSecurityPolicyYAML, err = render(route.Config, snapshot.BackendTrafficPolicy); err != nil {
 			return nil, err
 		}
 	}

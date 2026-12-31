@@ -1,6 +1,8 @@
 package domainplan
 
 import (
+	"log"
+
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 )
@@ -90,8 +92,14 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 	// all -- silently unauthenticated, Gateway-wide. Emitting the block with
 	// an empty ref list makes Envoy reject instead.
 	if config.MTLS != nil && config.MTLS.Enabled {
+		// Backstop for configs saved before optional+matchers was rejected:
+		// matchers require a client certificate, so render it as required.
+		optional := config.MTLS.Optional && len(config.MTLS.SANWhitelist) == 0 && len(config.MTLS.HashWhitelist) == 0
+		if config.MTLS.Optional && !optional {
+			log.Printf("Warning: domain %s: optional mTLS cannot be combined with SAN or certificate-hash matching; rendering client certificate as required", domain.ID)
+		}
 		ctpConfig.ClientValidation = &kubernetes.ClientValidationPolicyConfig{
-			Optional:          config.MTLS.Optional,
+			Optional:          optional,
 			CACertificateRefs: caSecretRefs,
 		}
 		for _, san := range config.MTLS.SANWhitelist {
@@ -107,6 +115,14 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 				CertDetailsToAdd: []string{"Subject", "Cert", "DNS", "URI"},
 			},
 		}
+	}
+
+	// Set after the mTLS block so it joins XFCC instead of replacing it.
+	if !config.Headers.IsEmpty() {
+		if ctpConfig.Headers == nil {
+			ctpConfig.Headers = &kubernetes.HeadersPolicyConfig{}
+		}
+		ctpConfig.Headers.DisableRetryAfterHeader = true
 	}
 
 	return ctpConfig

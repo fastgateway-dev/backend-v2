@@ -1,6 +1,7 @@
 package models
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -885,4 +886,19 @@ func TestHTTPTimeoutConfig_Validate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// On EG 1.10, optional=true with SAN or hash matchers still requires a client
+// certificate, so the combination is rejected on every EG version.
+func TestDomainMTLSConfig_OptionalWithMatchersRejected(t *testing.T) {
+	const want = "optional mTLS cannot be combined with SAN or certificate-hash matching"
+	hash := strings.Repeat("ab", 32)
+
+	err := (&DomainMTLSConfig{Enabled: true, Optional: true, SANWhitelist: []MTLSSANEntry{{Type: "DNS", Value: "a.example"}}}).ValidateShape()
+	assert.ErrorContains(t, err, want)
+
+	err = (&DomainMTLSConfig{Enabled: true, Optional: true, HashWhitelist: []string{hash}}).ValidateShape()
+	assert.ErrorContains(t, err, want)
+
+	assert.NoError(t, (&DomainMTLSConfig{Enabled: true, Optional: true}).ValidateShape())
 }

@@ -204,6 +204,24 @@ ProjectCapabilities:
     rateLimitAvailable:
       type: boolean
       description: Whether rate limiting is available (requires Redis backend in Envoy Gateway)
+    streamAvailable:
+      type: boolean
+      description: Whether streams are available (Envoy Gateway 1.8+, or version unknown)
+    healthCheckOptionsAvailable:
+      type: boolean
+      description: Whether the Envoy Gateway 1.10 health check options are available
+    retryAfterToggleAvailable:
+      type: boolean
+      description: Whether the rate limit Retry-After toggle is available (Envoy Gateway 1.10+)
+    corsOriginRegexAvailable:
+      type: boolean
+      description: Whether regex CORS origins are available (Envoy Gateway 1.10+)
+    udpClientIPRulesAvailable:
+      type: boolean
+      description: Whether client IP rules on UDP are available (Envoy Gateway 1.10+)
+    envoyGatewayVersionKnown:
+      type: boolean
+      description: Whether the Envoy Gateway version was detected; when false, the 1.10 features are reported as unavailable
 
 VersionInfo:
   type: object

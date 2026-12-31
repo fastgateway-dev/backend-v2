@@ -789,6 +789,34 @@ func TestDomainHandler_UpdateDomainSettings_ServiceError(t *testing.T) {
 	mockDomain.AssertExpectations(t)
 }
 
+func TestDomainHandler_UpdateDomainSettings_InvalidReturns400(t *testing.T) {
+	mockDomain := new(mocks.MockDomainService)
+	mockAudit := new(mocks.MockAuditService)
+	pc := domainPermChecker()
+	h := handlers.NewDomainHandler(mockDomain, mockAudit, pc, nil)
+
+	user := testUser()
+	projectID := uuid.New()
+	domainID := uuid.New()
+	mockDomain.On("UpdateDomainSettings", domainID, mock.AnythingOfType("*services.UpdateDomainSettingsInput")).Return(nil, []string(nil), fmt.Errorf("%w: x", services.ErrInvalidDomainSettings))
+
+	body, _ := json.Marshal(services.UpdateDomainSettingsInput{})
+
+	router := gin.New()
+	router.PUT("/projects/:projectId/domains/:domainId/settings", func(c *gin.Context) {
+		c.Set("user", user)
+		h.UpdateDomainSettings(c)
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("PUT", "/projects/"+projectID.String()+"/domains/"+domainID.String()+"/settings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	mockDomain.AssertExpectations(t)
+}
+
 func TestDomainHandler_AddDomainMTLSCA_Success(t *testing.T) {
 	mockDomain := new(mocks.MockDomainService)
 	mockAudit := new(mocks.MockAuditService)

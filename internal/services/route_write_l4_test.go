@@ -1,11 +1,13 @@
 package services_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
 
+	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
@@ -33,7 +35,7 @@ type l4WriteFixture struct {
 	teamID       uuid.UUID
 }
 
-func newL4WriteFixture(t *testing.T, approvalEnabled bool) *l4WriteFixture {
+func newL4WriteFixture(t *testing.T, approvalEnabled bool, mutate ...func(*services.RouteServiceDeps)) *l4WriteFixture {
 	t.Helper()
 	f := &l4WriteFixture{
 		streamRepo:  new(mocks.MockStreamReader),
@@ -44,6 +46,9 @@ func newL4WriteFixture(t *testing.T, approvalEnabled bool) *l4WriteFixture {
 	f.svc, f.routeRepo, f.approvalRepo, f.policyRepo, _, f.teamRepo = newTestRouteServiceWith(func(d *services.RouteServiceDeps) {
 		d.Streams = f.streamRepo
 		d.ProjectRepo = f.projectRepo
+		for _, m := range mutate {
+			m(d)
+		}
 	})
 	f.svc.SetL4PortChecker(f.ports)
 	f.stream = &models.Stream{ID: uuid.New(), ProjectID: uuid.New(), Name: "db", Namespace: "fastgateway-system"}
@@ -398,4 +403,140 @@ func TestRollbackL4_ToUnclaimedPortIs400(t *testing.T) {
 	f.approvalRepo.AssertNotCalled(t, "Create", mock.Anything)
 	assert.Equal(t, 5432, route.Config.ListenerPort, "the route is untouched")
 	assert.Equal(t, models.RouteStatusActive, route.Status)
+}
+
+func ipRules() *models.L4ClientIPRules {
+	return &models.L4ClientIPRules{Allow: []string{"10.0.0.1"}}
+}
+
+// udpRulesCapability turns only the UDP client IP rules capability on or off.
+type udpRulesCapability bool
+
+func (c udpRulesCapability) Has(_ context.Context, _ uuid.UUID, name string) bool {
+	return bool(c) && name == capabilities.CapUDPClientIPRules
+}
+
+func TestRouteWrite_UDPClientIPRulesGated(t *testing.T) {
+	createInput := func(f *l4WriteFixture, proto models.RouteProtocol) *services.CreateRouteInput {
+		in := f.input("pg", proto, 5432)
+		in.Config.ClientIPRules = ipRules()
+		f.routeRepo.On("ExistsByStreamAndName", f.stream.ID, "pg").Return(false, nil)
+		f.ports.On("CheckRoutePort", f.stream.ID, mock.Anything, 5432, (*uuid.UUID)(nil)).Return(nil)
+		return in
+	}
+	// udpRoute is a stored UDP route with the given rules, ready for Update.
+	udpRoute := func(f *l4WriteFixture, stored *models.L4ClientIPRules) *models.Route {
+		route := f.existingRoute(models.RouteStatusActive)
+		route.Protocol = models.RouteProtocolUDP
+		route.Config.ClientIPRules = stored
+		f.routeRepo.On("GetByID", route.ID).Return(route, nil)
+		f.ports.On("CheckRoutePort", f.stream.ID, "UDP", 5432, &route.ID).Return(nil)
+		return route
+	}
+	update := func(f *l4WriteFixture, route *models.Route, rules *models.L4ClientIPRules) (*models.Route, error) {
+		cfg := f.input("pg", models.RouteProtocolUDP, 5432).Config
+		cfg.ClientIPRules = rules
+		return f.svc.Update(route.ID, &services.UpdateRouteInput{Config: cfg}, uuid.New())
+	}
+	expectSubmit := func(f *l4WriteFixture, route *models.Route) {
+		f.approvalRepo.On("GetPendingByEntityID", models.ApprovalEntityRoute, route.ID).Return(nil, errors.New("none"))
+		f.routeRepo.On("Update", mock.Anything).Return(nil)
+		f.approvalRepo.On("Create", mock.Anything).Return(nil)
+	}
+
+	t.Run("UDP create with the capability off is rejected", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		_, err := f.svc.CreateForStream(f.stream.ProjectID, f.stream.ID, createInput(f, models.RouteProtocolUDP), uuid.New())
+
+		require.ErrorIs(t, err, services.ErrNeedsEnvoyGateway110)
+		assert.Contains(t, err.Error(), "config.clientIPRules")
+		f.routeRepo.AssertNotCalled(t, "Create", mock.Anything)
+	})
+
+	t.Run("TCP create with the capability off passes and stores normalized CIDRs", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		in := createInput(f, models.RouteProtocolTCP)
+		var persisted *models.Route
+		f.routeRepo.On("Create", mock.Anything).Run(func(args mock.Arguments) {
+			persisted = args.Get(0).(*models.Route)
+		}).Return(nil)
+		var approval *models.Approval
+		f.approvalRepo.On("Create", mock.Anything).Run(func(args mock.Arguments) {
+			approval = args.Get(0).(*models.Approval)
+		}).Return(nil)
+
+		route, err := f.svc.CreateForStream(f.stream.ProjectID, f.stream.ID, in, uuid.New())
+
+		require.NoError(t, err)
+		want := []string{"10.0.0.1/32"}
+		assert.Equal(t, want, route.Config.ClientIPRules.Allow)
+		assert.Equal(t, want, persisted.Config.ClientIPRules.Allow)
+		snapshot, err := json.Marshal(approval.ConfigSnapshot)
+		require.NoError(t, err)
+		assert.Contains(t, string(snapshot), "10.0.0.1/32")
+	})
+
+	t.Run("UDP create with the capability on passes", func(t *testing.T) {
+		f := newL4WriteFixture(t, true, func(d *services.RouteServiceDeps) { d.Capabilities = udpRulesCapability(true) })
+		in := createInput(f, models.RouteProtocolUDP)
+		f.routeRepo.On("Create", mock.Anything).Return(nil)
+		f.approvalRepo.On("Create", mock.Anything).Return(nil)
+
+		_, err := f.svc.CreateForStream(f.stream.ProjectID, f.stream.ID, in, uuid.New())
+
+		require.NoError(t, err)
+	})
+
+	t.Run("invalid rules are rejected", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		in := createInput(f, models.RouteProtocolTCP)
+		in.Config.ClientIPRules = &models.L4ClientIPRules{Deny: []string{"10.0.0.300"}}
+
+		_, err := f.svc.CreateForStream(f.stream.ProjectID, f.stream.ID, in, uuid.New())
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "config.clientIPRules")
+		f.routeRepo.AssertNotCalled(t, "Create", mock.Anything)
+	})
+
+	t.Run("UDP update adding rules with the capability off is rejected", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		route := udpRoute(f, nil)
+
+		_, err := update(f, route, ipRules())
+
+		require.ErrorIs(t, err, services.ErrNeedsEnvoyGateway110)
+		f.routeRepo.AssertNotCalled(t, "Update", mock.Anything)
+	})
+
+	t.Run("UDP update changing rules with the capability off is rejected", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		route := udpRoute(f, &models.L4ClientIPRules{Allow: []string{"10.0.0.2/32"}})
+
+		_, err := update(f, route, ipRules())
+
+		require.ErrorIs(t, err, services.ErrNeedsEnvoyGateway110)
+		f.routeRepo.AssertNotCalled(t, "Update", mock.Anything)
+	})
+
+	t.Run("UDP update with unchanged rules passes", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		route := udpRoute(f, &models.L4ClientIPRules{Allow: []string{"10.0.0.1/32"}})
+		expectSubmit(f, route)
+
+		// The unnormalized spelling of the stored value is not a change.
+		_, err := update(f, route, ipRules())
+
+		require.NoError(t, err)
+	})
+
+	t.Run("UDP update removing rules passes", func(t *testing.T) {
+		f := newL4WriteFixture(t, true)
+		route := udpRoute(f, &models.L4ClientIPRules{Allow: []string{"10.0.0.1/32"}})
+		expectSubmit(f, route)
+
+		_, err := update(f, route, nil)
+
+		require.NoError(t, err)
+	})
 }

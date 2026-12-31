@@ -34,6 +34,24 @@ func generateL4BackendTrafficPolicyYAML(route *models.Route, stream *models.Stre
 	return string(out), nil
 }
 
+// generateL4SecurityPolicyYAML renders the SecurityPolicy deployL4 applies for
+// an L4 route's client IP rules. It returns "" when the route has none.
+func generateL4SecurityPolicyYAML(route *models.Route, stream *models.Stream) (string, error) {
+	cfg := routeplan.BuildL4SecurityPolicyConfig(route, stream)
+	if cfg == nil {
+		return "", nil
+	}
+	obj := kubernetes.BuildSecurityPolicy(cfg)
+	if obj == nil {
+		return "", nil
+	}
+	out, err := yaml.Marshal(obj.Object)
+	if err != nil {
+		return "", fmt.Errorf("marshal L4 SecurityPolicy YAML: %w", err)
+	}
+	return string(out), nil
+}
+
 // l4PolicyFromConfig wraps a policy config (from an approval snapshot or a
 // create/update input) in the model the deploy builder takes. nil in, nil out.
 func l4PolicyFromConfig(route *models.Route, cfg *models.BackendTrafficPolicyConfig) *models.BackendTrafficPolicy {
@@ -60,8 +78,8 @@ func (q *routeQuery) storedBackendTrafficPolicy(routeID uuid.UUID) (*models.Back
 }
 
 // generateL4RouteYAMLs is GenerateYAMLs for an L4 route: the TCPRoute/UDPRoute
-// in HTTPRouteYAML (the response shape is unchanged) and its
-// BackendTrafficPolicy.
+// in HTTPRouteYAML (the response shape is unchanged), its BackendTrafficPolicy
+// and its SecurityPolicy.
 func (q *routeQuery) generateL4RouteYAMLs(route *models.Route) (*RouteYAMLs, error) {
 	stream, err := q.l4Stream(route)
 	if err != nil {
@@ -79,7 +97,11 @@ func (q *routeQuery) generateL4RouteYAMLs(route *models.Route) (*RouteYAMLs, err
 	if err != nil {
 		return nil, err
 	}
-	return &RouteYAMLs{HTTPRouteYAML: routeYAML, BackendTrafficPolicyYAML: btpYAML}, nil
+	spYAML, err := generateL4SecurityPolicyYAML(route, stream)
+	if err != nil {
+		return nil, err
+	}
+	return &RouteYAMLs{HTTPRouteYAML: routeYAML, BackendTrafficPolicyYAML: btpYAML, SecurityPolicyYAML: spYAML}, nil
 }
 
 // RenderL4RouteYAML renders an L4 route's TCPRoute/UDPRoute on stream through
@@ -113,4 +135,10 @@ func btpConfigFromInput(in *routeplan.BackendTrafficPolicyInput) *models.Backend
 		ResponseOverride: in.ResponseOverride,
 		Timeout:          in.Timeout,
 	}
+}
+
+// RenderL4SecurityPolicyYAML renders the SecurityPolicy deployL4 would apply
+// for route's client IP rules on stream ("" for none).
+func (s *RouteService) RenderL4SecurityPolicyYAML(route *models.Route, stream *models.Stream) (string, error) {
+	return generateL4SecurityPolicyYAML(route, stream)
 }

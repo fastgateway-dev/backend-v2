@@ -78,6 +78,10 @@ func (f *l4Fixture) expectDeploy(route *models.Route, action models.ApprovalActi
 	} else {
 		f.btpRepo.On("GetByRouteID", route.ID).Return(nil, nil).Maybe()
 	}
+	// A route without client IP rules (and every delete) removes the
+	// SecurityPolicy. A test that needs that call to fail registers its own
+	// expectation before expectDeploy.
+	f.k8s.On("DeleteSecurityPolicy", mock.Anything, f.stream.ProjectID, f.stream.Namespace, kubernetes.SecurityPolicyName(route.K8sRouteName)).Return(nil).Maybe()
 	f.routeRepo.On("GetByID", route.ID).Return(route, nil)
 	f.approvalRepo.On("GetLatestApprovedByEntityID", models.ApprovalEntityRoute, route.ID).
 		Return(&models.Approval{Action: action}, nil)

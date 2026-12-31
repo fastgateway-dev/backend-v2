@@ -47,6 +47,10 @@ type routeWrite struct {
 	// It is wired after construction (SetL4PortChecker) because the
 	// StreamService that implements it is built after RouteService.
 	l4Ports L4PortChecker
+
+	// capabilities answers whether the project's cluster accepts
+	// version-gated values (see checkGates).
+	capabilities l4VersionResolver
 }
 
 // ensureReferenceGrantsForDomain verifies backend namespace ReferenceGrants include
@@ -252,6 +256,18 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		return createPlan{}, err
 	}
 
+	if err := w.validateStrictEG110(projectID, input.SecurityPolicy, input.ExtensionPolicy); err != nil {
+		return createPlan{}, err
+	}
+
+	if err := w.checkHealthCheckOptions(projectID, nil, input.BackendTrafficPolicy); err != nil {
+		return createPlan{}, err
+	}
+
+	if err := w.checkCORSOriginRegexes(projectID, nil, input.SecurityPolicy); err != nil {
+		return createPlan{}, err
+	}
+
 	if protocol == models.RouteProtocolTCP || protocol == models.RouteProtocolUDP {
 		if err := validateL4PolicyInputs(protocol, securityMode, input.SecurityPolicy, input.ExtensionPolicy, input.WafPolicy, input.BackendTrafficPolicy); err != nil {
 			return createPlan{}, err
@@ -259,6 +275,11 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 	}
 
 	if err := w.validateRouteShapeAndConflicts(&input.Config, input.BackendTrafficPolicy, protocol, domainID, input.StreamID, nil); err != nil {
+		return createPlan{}, err
+	}
+
+	// After the shape check, which normalizes the rules.
+	if err := w.checkUDPClientIPRules(projectID, protocol, input.Config.ClientIPRules, nil); err != nil {
 		return createPlan{}, err
 	}
 
@@ -569,6 +590,18 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 		return uuid.Nil, err
 	}
 
+	if err := w.validateStrictEG110(projectID, input.SecurityPolicy, input.ExtensionPolicy); err != nil {
+		return uuid.Nil, err
+	}
+
+	if err := w.checkHealthCheckOptions(projectID, &id, input.BackendTrafficPolicy); err != nil {
+		return uuid.Nil, err
+	}
+
+	if err := w.checkCORSOriginRegexes(projectID, &id, input.SecurityPolicy); err != nil {
+		return uuid.Nil, err
+	}
+
 	if route.IsL4() {
 		if err := validateL4PolicyInputs(route.Protocol, route.SecurityMode, input.SecurityPolicy, input.ExtensionPolicy, input.WafPolicy, input.BackendTrafficPolicy); err != nil {
 			return uuid.Nil, err
@@ -576,6 +609,11 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 	}
 
 	if err := w.validateRouteShapeAndConflicts(&input.Config, input.BackendTrafficPolicy, route.Protocol, domainID, route.StreamID, &id); err != nil {
+		return uuid.Nil, err
+	}
+
+	// After the shape check, which normalizes the rules.
+	if err := w.checkUDPClientIPRules(projectID, route.Protocol, input.Config.ClientIPRules, route.Config.ClientIPRules); err != nil {
 		return uuid.Nil, err
 	}
 

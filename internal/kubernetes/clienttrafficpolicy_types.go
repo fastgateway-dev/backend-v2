@@ -95,7 +95,8 @@ type XFCCPolicyConfig struct {
 
 // HeadersPolicyConfig represents headers configuration for ClientTrafficPolicy
 type HeadersPolicyConfig struct {
-	XForwardedClientCert *XFCCPolicyConfig `json:"xForwardedClientCert,omitempty"`
+	XForwardedClientCert    *XFCCPolicyConfig `json:"xForwardedClientCert,omitempty"`
+	DisableRetryAfterHeader bool              `json:"disableRetryAfterHeader,omitempty"`
 }
 
 // ClientIPDetectionPolicyConfig represents client IP detection settings for ClientTrafficPolicy

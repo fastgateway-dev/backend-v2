@@ -361,6 +361,7 @@ func TestProjectHandler_GetCapabilities_Success(t *testing.T) {
 	projectID := uuid.New()
 	mockK8s.On("IsRateLimitAvailable", mock.Anything, projectID).Return(true, nil)
 	mockCaps.On("Evaluate", mock.Anything, projectID).Return(map[string]bool{"streams": true})
+	mockCaps.On("VersionKnown", mock.Anything, projectID).Return(true)
 
 	router := gin.New()
 	router.GET("/projects/:projectId/capabilities", func(c *gin.Context) {
@@ -376,6 +377,7 @@ func TestProjectHandler_GetCapabilities_Success(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &resp)
 	assert.Equal(t, true, resp["rateLimitAvailable"])
 	assert.Equal(t, true, resp["streamAvailable"])
+	assert.Equal(t, true, resp["envoyGatewayVersionKnown"])
 }
 
 func TestProjectHandler_GetCapabilities_InvalidID(t *testing.T) {

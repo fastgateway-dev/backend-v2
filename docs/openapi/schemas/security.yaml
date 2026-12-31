@@ -103,6 +103,16 @@ CORSConfig:
       items:
         type: string
       description: Origins allowed (supports wildcards)
+    allowOriginRegexes:
+      type: array
+      items:
+        type: string
+        minLength: 1
+        maxLength: 1024
+      description: |
+        Requires Envoy Gateway 1.10 or later. RE2 regular expressions matched against the Origin header. A
+        pattern must not use \C and must not match `*` (use `allowOrigins`
+        to allow every origin).
     allowMethods:
       type: array
       items:

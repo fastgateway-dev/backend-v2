@@ -461,6 +461,10 @@ func (h *DomainHandler) UpdateDomainSettings(c *gin.Context) {
 	}
 
 	settings, warnings, err := h.domainService.UpdateDomainSettings(domainID, &input)
+	if errors.Is(err, services.ErrInvalidDomainSettings) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

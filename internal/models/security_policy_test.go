@@ -1,6 +1,7 @@
 package models
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -278,6 +279,27 @@ func TestExtAuthBackendRef_Validate(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestCORSConfig_Validate(t *testing.T) {
+	ok := &CORSConfig{AllowOriginRegexes: []string{`^https://[a-z]+\.example\.com$`, strings.Repeat("a", 1024)}}
+	assert.NoError(t, ok.Validate())
+	assert.NoError(t, (&CORSConfig{}).Validate())
+	assert.NoError(t, (*CORSConfig)(nil).Validate())
+
+	for name, pattern := range map[string]string{
+		"empty":            "",
+		"too long":         strings.Repeat("a", 1025),
+		"does not compile": "(",
+		"single byte":      `\C`,
+		"matches any":      ".*",
+		"matches star":     `^\*$`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := (&CORSConfig{AllowOriginRegexes: []string{"^https://a$", pattern}}).Validate()
+			assert.ErrorContains(t, err, "cors.allowOriginRegexes[1]")
 		})
 	}
 }

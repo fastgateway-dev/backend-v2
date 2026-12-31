@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -75,6 +76,40 @@ type CORSConfig struct {
 	ExposeHeaders    []string `json:"exposeHeaders,omitempty"`    // Headers exposed to the browser
 	MaxAge           *int     `json:"maxAge,omitempty"`           // Max age in seconds for preflight cache
 	AllowCredentials *bool    `json:"allowCredentials,omitempty"` // Whether to allow credentials
+	// AllowOriginRegexes are RE2 expressions matched against the Origin
+	// header. Needs Envoy Gateway 1.10 or later.
+	AllowOriginRegexes []string `json:"allowOriginRegexes,omitempty"`
+}
+
+// maxCORSOriginRegexLength is the longest origin regex accepted.
+const maxCORSOriginRegexLength = 1024
+
+// Validate checks the origin regexes. A regex that matches "*" is rejected: it
+// would allow every origin, which allowOrigins: ["*"] states explicitly.
+func (c *CORSConfig) Validate() error {
+	if c == nil {
+		return nil
+	}
+	for i, pattern := range c.AllowOriginRegexes {
+		field := fmt.Sprintf("cors.allowOriginRegexes[%d]", i)
+		if pattern == "" {
+			return fmt.Errorf("%s must not be empty", field)
+		}
+		if len(pattern) > maxCORSOriginRegexLength {
+			return fmt.Errorf("%s must be at most %d characters", field, maxCORSOriginRegexLength)
+		}
+		if strings.Contains(pattern, `\C`) {
+			return fmt.Errorf("%s must not use \\C", field)
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return fmt.Errorf("%s is not a valid regular expression: %w", field, err)
+		}
+		if re.MatchString("*") {
+			return fmt.Errorf("%s must not match \"*\"; use allowOrigins to allow every origin", field)
+		}
+	}
+	return nil
 }
 
 // APIKeyAuthConfig represents API Key authentication configuration

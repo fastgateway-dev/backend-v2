@@ -6,8 +6,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// PreviewCreateForStream renders the TCPRoute/UDPRoute and BackendTrafficPolicy
-// a create under streamID would produce, after running exactly the
+// PreviewCreateForStream renders the TCPRoute/UDPRoute, BackendTrafficPolicy
+// and SecurityPolicy a create under streamID would produce, after running exactly the
 // validation CreateForStream runs (validateCreate, then labels). It persists
 // nothing; its errors are create's errors, so the handler maps them to the
 // same 400/404/409.
@@ -49,11 +49,15 @@ func (w *routeWrite) PreviewCreateForStream(projectID, streamID uuid.UUID, input
 	if err != nil {
 		return nil, err
 	}
-	return &PreviewCreateResult{ProposedYAML: routeYAML, ProposedBackendTrafficPolicyYAML: btpYAML}, nil
+	spYAML, err := generateL4SecurityPolicyYAML(route, stream)
+	if err != nil {
+		return nil, err
+	}
+	return &PreviewCreateResult{ProposedYAML: routeYAML, ProposedSecurityPolicyYAML: spYAML, ProposedBackendTrafficPolicyYAML: btpYAML}, nil
 }
 
-// PreviewUpdateForStream renders the current and proposed TCPRoute/UDPRoute
-// and BackendTrafficPolicy of an L4 route, after running exactly the input
+// PreviewUpdateForStream renders the current and proposed TCPRoute/UDPRoute,
+// BackendTrafficPolicy and SecurityPolicy of an L4 route, after running exactly the input
 // validation Update runs (validateUpdate) - including the port re-check
 // against the stream with the route itself excluded. It persists nothing. A
 // route that is not L4 is ErrRouteNotFound.

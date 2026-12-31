@@ -191,8 +191,9 @@ streams_{streamId}_yamls:
     description: |
       The Gateway is rendered from the stream's claimed ports through the same
       builders the apply path uses; a stream with no claims has no Gateway, so
-      the YAML is empty. Each live route carries its TCPRoute/UDPRoute and
-      BackendTrafficPolicy (empty when it has none).
+      the YAML is empty. Each live route carries its TCPRoute/UDPRoute,
+      BackendTrafficPolicy (empty when it has none) and the SecurityPolicy for
+      its client IP rules (absent when it has none).
     operationId: getStreamYamls
     security:
       - bearerAuth: []

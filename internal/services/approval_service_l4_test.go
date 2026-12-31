@@ -254,3 +254,53 @@ func TestApprovalService_GetDiff_L4CorruptSnapshotIsAnError(t *testing.T) {
 	assert.Nil(t, diff, "never a partial diff")
 	assert.Error(t, err)
 }
+
+// Approvers must see the client IP rules they are approving.
+func TestApprovalService_GetDiff_L4ShowsSecurityPolicy(t *testing.T) {
+	rules := &models.L4ClientIPRules{Deny: []string{"203.0.113.0/24"}}
+	withRules := l4Config(5432)
+	withRules.ClientIPRules = rules
+	without := l4Config(5432)
+
+	diffFor := func(t *testing.T, action models.ApprovalAction, live models.RouteConfig, snapshot, previous *models.RouteConfig) *services.ApprovalDiffResult {
+		t.Helper()
+		f := newL4ApprovalFixture(t)
+		route := f.route(5432)
+		route.Config = live
+		var prev json.RawMessage
+		if previous != nil {
+			prev = snapshotJSON(t, previous, nil)
+		}
+		diff, err := f.svc.GetDiff(f.approval(route, action, snapshotJSON(t, snapshot, nil), prev))
+		require.NoError(t, err)
+		return diff
+	}
+	assertPolicy := func(t *testing.T, got string) {
+		t.Helper()
+		assert.Contains(t, got, "kind: SecurityPolicy")
+		assert.Contains(t, got, "203.0.113.0/24")
+		assert.Contains(t, got, "action: Deny")
+		assert.Contains(t, got, "namespace: edge")
+	}
+
+	t.Run("update adding rules", func(t *testing.T) {
+		diff := diffFor(t, models.ApprovalActionUpdate, withRules, &withRules, &without)
+		assert.Empty(t, diff.CurrentSecurityPolicyYAML)
+		assertPolicy(t, diff.ProposedSecurityPolicyYAML)
+	})
+	t.Run("update removing rules", func(t *testing.T) {
+		diff := diffFor(t, models.ApprovalActionUpdate, without, &without, &withRules)
+		assertPolicy(t, diff.CurrentSecurityPolicyYAML)
+		assert.Empty(t, diff.ProposedSecurityPolicyYAML)
+	})
+	t.Run("create", func(t *testing.T) {
+		diff := diffFor(t, models.ApprovalActionCreate, withRules, &withRules, nil)
+		assert.Empty(t, diff.CurrentSecurityPolicyYAML)
+		assertPolicy(t, diff.ProposedSecurityPolicyYAML)
+	})
+	t.Run("delete", func(t *testing.T) {
+		diff := diffFor(t, models.ApprovalActionDelete, withRules, &withRules, nil)
+		assertPolicy(t, diff.CurrentSecurityPolicyYAML)
+		assert.Empty(t, diff.ProposedSecurityPolicyYAML)
+	})
+}

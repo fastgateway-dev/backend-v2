@@ -88,11 +88,12 @@ func MapHealthCheckConfigToPolicy(hc *models.HealthCheckConfig) *kubernetes.Heal
 	}
 	if hc.Active != nil {
 		result.Active = &kubernetes.ActiveHealthCheckPolicyConfig{
-			Timeout:            hc.Active.Timeout,
-			Interval:           hc.Active.Interval,
-			UnhealthyThreshold: hc.Active.UnhealthyThreshold,
-			HealthyThreshold:   hc.Active.HealthyThreshold,
-			Type:               hc.Active.Type,
+			Timeout:                hc.Active.Timeout,
+			Interval:               hc.Active.Interval,
+			UnhealthyThreshold:     hc.Active.UnhealthyThreshold,
+			HealthyThreshold:       hc.Active.HealthyThreshold,
+			Type:                   hc.Active.Type,
+			DisableConnectionReuse: hc.Active.DisableConnectionReuse,
 		}
 		// Always create the type-specific config based on Type, as the CRD requires it
 		switch hc.Active.Type {
@@ -102,6 +103,7 @@ func MapHealthCheckConfigToPolicy(hc *models.HealthCheckConfig) *kubernetes.Heal
 					Path:             hc.Active.HTTP.Path,
 					Method:           hc.Active.HTTP.Method,
 					ExpectedStatuses: hc.Active.HTTP.ExpectedStatuses,
+					Protocol:         hc.Active.HTTP.Protocol,
 				}
 			} else {
 				result.Active.HTTP = &kubernetes.HTTPActiveHealthCheckPolicyConfig{}
@@ -119,7 +121,8 @@ func MapHealthCheckConfigToPolicy(hc *models.HealthCheckConfig) *kubernetes.Heal
 		case "GRPC":
 			if hc.Active.GRPC != nil {
 				result.Active.GRPC = &kubernetes.GRPCActiveHealthCheckPolicyConfig{
-					Service: hc.Active.GRPC.Service,
+					Service:  hc.Active.GRPC.Service,
+					Hostname: hc.Active.GRPC.Hostname,
 				}
 			} else {
 				result.Active.GRPC = &kubernetes.GRPCActiveHealthCheckPolicyConfig{}

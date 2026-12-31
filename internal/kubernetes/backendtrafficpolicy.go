@@ -11,10 +11,12 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 	}
 
 	spec := map[string]interface{}{
-		"targetRef": map[string]interface{}{
-			"group": config.TargetRef.Group,
-			"kind":  config.TargetRef.Kind,
-			"name":  config.TargetRef.Name,
+		"targetRefs": []interface{}{
+			map[string]interface{}{
+				"group": config.TargetRef.Group,
+				"kind":  config.TargetRef.Kind,
+				"name":  config.TargetRef.Name,
+			},
 		},
 	}
 
@@ -105,8 +107,10 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 				"type": config.LoadBalancer.ConsistentHash.Type,
 			}
 			if config.LoadBalancer.ConsistentHash.Header != nil {
-				ch["header"] = map[string]interface{}{
-					"name": config.LoadBalancer.ConsistentHash.Header.Name,
+				ch["headers"] = []interface{}{
+					map[string]interface{}{
+						"name": config.LoadBalancer.ConsistentHash.Header.Name,
+					},
 				}
 			}
 			if config.LoadBalancer.ConsistentHash.Cookie != nil {
@@ -173,6 +177,9 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 			if config.HealthCheck.Active.HealthyThreshold != nil {
 				active["healthyThreshold"] = *config.HealthCheck.Active.HealthyThreshold
 			}
+			if config.HealthCheck.Active.DisableConnectionReuse != nil {
+				active["disableConnectionReuse"] = *config.HealthCheck.Active.DisableConnectionReuse
+			}
 			// CRD requires the type-specific field to be present based on the type value
 			switch config.HealthCheck.Active.Type {
 			case "HTTP":
@@ -188,6 +195,9 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 							statuses[i] = int64(s)
 						}
 						http["expectedStatuses"] = statuses
+					}
+					if config.HealthCheck.Active.HTTP.Protocol != nil {
+						http["protocol"] = *config.HealthCheck.Active.HTTP.Protocol
 					}
 				}
 				active["http"] = http
@@ -213,6 +223,9 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 				if config.HealthCheck.Active.GRPC != nil {
 					if config.HealthCheck.Active.GRPC.Service != nil {
 						grpc["service"] = *config.HealthCheck.Active.GRPC.Service
+					}
+					if config.HealthCheck.Active.GRPC.Hostname != nil {
+						grpc["hostname"] = *config.HealthCheck.Active.GRPC.Hostname
 					}
 				}
 				active["grpc"] = grpc

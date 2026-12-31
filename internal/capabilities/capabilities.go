@@ -9,6 +9,13 @@ import (
 const (
 	CapStreams   = "streams"
 	CapL4RouteV1 = "l4RouteV1"
+
+	// Envoy Gateway 1.10 capabilities.
+	CapHealthCheckOptions    = "healthCheckOptions"
+	CapRetryAfterToggle      = "rateLimitRetryAfterToggle"
+	CapCORSOriginRegex       = "corsOriginRegex"
+	CapUDPClientIPRules      = "udpClientIPRules"
+	CapEG110StrictValidation = "eg110StrictValidation"
 )
 
 // Versions holds the detected cluster versions a capability reasons about.
@@ -31,6 +38,21 @@ type Capability struct {
 	DefaultWhenUnknown bool
 }
 
+func envoyGatewayVersion(v Versions) string { return v.EnvoyGateway }
+
+// eg110 builds a capability that needs Envoy Gateway 1.10. It stays off when
+// the version is unknown, so no 1.10 field reaches a cluster that may be older.
+func eg110(name string, exposed bool) Capability {
+	return Capability{
+		Name:               name,
+		Source:             envoyGatewayVersion,
+		MinMajor:           1,
+		MinMinor:           10,
+		Exposed:            exposed,
+		DefaultWhenUnknown: false,
+	}
+}
+
 // Registry is the single source of truth for version-derived capabilities.
 var Registry = []Capability{
 	{
@@ -49,6 +71,11 @@ var Registry = []Capability{
 		Exposed:            false,
 		DefaultWhenUnknown: true,
 	},
+	eg110(CapHealthCheckOptions, true),
+	eg110(CapRetryAfterToggle, true),
+	eg110(CapCORSOriginRegex, true),
+	eg110(CapUDPClientIPRules, true),
+	eg110(CapEG110StrictValidation, false),
 }
 
 // Evaluate returns every capability's value for v.
@@ -76,6 +103,13 @@ func evalOne(c Capability, v Versions) bool {
 		return c.DefaultWhenUnknown
 	}
 	return maj > c.MinMajor || (maj == c.MinMajor && min >= c.MinMinor)
+}
+
+// VersionKnown reports whether v parses as major.minor, i.e. whether a
+// capability would compare it rather than fall back to DefaultWhenUnknown.
+func VersionKnown(v string) bool {
+	_, _, ok := parseMajorMinor(v)
+	return ok
 }
 
 // parseMajorMinor extracts major and minor ints from a semver-ish string,

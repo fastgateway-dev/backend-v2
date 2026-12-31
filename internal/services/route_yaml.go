@@ -498,14 +498,18 @@ func (q *routeQuery) PreviewDelete(routeID uuid.UUID) (*PreviewDeleteResult, err
 	}
 
 	// L4 routes have no Domain; must precede the *route.DomainID deref. The
-	// delete deploy removes the route's BackendTrafficPolicy too, so the
-	// preview shows it.
+	// delete deploy removes the route's BackendTrafficPolicy and
+	// SecurityPolicy too, so the preview shows them.
 	if route.IsL4() {
 		yamls, err := q.generateL4RouteYAMLs(route)
 		if err != nil {
 			return nil, err
 		}
-		return &PreviewDeleteResult{CurrentYAML: yamls.HTTPRouteYAML, CurrentBackendTrafficPolicyYAML: yamls.BackendTrafficPolicyYAML}, nil
+		return &PreviewDeleteResult{
+			CurrentYAML:                     yamls.HTTPRouteYAML,
+			CurrentSecurityPolicyYAML:       yamls.SecurityPolicyYAML,
+			CurrentBackendTrafficPolicyYAML: yamls.BackendTrafficPolicyYAML,
+		}, nil
 	}
 
 	// Get domain
@@ -633,9 +637,10 @@ func (q *routeQuery) renderL4RouteYAML(route *models.Route, stream *models.Strea
 	return string(yamlBytes), nil
 }
 
-// previewUpdateL4 compares the current and proposed TCPRoute/UDPRoute and
-// BackendTrafficPolicy of an L4 route: current from the route and its stored
-// policy, proposed from the input (the policy an update would persist).
+// previewUpdateL4 compares the current and proposed TCPRoute/UDPRoute,
+// BackendTrafficPolicy and SecurityPolicy of an L4 route: current from the
+// route and its stored policy, proposed from the input (the config and policy
+// an update would persist).
 func (q *routeQuery) previewUpdateL4(route *models.Route, input *UpdateRouteInput) (*PreviewUpdateResult, error) {
 	stream, err := q.l4Stream(route)
 	if err != nil {
@@ -654,6 +659,11 @@ func (q *routeQuery) previewUpdateL4(route *models.Route, input *UpdateRouteInpu
 		return nil, err
 	}
 
+	currentSP, err := generateL4SecurityPolicyYAML(route, stream)
+	if err != nil {
+		return nil, err
+	}
+
 	proposed := *route
 	proposed.Config = input.Config
 	if input.Description != "" {
@@ -668,9 +678,16 @@ func (q *routeQuery) previewUpdateL4(route *models.Route, input *UpdateRouteInpu
 		return nil, err
 	}
 
+	proposedSP, err := generateL4SecurityPolicyYAML(&proposed, stream)
+	if err != nil {
+		return nil, err
+	}
+
 	return &PreviewUpdateResult{
 		CurrentYAML:                      currentYAML,
 		ProposedYAML:                     proposedYAML,
+		CurrentSecurityPolicyYAML:        currentSP,
+		ProposedSecurityPolicyYAML:       proposedSP,
 		CurrentBackendTrafficPolicyYAML:  currentBTP,
 		ProposedBackendTrafficPolicyYAML: proposedBTP,
 	}, nil

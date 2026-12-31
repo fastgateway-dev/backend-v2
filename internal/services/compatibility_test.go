@@ -61,3 +61,12 @@ func TestSupportedVersionPairs_NoDuplicates(t *testing.T) {
 		seen[key] = true
 	}
 }
+
+func TestClassifyVersionPair_EG110(t *testing.T) {
+	assert.Equal(t, services.VersionStatusSupported, services.ClassifyVersionPair("v1.10.1", "v1.6.1"))
+	assert.Equal(t, services.VersionStatusSupported, services.ClassifyVersionPair("1.10.3", "1.6.2"))
+}
+
+func TestClassifyVersionPair_EG16Dropped(t *testing.T) {
+	assert.Equal(t, services.VersionStatusUntested, services.ClassifyVersionPair("1.6.2", "1.4.1"))
+}

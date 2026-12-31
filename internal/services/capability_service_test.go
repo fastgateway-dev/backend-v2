@@ -31,6 +31,7 @@ func TestCapabilityService_Has(t *testing.T) {
 		getter             fakeVersionGetter
 		streams, l4RouteV1 bool
 	}{
+		{"eg110 gw16", fakeVersionGetter{info: infoWith("1.10.1", "1.6.1")}, true, true},
 		{"eg19 gw16", fakeVersionGetter{info: infoWith("1.9.1", "1.6.1")}, true, true},
 		{"eg18 gw15", fakeVersionGetter{info: infoWith("1.8.4", "1.5.1")}, true, false},
 		{"eg17 gw14", fakeVersionGetter{info: infoWith("1.7.5", "1.4.1")}, false, false},
@@ -58,5 +59,41 @@ func TestCapabilityService_EvaluateExposedOnly(t *testing.T) {
 	}
 	if _, ok := got["l4RouteV1"]; ok {
 		t.Error("Evaluate must NOT include internal capability 'l4RouteV1'")
+	}
+}
+
+func TestCapabilityService_VersionKnown(t *testing.T) {
+	cases := []struct {
+		name   string
+		getter fakeVersionGetter
+		want   bool
+	}{
+		{"detected", fakeVersionGetter{info: infoWith("1.10.1", "1.6.1")}, true},
+		{"older but parseable", fakeVersionGetter{info: infoWith("v1.9.5", "1.6.1")}, true},
+		{"empty", fakeVersionGetter{info: infoWith("", "1.6.1")}, false},
+		{"unparseable", fakeVersionGetter{info: infoWith("latest", "1.6.1")}, false},
+		{"nil info", fakeVersionGetter{}, false},
+		{"getter error", fakeVersionGetter{err: errors.New("unreachable")}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := NewCapabilityService(tc.getter).VersionKnown(context.Background(), uuid.New())
+			if got != tc.want {
+				t.Errorf("VersionKnown = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCapabilityService_EG110ExposedOnly(t *testing.T) {
+	s := NewCapabilityService(fakeVersionGetter{info: infoWith("1.10.1", "1.6.1")})
+	got := s.Evaluate(context.Background(), uuid.New())
+	for _, name := range []string{"healthCheckOptions", "rateLimitRetryAfterToggle", "corsOriginRegex", "udpClientIPRules"} {
+		if !got[name] {
+			t.Errorf("Evaluate[%q] = false, want true", name)
+		}
+	}
+	if _, ok := got["eg110StrictValidation"]; ok {
+		t.Error("Evaluate must NOT include internal capability 'eg110StrictValidation'")
 	}
 }
