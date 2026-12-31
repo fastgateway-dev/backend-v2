@@ -313,8 +313,10 @@ func clientTrafficPolicyFixtures() []domainManifestFixture {
 				})
 			},
 		},
-		// mTLS, several CAs, cert OPTIONAL, plus SAN matchers and certificate
-		// hashes -- the full ClientValidation shape and its ordering.
+		// mTLS, several CAs, plus SAN matchers and certificate hashes -- the
+		// full ClientValidation shape and its ordering. Optional is stored true
+		// (a config saved before that combination was rejected), so the golden
+		// shows the builder rendering it as required.
 		{
 			Name: "ctp-mtls-multiple-cas",
 			Build: func() any {

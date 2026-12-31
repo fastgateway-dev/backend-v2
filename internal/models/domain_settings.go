@@ -445,8 +445,9 @@ type DomainMTLSConfig struct {
 }
 
 // ValidateShape validates the structural correctness of a mTLS config's SAN
-// whitelist and hash whitelist entries -- the two Validate() rules that hold
-// unconditionally, independent of whether any CA certificate is present.
+// whitelist and hash whitelist entries, and rejects optional mTLS combined with
+// either -- the Validate() rules that hold unconditionally, independent of
+// whether any CA certificate is present.
 //
 // Split out of Validate() (mtls-warning-brief.md, Change 2) so it can be
 // wired into the domain settings write path (DomainService.
@@ -458,6 +459,12 @@ type DomainMTLSConfig struct {
 func (m *DomainMTLSConfig) ValidateShape() error {
 	if m == nil || !m.Enabled {
 		return nil
+	}
+
+	// Envoy Gateway 1.10 still requires a client certificate when matchers are
+	// set, so "optional" would never be true. Rejected on every EG version.
+	if m.Optional && (len(m.SANWhitelist) > 0 || len(m.HashWhitelist) > 0) {
+		return fmt.Errorf("optional mTLS cannot be combined with SAN or certificate-hash matching")
 	}
 
 	// Validate SAN entries

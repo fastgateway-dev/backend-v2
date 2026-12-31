@@ -1879,3 +1879,21 @@ func TestDomainService_Delete_SettingsReadErrorKeepsDomain(t *testing.T) {
 	require.ErrorIs(t, err, services.ErrClusterCleanup)
 	domainRepo.AssertNotCalled(t, "Delete", domain.ID)
 }
+
+func TestDomainService_UpdateDomainSettings_ValidationErrorWrapsSentinel(t *testing.T) {
+	svc, domainRepo, _, _ := newTestDomainServiceWithK8s()
+
+	domainID := uuid.New()
+	domainRepo.On("GetByID", domainID).Return(&models.Domain{ID: domainID}, nil)
+
+	_, _, err := svc.UpdateDomainSettings(domainID, &services.UpdateDomainSettingsInput{
+		MTLS: &models.DomainMTLSConfig{
+			Enabled:      true,
+			Optional:     true,
+			SANWhitelist: []models.MTLSSANEntry{{Type: "DNS", Value: "a.example"}},
+		},
+	})
+
+	assert.ErrorIs(t, err, services.ErrInvalidDomainSettings)
+	assert.ErrorContains(t, err, "optional mTLS cannot be combined with SAN or certificate-hash matching")
+}
