@@ -278,6 +278,11 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		return createPlan{}, err
 	}
 
+	// After the shape check, which normalizes the rules.
+	if err := w.checkUDPClientIPRules(projectID, protocol, input.Config.ClientIPRules, nil); err != nil {
+		return createPlan{}, err
+	}
+
 	return createPlan{domainPtr: domainPtr, isStream: isStream, projectID: projectID, protocol: protocol, securityMode: securityMode}, nil
 }
 
@@ -604,6 +609,11 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 	}
 
 	if err := w.validateRouteShapeAndConflicts(&input.Config, input.BackendTrafficPolicy, route.Protocol, domainID, route.StreamID, &id); err != nil {
+		return uuid.Nil, err
+	}
+
+	// After the shape check, which normalizes the rules.
+	if err := w.checkUDPClientIPRules(projectID, route.Protocol, input.Config.ClientIPRules, route.Config.ClientIPRules); err != nil {
 		return uuid.Nil, err
 	}
 

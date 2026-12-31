@@ -172,3 +172,30 @@ func (w *routeWrite) checkCORSOriginRegexes(projectID uuid.UUID, routeID *uuid.U
 		Changed:    !slices.Equal(sp.CORS.AllowOriginRegexes, stored),
 	}})
 }
+
+// checkUDPClientIPRules gates config.clientIPRules on UDP routes; TCP needs no
+// gate beyond streams themselves. stored is the rules of the route being
+// updated, nil on create. rules must already be normalized.
+func (w *routeWrite) checkUDPClientIPRules(projectID uuid.UUID, protocol models.RouteProtocol, rules, stored *models.L4ClientIPRules) error {
+	if protocol != models.RouteProtocolUDP || rules.IsEmpty() {
+		return nil
+	}
+	return checkGates(context.Background(), w.capabilities, projectID, []gatedValue{{
+		Capability: capabilities.CapUDPClientIPRules,
+		Field:      "config.clientIPRules",
+		Set:        true,
+		Changed:    !sameClientIPRules(rules, stored),
+	}})
+}
+
+// sameClientIPRules compares normalized rules with stored ones, which are
+// normalized on a copy so the stored route is not modified.
+func sameClientIPRules(rules, stored *models.L4ClientIPRules) bool {
+	if stored == nil {
+		return false
+	}
+	normalized := *stored
+	// Entries that no longer validate are compared as stored.
+	_ = normalized.Normalize()
+	return slices.Equal(rules.Allow, normalized.Allow) && slices.Equal(rules.Deny, normalized.Deny)
+}

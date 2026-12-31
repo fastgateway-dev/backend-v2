@@ -234,6 +234,9 @@ type RouteConfig struct {
 	// ListenerPort is the Gateway listener port for L4 (tcp/udp) routes
 	ListenerPort int `json:"listenerPort,omitempty"`
 
+	// ClientIPRules allow and deny clients of L4 (tcp/udp) routes by IP
+	ClientIPRules *L4ClientIPRules `json:"clientIPRules,omitempty"`
+
 	// Default traffic policy for requests without x-client-id header (when clients are attached)
 	DefaultTrafficPolicy DefaultTrafficPolicy `json:"defaultTrafficPolicy,omitempty"` // "allow_all", "deny", "require_ip_allowlist"
 	DefaultAllowedCIDRs  []string             `json:"defaultAllowedCIDRs,omitempty"`  // CIDRs for "require_ip_allowlist" policy

@@ -60,8 +60,8 @@ type AuthorizationPolicyConfig struct {
 
 // AuthorizationRulePolicyConfig represents a single authorization rule
 type AuthorizationRulePolicyConfig struct {
-	Action      string                    // "Allow"
-	ClientCIDRs []string                  // List of CIDR ranges to allow
+	Action      string                    // "Allow" or "Deny"
+	ClientCIDRs []string                  // List of CIDR ranges the rule matches
 	JWT         *JWTPrincipalPolicyConfig // JWT claim-based authorization
 	Headers     []HeaderMatchPolicyConfig // Header name/values match
 	Methods     []string                  // Allowed HTTP methods

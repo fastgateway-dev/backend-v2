@@ -494,3 +494,18 @@ func TestValidateWriteSecurityMode_CORSOriginRegexes(t *testing.T) {
 		assert.ErrorContains(t, validateWriteSecurityMode(mode, bad, true), "cors.allowOriginRegexes[0]", mode)
 	}
 }
+
+func TestValidateRouteConfig_ClientIPRulesOnlyL4(t *testing.T) {
+	rules := &models.L4ClientIPRules{Allow: []string{"10.0.0.0/8"}}
+
+	for name, validate := range map[string]func(*models.RouteConfig) error{
+		"http": validateHTTPRouteConfig,
+		"grpc": validateGRPCRouteConfig,
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := validate(&models.RouteConfig{ClientIPRules: rules})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "clientIPRules")
+		})
+	}
+}

@@ -12,8 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+// errClientIPRulesNotL4 rejects L4 client IP rules on an HTTP or gRPC route,
+// which restricts client IPs through client attachments instead.
+var errClientIPRulesNotL4 = errors.New("config.clientIPRules is only supported for TCP/UDP routes")
+
 // validateGRPCRouteConfig validates that gRPC routes don't use HTTP-only features
 func validateGRPCRouteConfig(config *models.RouteConfig) error {
+	if config.ClientIPRules != nil {
+		return errClientIPRulesNotL4
+	}
 	// gRPC only supports backend route type for now
 	if config.RouteType == models.RouteTypeRedirect {
 		return errors.New("redirect is not supported for gRPC routes")
@@ -83,6 +90,9 @@ func validateGRPCBackendTrafficPolicy(btp *routeplan.BackendTrafficPolicyInput) 
 
 // validateHTTPRouteConfig validates that HTTP routes don't use gRPC-only features
 func validateHTTPRouteConfig(config *models.RouteConfig) error {
+	if config.ClientIPRules != nil {
+		return errClientIPRulesNotL4
+	}
 	for i, match := range config.Matches {
 		if match.GRPCService != nil {
 			return fmt.Errorf("match[%d]: grpcService is only supported for gRPC routes", i)
@@ -686,6 +696,9 @@ func l4RejectsField(field string) error {
 // fields are rejected, a listener port and at least one Kubernetes backend are
 // required. It checks shape only; the listener-port range, reserved-port and
 // collision rules live in routeWrite.validateL4Listener.
+//
+// It also normalizes ClientIPRules. That is a pointer, so the caller's config,
+// the one that gets stored, holds the normalized CIDRs.
 func ValidateL4RouteConfig(route models.Route) error {
 	c := route.Config
 
@@ -731,6 +744,9 @@ func ValidateL4RouteConfig(route models.Route) error {
 		if b.Type == models.BackendTypeExternal {
 			return fmt.Errorf("%w: backend[%d]", ErrL4ExternalBackend, i)
 		}
+	}
+	if err := c.ClientIPRules.Normalize(); err != nil {
+		return fmt.Errorf("config.clientIPRules: %w", err)
 	}
 	return nil
 }
