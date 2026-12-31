@@ -395,6 +395,9 @@ func (d *routeDeploy) deployL4(ctx context.Context, route *models.Route, approva
 		} else if btpErr := d.removeBackendTrafficPolicy(ctx, route, stream.ProjectID, stream.Namespace); btpErr != nil {
 			log.Printf("Failed to delete BackendTrafficPolicy from Kubernetes: %v", btpErr)
 			err = fmt.Errorf("%w: delete BackendTrafficPolicy: %w", ErrClusterCleanup, btpErr)
+		} else if spErr := d.removeL4SecurityPolicy(ctx, route, stream); spErr != nil {
+			log.Printf("Failed to delete SecurityPolicy from Kubernetes: %v", spErr)
+			err = fmt.Errorf("%w: delete SecurityPolicy: %w", ErrClusterCleanup, spErr)
 		}
 	}
 	if err != nil {
@@ -408,6 +411,11 @@ func (d *routeDeploy) deployL4(ctx context.Context, route *models.Route, approva
 		if err := d.applyBackendTrafficPolicy(ctx, route, stream.ProjectID, stream.Namespace, stream.ID.String()); err != nil {
 			log.Printf("Failed to apply BackendTrafficPolicy in Kubernetes: %v", err)
 			return nil, fmt.Errorf("failed to apply BackendTrafficPolicy in Kubernetes: %w", err)
+		}
+		// The SecurityPolicy (client IP rules) targets it too.
+		if err := d.applyL4SecurityPolicy(ctx, route, stream); err != nil {
+			log.Printf("Failed to apply SecurityPolicy in Kubernetes: %v", err)
+			return nil, fmt.Errorf("failed to apply SecurityPolicy in Kubernetes: %w", err)
 		}
 	}
 
