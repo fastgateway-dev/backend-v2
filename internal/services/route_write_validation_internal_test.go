@@ -325,7 +325,7 @@ func TestRouteUpdate_HealthCheckOptionsGated(t *testing.T) {
 	// Create: there is no stored policy, so any set option is new.
 	err := w.checkHealthCheckOptions(projectID, nil, input(check("/healthz", "HTTP1")))
 	require.ErrorIs(t, err, ErrNeedsEnvoyGateway110)
-	assert.Contains(t, err.Error(), "healthCheck options")
+	assert.Contains(t, err.Error(), "healthCheck.active.http.protocol")
 	assert.NoError(t, w.checkHealthCheckOptions(projectID, nil, input(check("/healthz", ""))))
 	assert.NoError(t, w.checkHealthCheckOptions(projectID, nil, nil))
 
@@ -348,24 +348,84 @@ func TestRouteUpdate_HealthCheckOptionsGated(t *testing.T) {
 	assert.NoError(t, (&routeWrite{}).checkHealthCheckOptions(projectID, nil, input(check("/healthz", "HTTP2"))))
 }
 
-func TestHealthCheckOptionsEqual(t *testing.T) {
+func TestRouteUpdate_HealthCheckOptionsGatedPerField(t *testing.T) {
+	projectID, routeID := uuid.New(), uuid.New()
 	yes, no := true, false
-	a, b := "grpc.internal", "grpc.internal"
-	other := "other.internal"
-	hc := func(reuse *bool, hostname *string) *models.HealthCheckConfig {
+	str := func(v string) *string { return &v }
+	http := func(reuse *bool, protocol *string) *models.HealthCheckConfig {
+		return &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+			Type: "HTTP", DisableConnectionReuse: reuse,
+			HTTP: &models.HTTPActiveHealthCheckConfig{Path: "/healthz", Protocol: protocol},
+		}}
+	}
+	grpc := func(reuse *bool, hostname *string) *models.HealthCheckConfig {
 		return &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
 			Type: "GRPC", DisableConnectionReuse: reuse,
 			GRPC: &models.GRPCActiveHealthCheckConfig{Hostname: hostname},
 		}}
 	}
+	tcp := func(reuse *bool) *models.HealthCheckConfig {
+		return &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{Type: "TCP", DisableConnectionReuse: reuse}}
+	}
+	const (
+		reuseField    = "healthCheck.active.disableConnectionReuse"
+		protocolField = "healthCheck.active.http.protocol"
+		hostnameField = "healthCheck.active.grpc.hostname"
+	)
 
-	assert.True(t, healthCheckOptionsEqual(nil, &models.HealthCheckConfig{}))
-	assert.True(t, healthCheckOptionsEqual(hc(&yes, &a), hc(&yes, &b)))
-	assert.False(t, healthCheckOptionsEqual(hc(&yes, &a), hc(&no, &a)))
-	assert.False(t, healthCheckOptionsEqual(hc(nil, &a), hc(nil, &other)))
-	assert.False(t, healthCheckOptionsEqual(hc(&no, nil), nil))
+	for _, tc := range []struct {
+		name          string
+		stored, input *models.HealthCheckConfig
+		rejected      string // field named by the error; empty means accepted
+	}{
+		{name: "remove protocol, keep reuse", stored: http(&yes, str("HTTP1")), input: http(&yes, nil)},
+		{name: "remove reuse, keep protocol", stored: http(&yes, str("HTTP1")), input: http(nil, str("HTTP1"))},
+		{name: "switch HTTP to TCP, keep reuse", stored: http(&yes, str("HTTP1")), input: tcp(&yes)},
+		{name: "remove reuse, keep hostname", stored: grpc(&yes, str("a.internal")), input: grpc(nil, str("a.internal"))},
+		{name: "change reuse", stored: http(&yes, str("HTTP1")), input: http(&no, str("HTTP1")), rejected: reuseField},
+		{name: "change protocol", stored: http(&yes, str("HTTP1")), input: http(&yes, str("HTTP2")), rejected: protocolField},
+		{name: "change hostname", stored: grpc(&yes, str("a.internal")), input: grpc(&yes, str("b.internal")), rejected: hostnameField},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &routeWrite{
+				capabilities: fakeGateCaps{projectID: projectID},
+				backendTrafficPolicyRepo: fakeStoredBTPRepo{policy: &models.BackendTrafficPolicy{
+					Config: models.BackendTrafficPolicyConfig{HealthCheck: tc.stored},
+				}},
+			}
+			err := w.checkHealthCheckOptions(projectID, &routeID, &routeplan.BackendTrafficPolicyInput{HealthCheck: tc.input})
+			if tc.rejected == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, ErrNeedsEnvoyGateway110)
+			assert.EqualError(t, err, tc.rejected+" requires Envoy Gateway 1.10 or later")
+		})
+	}
+}
+
+func TestValidate_TCP_RejectsHealthCheckDisableConnectionReuse(t *testing.T) {
+	for _, disable := range []bool{true, false} {
+		err := validateL4BackendTrafficPolicy(&routeplan.BackendTrafficPolicyInput{
+			HealthCheck: &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+				Type: "TCP", DisableConnectionReuse: &disable,
+			}},
+		}, models.RouteProtocolTCP)
+		assert.ErrorIs(t, err, ErrL4RejectsL7Field)
+		assert.ErrorContains(t, err, "backendTrafficPolicy.healthCheck.active.disableConnectionReuse")
+	}
+}
+
+func TestHealthCheckOptionsSet(t *testing.T) {
+	no := false
+	hc := func(reuse *bool) *models.HealthCheckConfig {
+		return &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+			Type: "GRPC", DisableConnectionReuse: reuse,
+			GRPC: &models.GRPCActiveHealthCheckConfig{},
+		}}
+	}
 
 	assert.False(t, healthCheckOptionsSet(nil))
-	assert.False(t, healthCheckOptionsSet(hc(nil, nil)))
-	assert.True(t, healthCheckOptionsSet(hc(&no, nil)))
+	assert.False(t, healthCheckOptionsSet(hc(nil)))
+	assert.True(t, healthCheckOptionsSet(hc(&no)))
 }

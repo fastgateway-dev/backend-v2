@@ -108,12 +108,23 @@ func (w *routeWrite) checkHealthCheckOptions(projectID uuid.UUID, routeID *uuid.
 			stored = policy.Config.HealthCheck
 		}
 	}
-	return checkGates(context.Background(), w.capabilities, projectID, []gatedValue{{
-		Capability: capabilities.CapHealthCheckOptions,
-		Field:      "healthCheck options (disableConnectionReuse, http.protocol, grpc.hostname)",
-		Set:        true,
-		Changed:    !healthCheckOptionsEqual(btp.HealthCheck, stored),
-	}})
+	disableReuse, protocol, hostname := healthCheckOptions(btp.HealthCheck)
+	storedReuse, storedProtocol, storedHostname := healthCheckOptions(stored)
+	// Each option is gated on its own, so removing or keeping one never counts
+	// as a change to another.
+	gate := func(field string, set bool, value, storedValue any) gatedValue {
+		return gatedValue{
+			Capability: capabilities.CapHealthCheckOptions,
+			Field:      "healthCheck.active." + field,
+			Set:        set,
+			Changed:    !reflect.DeepEqual(value, storedValue),
+		}
+	}
+	return checkGates(context.Background(), w.capabilities, projectID, []gatedValue{
+		gate("disableConnectionReuse", disableReuse != nil, disableReuse, storedReuse),
+		gate("http.protocol", protocol != nil, protocol, storedProtocol),
+		gate("grpc.hostname", hostname != nil, hostname, storedHostname),
+	})
 }
 
 // healthCheckOptions returns the active health check fields that need Envoy
@@ -135,11 +146,4 @@ func healthCheckOptions(hc *models.HealthCheckConfig) (disableReuse *bool, proto
 func healthCheckOptionsSet(hc *models.HealthCheckConfig) bool {
 	disableReuse, protocol, hostname := healthCheckOptions(hc)
 	return disableReuse != nil || protocol != nil || hostname != nil
-}
-
-// healthCheckOptionsEqual compares only those fields.
-func healthCheckOptionsEqual(a, b *models.HealthCheckConfig) bool {
-	aReuse, aProtocol, aHostname := healthCheckOptions(a)
-	bReuse, bProtocol, bHostname := healthCheckOptions(b)
-	return reflect.DeepEqual(aReuse, bReuse) && reflect.DeepEqual(aProtocol, bProtocol) && reflect.DeepEqual(aHostname, bHostname)
 }

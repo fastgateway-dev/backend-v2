@@ -806,6 +806,9 @@ func validateL4BackendTrafficPolicy(btp *routeplan.BackendTrafficPolicyInput, pr
 	if hc := btp.HealthCheck; hc != nil && hc.Active != nil && hc.Active.Type != "TCP" {
 		return l4RejectsField("backendTrafficPolicy.healthCheck.active." + hc.Active.Type)
 	}
+	if hc := btp.HealthCheck; hc != nil && hc.Active != nil && hc.Active.DisableConnectionReuse != nil {
+		return l4RejectsField("backendTrafficPolicy.healthCheck.active.disableConnectionReuse")
+	}
 	if t := btp.Timeout; t != nil && t.HTTP != nil {
 		return l4RejectsField("backendTrafficPolicy.timeout.http")
 	}
