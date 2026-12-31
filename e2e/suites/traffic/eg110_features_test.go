@@ -47,10 +47,10 @@ func TestHealthCheckOptionsAccepted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), routeLiveTimeout+time.Minute)
 	defer cancel()
 
-	if err := harness.WaitForPolicyAccepted(ctx, env.Kube, harness.BackendTrafficPolicyGVR, backendNamespace, routeID, time.Minute); err != nil {
+	if err := harness.WaitForPolicyAccepted(ctx, env.Kube, harness.BackendTrafficPolicyGVR, env.Cfg.Namespace, routeID, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	btp, err := env.Kube.GetUnstructuredByLabel(ctx, harness.BackendTrafficPolicyGVR, backendNamespace, "fastgateway.dev/route-id="+routeID)
+	btp, err := env.Kube.GetUnstructuredByLabel(ctx, harness.BackendTrafficPolicyGVR, env.Cfg.Namespace, "fastgateway.dev/route-id="+routeID)
 	if err != nil {
 		t.Fatal(err)
 	}

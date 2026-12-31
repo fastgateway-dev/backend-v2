@@ -173,6 +173,14 @@ jobs:
                 enableBackend: true
                 ${LUA_LINE}
               rateLimit:
+                # Up from the 20ms default. The Envoy-to-ratelimit call also
+                # covers the ratelimit service's Redis round trip, and from
+                # EG 1.10.1 a TLS handshake with a client certificate. Under
+                # CI load that can exceed 20ms, and since failClosed defaults
+                # to false a timed-out check lets the request through: a
+                # flaky 200 where a 429 is expected. Upstream's own e2e
+                # config uses 1s for the same reason (envoyproxy/gateway#9911).
+                timeout: 1s
                 backend:
                   type: Redis
                   redis:
