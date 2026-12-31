@@ -353,3 +353,38 @@ func TestRouteDeploy_L4_DeleteWithoutBTP_DeletesNone(t *testing.T) {
 	require.NoError(t, err)
 	f.k8s.AssertNotCalled(t, "DeleteBackendTrafficPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
+
+// TestRouteDeploy_L4_DeleteRouteFailureKeepsRowAndPolicy: the TCPRoute goes
+// first, so a failure leaves its BackendTrafficPolicy in place and the row
+// kept for a retry (ErrClusterCleanup).
+func TestRouteDeploy_L4_DeleteRouteFailureKeepsRowAndPolicy(t *testing.T) {
+	f := newL4Fixture(t)
+	removing := f.route("pg", models.RouteProtocolTCP, 5432, models.RouteStatusPendingDeploy)
+	f.withBTP(removing, tcpBTPConfig())
+	f.expectDeploy(removing, models.ApprovalActionDelete)
+	f.k8s.On("DeleteTCPRoute", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("apiserver down"))
+
+	_, err := f.svc.Deploy(removing.ID, uuid.New())
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	f.k8s.AssertNotCalled(t, "DeleteBackendTrafficPolicy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	f.routeRepo.AssertNotCalled(t, "Delete", removing.ID)
+}
+
+// TestRouteDeploy_L4_DeleteBTPFailureKeepsRow: a failed BackendTrafficPolicy
+// delete used to be logged while the row went anyway, leaving the policy in
+// the cluster with nothing recording it.
+func TestRouteDeploy_L4_DeleteBTPFailureKeepsRow(t *testing.T) {
+	f := newL4Fixture(t)
+	removing := f.route("pg", models.RouteProtocolTCP, 5432, models.RouteStatusPendingDeploy)
+	f.withBTP(removing, tcpBTPConfig())
+	f.expectDeploy(removing, models.ApprovalActionDelete)
+	f.k8s.On("DeleteTCPRoute", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	f.k8s.On("DeleteBackendTrafficPolicy", mock.Anything, f.stream.ProjectID, f.stream.Namespace, kubernetes.BackendTrafficPolicyName(removing.K8sRouteName)).Return(errors.New("btp boom"))
+
+	_, err := f.svc.Deploy(removing.ID, uuid.New())
+
+	require.ErrorIs(t, err, services.ErrClusterCleanup)
+	f.routeRepo.AssertNotCalled(t, "Delete", removing.ID)
+	f.approvalRepo.AssertNotCalled(t, "DeleteByEntityID", models.ApprovalEntityRoute, removing.ID)
+}

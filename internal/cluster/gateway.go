@@ -120,6 +120,10 @@ func (s *Client) DeleteGateway(ctx context.Context, projectID uuid.UUID, namespa
 
 	err = client.Resource(gvr).Namespace(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			// Already gone: a retried delete must not fail on it.
+			return nil
+		}
 		return fmt.Errorf("failed to delete gateway: %w", err)
 	}
 

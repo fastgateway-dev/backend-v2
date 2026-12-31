@@ -158,6 +158,7 @@ func (d *routeDeploy) deleteSecurityPolicy(ctx context.Context, route *models.Ro
 	// without a DB security_policies record, so we can't gate on DB lookup)
 	if err := d.k8sPolicies.DeleteSecurityPolicy(ctx, domain.ProjectID, domain.Namespace, securityPolicyName); err != nil {
 		log.Printf("Failed to delete SecurityPolicy %s from Kubernetes: %v", securityPolicyName, err)
+		return err
 	}
 
 	// Delete from database if a record exists
@@ -336,7 +337,9 @@ func (d *routeDeploy) deleteEnvoyExtensionPolicy(ctx context.Context, route *mod
 
 	// Delete ext-proc Backend CRD if it exists
 	extProcBackendName := kubernetes.GenerateExtProcBackendName(route.ID.String())
-	_ = d.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extProcBackendName)
+	if err := d.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extProcBackendName); err != nil {
+		return fmt.Errorf("delete ext-proc Backend %s: %w", extProcBackendName, err)
+	}
 
 	// Build the envoy extension policy name
 	eepName := kubernetes.EnvoyExtensionPolicyName(route.K8sRouteName)

@@ -277,6 +277,7 @@ type ProjectServiceInterface interface {
 	List(userID uuid.UUID, userRole models.UserRole, page, limit int, search string, labels map[string]string) ([]models.Project, int64, error)
 	Update(id uuid.UUID, input *services.UpdateProjectInput) (*models.Project, error)
 	Delete(id uuid.UUID) error
+	ForceDelete(id uuid.UUID) error
 	TestConnection(id uuid.UUID) (bool, string, string, error)
 	GetDecryptedToken(id uuid.UUID) (string, error)
 	GetDecryptedClientKey(id uuid.UUID) (string, error)

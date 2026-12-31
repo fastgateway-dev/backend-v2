@@ -212,6 +212,15 @@ func (r *DomainRepository) CountByProjectID(projectID uuid.UUID) (int, error) {
 	return int(count), nil
 }
 
+// CountRoutes returns the number of routes in a domain
+func (r *DomainRepository) CountRoutes(domainID uuid.UUID) (int64, error) {
+	var count int64
+	if err := r.db.Model(&models.Route{}).Where("domain_id = ?", domainID).Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 // ListByManagedCertificateID lists all domains using a specific managed certificate
 func (r *DomainRepository) ListByManagedCertificateID(certID uuid.UUID) ([]models.Domain, error) {
 	var domains []models.Domain

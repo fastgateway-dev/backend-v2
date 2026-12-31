@@ -60,11 +60,11 @@ func newTestClientService(
 	// 2E Task 9 (fix round 1, ruling R12), which deleted the two conditions
 	// that used to skip the Kubernetes cleanup whenever they were unset:
 	// client_service.go:244 (Delete) and client_service.go:930
-	// (UpdateClientMTLS's disable branch). Both blocks are best-effort --
-	// every failure is logged or discarded and neither changes the method's
-	// return value -- so a stub that accepts the calls and answers nil
-	// reproduces exactly what the skipped path produced: no secret deleted,
-	// no error, same result. No test below asserts on these calls.
+	// (UpdateClientMTLS's disable branch). A stub that accepts the calls and
+	// answers nil reproduces what the skipped path produced: no secret
+	// deleted, no error, same result. Delete now fails closed when a Secret
+	// delete fails; client_delete_failclosed_test.go covers that with its
+	// own failing stub.
 	k8s := new(mocks.MockKubernetesService)
 	k8s.On("DeleteAPIKeySecret", mock.Anything, mock.Anything, mock.Anything).
 		Return(nil).Maybe()

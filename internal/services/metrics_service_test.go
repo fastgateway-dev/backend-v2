@@ -678,3 +678,9 @@ func TestMetricsService_StreamL4Metrics_PromError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "500")
 }
+
+func (m *metricsTestDomainRepo) CountRoutes(uuid.UUID) (int64, error) { return 0, nil }
+
+func (m *metricsTestProjectRepo) CountDeployedResources(uuid.UUID) (repository.ProjectResourceCounts, error) {
+	return repository.ProjectResourceCounts{}, nil
+}

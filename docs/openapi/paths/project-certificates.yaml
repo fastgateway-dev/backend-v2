@@ -134,7 +134,11 @@ certificates_{certificateId}:
   delete:
     tags: [Managed Certificates]
     summary: Delete managed certificate (requires cert.delete)
-    description: Removes the leaf `Certificate` CRD (and its Secret) from the control cluster.
+    description: >-
+      Removes the leaf `Certificate` CRD from the control cluster and the TLS
+      Secret from the project cluster, then the certificate. If either removal
+      fails the certificate is kept (502) with the failure in its status
+      message, and the delete can be retried.
     operationId: deleteManagedCertificate
     security:
       - bearerAuth: []
@@ -150,6 +154,8 @@ certificates_{certificateId}:
         $ref: '../components/responses.yaml#/Forbidden'
       '404':
         $ref: '../components/responses.yaml#/NotFound'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 certificate-status:
   get:

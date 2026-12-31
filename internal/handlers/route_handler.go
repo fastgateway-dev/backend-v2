@@ -52,7 +52,7 @@ func routeDeployErrorStatus(err error) int {
 	if errors.Is(err, services.ErrPortNotClaimed) {
 		return http.StatusConflict
 	}
-	return http.StatusBadRequest
+	return cleanupStatus(err, http.StatusBadRequest)
 }
 
 // RouteHandler handles route endpoints

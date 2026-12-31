@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
@@ -195,11 +196,21 @@ func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Rout
 	return nil
 }
 
-// deleteAPIKeyRoutes deletes per-client routes (HTTPRoute or GRPCRoute) for API key clients
+// deleteAPIKeyRoutes deletes per-client routes (HTTPRoute or GRPCRoute) for
+// API key, JWT and mTLS clients, with their policies. Each client's route is
+// deleted before its policies, so a failure never leaves a live per-client
+// route without its SecurityPolicy. It returns every failure, joined; a
+// client whose route could not be deleted keeps its policies.
 func (d *routeDeploy) deleteAPIKeyRoutes(ctx context.Context, route *models.Route, domain *models.Domain) error {
 	// Get all attachments (active + approved + pending_detach) to clean up all possible API key routes
-	activeAttachments, _ := d.clientAttachmentRepo.ListActiveByRouteID(route.ID)
-	approvedAttachments, _ := d.clientAttachmentRepo.ListApprovedByRouteID(route.ID)
+	activeAttachments, err := d.clientAttachmentRepo.ListActiveByRouteID(route.ID)
+	if err != nil {
+		return fmt.Errorf("list active attachments: %w", err)
+	}
+	approvedAttachments, err := d.clientAttachmentRepo.ListApprovedByRouteID(route.ID)
+	if err != nil {
+		return fmt.Errorf("list approved attachments: %w", err)
+	}
 
 	allAttachments := append(activeAttachments, approvedAttachments...)
 
@@ -209,6 +220,7 @@ func (d *routeDeploy) deleteAPIKeyRoutes(ctx context.Context, route *models.Rout
 		return d.deleteAllPerClientResources(ctx, route, domain)
 	}
 
+	var errs []error
 	for _, attachment := range allAttachments {
 		if !attachment.EnableAPIKey && !attachment.EnableJWT && !attachment.EnableMTLS {
 			continue
@@ -216,37 +228,39 @@ func (d *routeDeploy) deleteAPIKeyRoutes(ctx context.Context, route *models.Rout
 
 		routeName := route.K8sRouteName + "-ak-" + attachment.ClientID.String()[:8]
 
-		// Delete BackendTrafficPolicy first
+		// Delete the route first (HTTPRoute or GRPCRoute based on protocol)
+		var routeErr error
+		if route.Protocol == models.RouteProtocolGRPC {
+			routeErr = d.k8sRoutes.DeleteGRPCRoute(ctx, domain.ProjectID, domain.Namespace, routeName)
+		} else {
+			routeErr = d.k8sRoutes.DeleteHTTPRoute(ctx, domain.ProjectID, domain.Namespace, routeName)
+		}
+		if routeErr != nil {
+			log.Printf("Failed to delete API key route %s: %v", routeName, routeErr)
+			errs = append(errs, fmt.Errorf("route %s: %w", routeName, routeErr))
+			continue
+		}
+
 		btpName := kubernetes.BackendTrafficPolicyName(routeName)
 		if err := d.k8sPolicies.DeleteBackendTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, btpName); err != nil {
 			log.Printf("Failed to delete API key BackendTrafficPolicy %s: %v", btpName, err)
+			errs = append(errs, fmt.Errorf("BackendTrafficPolicy %s: %w", btpName, err))
 		}
 
-		// Delete EnvoyExtensionPolicy
 		eepName := kubernetes.EnvoyExtensionPolicyName(routeName)
 		if err := d.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName); err != nil {
 			log.Printf("Failed to delete API key EnvoyExtensionPolicy %s: %v", eepName, err)
+			errs = append(errs, fmt.Errorf("EnvoyExtensionPolicy %s: %w", eepName, err))
 		}
 
-		// Delete SecurityPolicy
 		securityName := kubernetes.SecurityPolicyName(routeName)
 		if err := d.k8sPolicies.DeleteSecurityPolicy(ctx, domain.ProjectID, domain.Namespace, securityName); err != nil {
 			log.Printf("Failed to delete API key SecurityPolicy %s: %v", securityName, err)
-		}
-
-		// Delete route (HTTPRoute or GRPCRoute based on protocol)
-		if route.Protocol == models.RouteProtocolGRPC {
-			if err := d.k8sRoutes.DeleteGRPCRoute(ctx, domain.ProjectID, domain.Namespace, routeName); err != nil {
-				log.Printf("Failed to delete API key GRPCRoute %s: %v", routeName, err)
-			}
-		} else {
-			if err := d.k8sRoutes.DeleteHTTPRoute(ctx, domain.ProjectID, domain.Namespace, routeName); err != nil {
-				log.Printf("Failed to delete API key HTTPRoute %s: %v", routeName, err)
-			}
+			errs = append(errs, fmt.Errorf("SecurityPolicy %s: %w", securityName, err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 // deleteAllPerClientResources uses label-based cleanup to delete all per-client k8s resources

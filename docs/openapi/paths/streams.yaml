@@ -135,7 +135,7 @@ streams_{streamId}:
   delete:
     tags: [Streams]
     summary: Delete a stream
-    description: Fails with 409 while the stream still has routes. Also deletes the stream's Gateway from the cluster (best effort).
+    description: Fails with 409 while the stream still has routes. Deletes the stream's Gateway from the cluster first and keeps the stream (502) if that fails.
     operationId: deleteStream
     security:
       - bearerAuth: []
@@ -155,6 +155,8 @@ streams_{streamId}:
           application/json:
             schema:
               $ref: '../schemas/common.yaml#/Error'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 streams_{streamId}_entrypoint:
   get:

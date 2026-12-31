@@ -22,3 +22,13 @@ Forbidden:
     application/json:
       schema:
         $ref: '../schemas/common.yaml#/Error'
+ClusterCleanupFailed:
+  description: >-
+    Removing the resource's objects from the cluster (or its DNS record from
+    the provider) failed. Nothing was removed from FastGateway, so the
+    resource is still listed and the request can be retried once the cluster
+    answers.
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/common.yaml#/Error'

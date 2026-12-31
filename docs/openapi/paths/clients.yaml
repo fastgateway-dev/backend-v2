@@ -91,6 +91,7 @@ clients_{clientId}:
   delete:
     tags: [Clients]
     summary: Delete client (Owner or team member)
+    description: Deletes the client's API key and mTLS CA Secrets from every project cluster first, and keeps the client (502) if any of them fails.
     operationId: deleteClient
     security:
       - bearerAuth: []
@@ -101,6 +102,8 @@ clients_{clientId}:
         description: Client deleted
       '403':
         $ref: '../components/responses.yaml#/Forbidden'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 client-ips:
   get:

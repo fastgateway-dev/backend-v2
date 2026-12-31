@@ -179,7 +179,7 @@ func (h *ProjectNamespaceHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.nsService.Delete(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(cleanupStatus(err, http.StatusInternalServerError), gin.H{"error": err.Error()})
 		return
 	}
 

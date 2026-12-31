@@ -249,7 +249,11 @@ func (h *DomainHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.domainService.Delete(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		status := cleanupStatus(err, http.StatusInternalServerError)
+		if errors.Is(err, services.ErrDomainHasRoutes) {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -666,7 +670,7 @@ func (h *DomainHandler) RemoveDomainMTLSCA(c *gin.Context) {
 
 	settings, err := h.domainService.RemoveDomainMTLSCA(c.Request.Context(), domainID, caID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(cleanupStatus(err, http.StatusBadRequest), gin.H{"error": err.Error()})
 		return
 	}
 

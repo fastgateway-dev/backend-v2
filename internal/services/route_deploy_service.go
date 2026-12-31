@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
+	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
@@ -262,53 +263,38 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 		// machine — see the transition below.
 
 	case models.ApprovalActionDelete:
-		// Delete API key HTTPRoutes and their SecurityPolicies
-		if err := d.deleteAPIKeyRoutes(ctx, route, domain); err != nil {
-			log.Printf("Failed to delete API key HTTPRoutes: %v", err)
-			// Continue with other deletions
-		}
-
-		// Delete BackendTrafficPolicy from Kubernetes first
-		if err := d.deleteBackendTrafficPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to delete BackendTrafficPolicy from Kubernetes: %v", err)
-			// Continue with other deletions even if BackendTrafficPolicy deletion fails
-		}
-
-		// Delete EnvoyExtensionPolicy from Kubernetes
-		if err := d.deleteEnvoyExtensionPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to delete EnvoyExtensionPolicy from Kubernetes: %v", err)
-			// Continue with other deletions even if EnvoyExtensionPolicy deletion fails
-		}
-
-		// Delete SecurityPolicy from Kubernetes
-		if err := d.deleteSecurityPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to delete SecurityPolicy from Kubernetes: %v", err)
-			// Continue with HTTPRoute deletion even if SecurityPolicy deletion fails
-		}
-
-		// Delete route from Kubernetes (HTTPRoute or GRPCRoute based on protocol)
+		// The route itself goes first. While it exists it still serves
+		// traffic, so its SecurityPolicy (auth, IP allowlist, CORS) and its
+		// other policies must outlive it: deleting a policy first and then
+		// failing on the route would leave the route live and unprotected.
+		// A failure here stops the delete with nothing else touched.
 		if route.Protocol == models.RouteProtocolGRPC {
 			if err := d.k8sRoutes.DeleteGRPCRoute(ctx, domain.ProjectID, domain.Namespace, route.K8sRouteName); err != nil {
 				log.Printf("Failed to delete GRPCRoute from Kubernetes: %v", err)
-				return nil, fmt.Errorf("failed to delete GRPCRoute from Kubernetes: %w", err)
+				return nil, fmt.Errorf("%w: failed to delete GRPCRoute from Kubernetes: %w", ErrClusterCleanup, err)
 			}
 		} else {
 			if err := d.k8sRoutes.DeleteHTTPRoute(ctx, domain.ProjectID, domain.Namespace, route.K8sRouteName); err != nil {
 				log.Printf("Failed to delete HTTPRoute from Kubernetes: %v", err)
-				return nil, fmt.Errorf("failed to delete HTTPRoute from Kubernetes: %w", err)
+				return nil, fmt.Errorf("%w: failed to delete HTTPRoute from Kubernetes: %w", ErrClusterCleanup, err)
 			}
 		}
 
-		// Delete HTTPRouteFilter and ConfigMap for direct response routes (after HTTPRoute deletion)
-		if err := d.deleteDirectResponse(ctx, route, domain); err != nil {
-			log.Printf("Failed to delete HTTPRouteFilter/ConfigMap from Kubernetes: %v", err)
-			// Continue with other deletions even if direct response resource deletion fails
-		}
-
-		// Delete Backend CRDs associated with this route
-		if err := d.deleteBackends(ctx, route, domain); err != nil {
-			log.Printf("Failed to delete Backend CRDs from Kubernetes: %v", err)
-			// Continue with database deletion even if Backend CRD deletion fails
+		// The rest is independent: run every step, then keep the row if any
+		// failed. Deleting the row is what forgets these objects, so it may
+		// only happen once they are gone; until then the route stays
+		// approved and Deploy retries the delete (each step treats NotFound
+		// as done).
+		var steps cleanup.Errors
+		steps.Add("per-client routes", d.deleteAPIKeyRoutes(ctx, route, domain))
+		steps.Add("BackendTrafficPolicy", d.deleteBackendTrafficPolicy(ctx, route, domain))
+		steps.Add("EnvoyExtensionPolicy", d.deleteEnvoyExtensionPolicy(ctx, route, domain))
+		steps.Add("SecurityPolicy", d.deleteSecurityPolicy(ctx, route, domain))
+		steps.Add("direct response", d.deleteDirectResponse(ctx, route, domain))
+		steps.Add("Backends", d.deleteBackends(ctx, route, domain))
+		if err := steps.Err(); err != nil {
+			log.Printf("Route %s delete kept the row: %v", route.ID, err)
+			return nil, err
 		}
 
 		// Delete all approvals for this route (no FK cascade on entity_id)
@@ -401,12 +387,15 @@ func (d *routeDeploy) deployL4(ctx context.Context, route *models.Route, approva
 	case models.ApprovalActionUpdate:
 		err = d.applyL4Route(ctx, route, stream, false)
 	case models.ApprovalActionDelete:
-		// Remove the BackendTrafficPolicy before the route it targets, as the
-		// HTTP path does. A failure here must not strand the route's CRD.
-		if btpErr := d.removeBackendTrafficPolicy(ctx, route, stream.ProjectID, stream.Namespace); btpErr != nil {
+		// The route goes first, as on the HTTP path: its
+		// BackendTrafficPolicy must outlive it. Either failure keeps the row
+		// so Deploy can retry; removing it would forget the objects left.
+		if err = d.deleteL4Route(ctx, route, stream); err != nil {
+			err = fmt.Errorf("%w: %w", ErrClusterCleanup, err)
+		} else if btpErr := d.removeBackendTrafficPolicy(ctx, route, stream.ProjectID, stream.Namespace); btpErr != nil {
 			log.Printf("Failed to delete BackendTrafficPolicy from Kubernetes: %v", btpErr)
+			err = fmt.Errorf("%w: delete BackendTrafficPolicy: %w", ErrClusterCleanup, btpErr)
 		}
-		err = d.deleteL4Route(ctx, route, stream)
 	}
 	if err != nil {
 		return nil, err

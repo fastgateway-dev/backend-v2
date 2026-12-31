@@ -1450,16 +1450,30 @@ paths:
       tags:
         - Projects
       summary: Delete project (Owner or Project Admin)
+      description: 'Fails with 409 while the project still has domains, streams or managed certificates: deleting the project would drop their records while their Gateways, routes, Secrets and Certificates keep running in the cluster. Delete those first. `force=true` (system owner only) deletes the project anyway and leaves everything it deployed in the cluster, untracked; it is meant for a cluster that is gone for good.'
       operationId: deleteProject
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/projectId'
+        - name: force
+          in: query
+          required: false
+          description: Skip the empty-project check and leave the project's cluster objects behind. System owner only.
+          schema:
+            type: boolean
+            default: false
       responses:
         '204':
           description: Project deleted
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Project still has domains, streams or managed certificates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /projects/{projectId}/test-connection:
     post:
       tags:
@@ -2228,6 +2242,8 @@ paths:
       responses:
         '204':
           description: Namespace removed
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/namespaces/{namespaceId}/ensure-reference-grant:
     post:
       tags:
@@ -2388,7 +2404,7 @@ paths:
       tags:
         - Streams
       summary: Delete a stream
-      description: Fails with 409 while the stream still has routes. Also deletes the stream's Gateway from the cluster (best effort).
+      description: Fails with 409 while the stream still has routes. Deletes the stream's Gateway from the cluster first and keeps the stream (502) if that fails.
       operationId: deleteStream
       security:
         - bearerAuth: []
@@ -2408,6 +2424,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/streams/{streamId}/metrics:
     get:
       tags:
@@ -2892,6 +2910,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/streams/{streamId}/routes/{routeId}/versions:
     get:
       tags:
@@ -3112,6 +3132,7 @@ paths:
       tags:
         - Domains
       summary: Delete domain (Admin only)
+      description: Fails with 409 while the domain still has routes; delete them first. Removes the domain's DNS record, Gateway and domain-level policies before its records, and keeps the domain (502) if any of that fails.
       operationId: deleteDomain
       security:
         - bearerAuth: []
@@ -3121,6 +3142,14 @@ paths:
       responses:
         '204':
           description: Domain deleted
+        '409':
+          description: Domain still has routes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/domains/{domainId}/settings:
     get:
       tags:
@@ -3299,6 +3328,8 @@ paths:
                 $ref: '#/components/schemas/DomainSettingsRecord'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/domains/{domainId}/yamls:
     get:
       tags:
@@ -3961,6 +3992,7 @@ paths:
       tags:
         - Routes
       summary: Deploy approved route to Kubernetes
+      description: For an approved delete, the route's HTTPRoute/GRPCRoute is removed first, then its policies, Backends and per-client routes, and only then the route. If any removal fails the route stays approved (502) and deploying again retries the delete.
       operationId: deployRoute
       security:
         - bearerAuth: []
@@ -3985,6 +4017,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/domains/{domainId}/routes/{routeId}/versions:
     get:
       tags:
@@ -4270,6 +4304,7 @@ paths:
       tags:
         - Clients
       summary: Delete client (Owner or team member)
+      description: Deletes the client's API key and mTLS CA Secrets from every project cluster first, and keeps the client (502) if any of them fails.
       operationId: deleteClient
       security:
         - bearerAuth: []
@@ -4280,6 +4315,8 @@ paths:
           description: Client deleted
         '403':
           $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /clients/{clientId}/ips:
     get:
       tags:
@@ -5568,7 +5605,7 @@ paths:
       tags:
         - Managed Certificates
       summary: Delete managed certificate (requires cert.delete)
-      description: Removes the leaf `Certificate` CRD (and its Secret) from the control cluster.
+      description: Removes the leaf `Certificate` CRD from the control cluster and the TLS Secret from the project cluster, then the certificate. If either removal fails the certificate is kept (502) with the failure in its status message, and the delete can be retried.
       operationId: deleteManagedCertificate
       security:
         - bearerAuth: []
@@ -5584,6 +5621,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/certificates/{certificateId}/status:
     get:
       tags:
@@ -6226,6 +6265,12 @@ components:
             $ref: '#/components/schemas/Error'
     Forbidden:
       description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ClusterCleanupFailed:
+      description: Removing the resource's objects from the cluster (or its DNS record from the provider) failed. Nothing was removed from FastGateway, so the resource is still listed and the request can be retried once the cluster answers.
       content:
         application/json:
           schema:

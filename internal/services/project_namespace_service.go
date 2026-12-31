@@ -254,7 +254,8 @@ func (s *ProjectNamespaceService) Delete(id uuid.UUID) error {
 		rgName := generateReferenceGrantName(ns.ProjectID, ns.Namespace)
 		if err := s.k8sGrants.DeleteReferenceGrant(ctx, ns.ProjectID, ns.Namespace, rgName); err != nil {
 			log.Printf("Failed to delete ReferenceGrant from Kubernetes: %v", err)
-			// Continue with database deletion even if K8s deletion fails
+			// Keep the row: it is the only record that this grant exists.
+			return fmt.Errorf("%w: delete ReferenceGrant %s: %w", ErrClusterCleanup, rgName, err)
 		}
 	}
 

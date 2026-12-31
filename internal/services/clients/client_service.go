@@ -7,6 +7,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
@@ -224,24 +225,32 @@ func (s *ClientService) Delete(ctx context.Context, id uuid.UUID) error {
 		projectIDs := make(map[uuid.UUID]bool)
 		teamProjects, err := s.teamRepo.ListTeamProjects(client.TeamID)
 		if err != nil {
-			log.Printf("Warning: failed to list team projects for client %s cleanup: %v", id, err)
+			return cleanup.Wrap(fmt.Errorf("list team projects: %w", err))
 		}
 		for _, tp := range teamProjects {
 			if tp.ProjectID != uuid.Nil {
 				projectIDs[tp.ProjectID] = true
 			}
 		}
+		// Every project is tried; any failure keeps the client row, the
+		// only record of which Secrets exist, so the delete can be retried.
+		var errs []error
 		for pid := range projectIDs {
 			if client.APIKeyEnabled {
 				if err := s.k8sAPIKeys.DeleteAPIKeySecret(ctx, pid, id); err != nil {
 					log.Printf("Warning: failed to delete API key secret for client %s in project %s: %v", id, pid, err)
+					errs = append(errs, fmt.Errorf("API key Secret in project %s: %w", pid, err))
 				}
 			}
 			if client.MTLSEnabled && client.MTLSCASecret != "" {
 				if err := s.k8sSecrets.DeleteSecret(ctx, pid, kubernetes.FastGatewayNamespace, client.MTLSCASecret); err != nil {
 					log.Printf("Warning: failed to delete mTLS CA secret for client %s in project %s: %v", id, pid, err)
+					errs = append(errs, fmt.Errorf("mTLS CA Secret in project %s: %w", pid, err))
 				}
 			}
+		}
+		if len(errs) > 0 {
+			return cleanup.Wrap(errors.Join(errs...))
 		}
 	}
 

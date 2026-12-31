@@ -231,8 +231,12 @@ func (s *DomainService) RemoveDomainMTLSCA(ctx context.Context, domainID uuid.UU
 	}
 
 	// Delete the K8s secret
+	// Keep the CA in settings if its Secret could not be deleted: settings
+	// are the only record of the Secret's name, so dropping the entry first
+	// would leave the Secret behind for good. A retry finishes the job.
 	if err := s.k8sSecrets.DeleteSecret(ctx, domain.ProjectID, domain.Namespace, removedCA.SecretName); err != nil {
 		log.Printf("Warning: failed to delete CA secret: %v", err)
+		return nil, fmt.Errorf("%w: delete CA Secret %s: %w", ErrClusterCleanup, removedCA.SecretName, err)
 	}
 
 	// Update config

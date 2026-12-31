@@ -130,6 +130,10 @@ domains_{domainId}:
   delete:
     tags: [Domains]
     summary: Delete domain (Admin only)
+    description: >-
+      Fails with 409 while the domain still has routes; delete them first.
+      Removes the domain's DNS record, Gateway and domain-level policies before
+      its records, and keeps the domain (502) if any of that fails.
     operationId: deleteDomain
     security:
       - bearerAuth: []
@@ -139,6 +143,14 @@ domains_{domainId}:
     responses:
       '204':
         description: Domain deleted
+      '409':
+        description: Domain still has routes
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 domain-settings:
   get:
@@ -316,6 +328,8 @@ domain-mtls-ca_{caId}:
               $ref: '../schemas/domain.yaml#/DomainSettingsRecord'
       '403':
         $ref: '../components/responses.yaml#/Forbidden'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 domain-yamls:
   get:

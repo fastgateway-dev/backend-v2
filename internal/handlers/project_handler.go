@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
+	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -162,8 +164,29 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.projectService.Delete(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	// force=true deletes the project without removing what it deployed,
+	// for a cluster that is gone for good. It abandons live objects, so it
+	// is for the system owner only.
+	force := c.Query("force") == "true"
+	if force && (user == nil || user.Role != models.UserRoleOwner) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied: only the owner can force-delete a project"})
+		return
+	}
+
+	auditDetails := middleware.AuditDetails(c)
+	deleteFn := h.projectService.Delete
+	if force {
+		auditDetails["force"] = true
+	}
+	if force {
+		deleteFn = h.projectService.ForceDelete
+	}
+	if err := deleteFn(id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, services.ErrProjectNotEmpty) {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -175,7 +198,7 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 		"project",
 		&id,
 		project.Name,
-		middleware.AuditDetails(c),
+		auditDetails,
 		c.ClientIP(),
 		c.Request.UserAgent(),
 	)

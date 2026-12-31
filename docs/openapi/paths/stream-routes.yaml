@@ -228,6 +228,8 @@ stream-route-deploy:
           application/json:
             schema:
               $ref: '../schemas/common.yaml#/Error'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 stream-route-yamls:
   get:
