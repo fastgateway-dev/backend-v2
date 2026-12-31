@@ -84,7 +84,7 @@ func normalizeForComparison(t *testing.T, obj *unstructured.Unstructured) *unstr
 	// Then normalise generated ids in EVERY string, not just
 	// metadata.name. The object name is not the only place the id
 	// appears: a SecurityPolicy carries it again in
-	// spec.targetRef.name, because that targets the route object by name.
+	// spec.targetRefs[].name, because that targets the route object by name.
 	// Normalising only metadata.name left the two sides differing there,
 	// which is how the second CI run failed.
 	out.Object = normalizeGeneratedIDs(out.Object).(map[string]interface{})
@@ -95,7 +95,7 @@ func normalizeForComparison(t *testing.T, obj *unstructured.Unstructured) *unstr
 // 8-hex-digit segment of every string with a placeholder.
 //
 // Broad on purpose: any string that embeds a generated route id -- an
-// object name, a targetRef name, a policy name derived from either --
+// object name, a targetRefs name, a policy name derived from either --
 // differs between a preview and the deployed object by construction, and
 // enumerating the fields where that can happen is a list that goes stale.
 // Only the id-shaped segments change, both sides get the same treatment,

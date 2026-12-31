@@ -11,7 +11,7 @@
   spec:
     requestBuffer:
       limit: 4Ki
-    targetRef:
-      group: gateway.networking.k8s.io
+    targetRefs:
+    - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: btp-11111111

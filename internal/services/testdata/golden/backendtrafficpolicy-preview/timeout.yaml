@@ -9,8 +9,8 @@
     name: btp-11111111-btp
     namespace: gateway-ns
   spec:
-    targetRef:
-      group: gateway.networking.k8s.io
+    targetRefs:
+    - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: btp-11111111
     timeout:

@@ -11,10 +11,12 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 	}
 
 	spec := map[string]interface{}{
-		"targetRef": map[string]interface{}{
-			"group": config.TargetRef.Group,
-			"kind":  config.TargetRef.Kind,
-			"name":  config.TargetRef.Name,
+		"targetRefs": []interface{}{
+			map[string]interface{}{
+				"group": config.TargetRef.Group,
+				"kind":  config.TargetRef.Kind,
+				"name":  config.TargetRef.Name,
+			},
 		},
 	}
 
@@ -40,7 +42,7 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 
 	// Add PROXY protocol configuration if enabled
 	if config.EnableProxyProtocol {
-		spec["enableProxyProtocol"] = true
+		spec["proxyProtocol"] = map[string]interface{}{}
 		hasConfig = true
 	}
 
@@ -213,7 +215,7 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 		hasConfig = true
 	}
 
-	// Only create if there's actual config beyond targetRef
+	// Only create if there's actual config beyond targetRefs
 	if !hasConfig {
 		return nil
 	}

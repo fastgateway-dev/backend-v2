@@ -11,10 +11,12 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 	}
 
 	spec := map[string]interface{}{
-		"targetRef": map[string]interface{}{
-			"group": config.TargetRef.Group,
-			"kind":  config.TargetRef.Kind,
-			"name":  config.TargetRef.Name,
+		"targetRefs": []interface{}{
+			map[string]interface{}{
+				"group": config.TargetRef.Group,
+				"kind":  config.TargetRef.Kind,
+				"name":  config.TargetRef.Name,
+			},
 		},
 	}
 
@@ -105,8 +107,10 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 				"type": config.LoadBalancer.ConsistentHash.Type,
 			}
 			if config.LoadBalancer.ConsistentHash.Header != nil {
-				ch["header"] = map[string]interface{}{
-					"name": config.LoadBalancer.ConsistentHash.Header.Name,
+				ch["headers"] = []interface{}{
+					map[string]interface{}{
+						"name": config.LoadBalancer.ConsistentHash.Header.Name,
+					},
 				}
 			}
 			if config.LoadBalancer.ConsistentHash.Cookie != nil {

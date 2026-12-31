@@ -7,6 +7,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
@@ -1406,7 +1407,7 @@ func TestBuildBackendTrafficPolicy_LoadBalancer_ConsistentHash_Header(t *testing
 	if ch["type"] != "Header" {
 		t.Error("consistent hash type wrong")
 	}
-	header := ch["header"].(map[string]interface{})
+	header := ch["headers"].([]interface{})[0].(map[string]interface{})
 	if header["name"] != "X-Session" {
 		t.Error("header name wrong")
 	}
@@ -1629,20 +1630,6 @@ func TestBuildClientTrafficPolicy_TCPKeepalive(t *testing.T) {
 	}
 	if ka["idleTime"] != "60s" {
 		t.Error("idleTime wrong")
-	}
-}
-
-func TestBuildClientTrafficPolicy_ProxyProtocol(t *testing.T) {
-	config := &kubernetes.ClientTrafficPolicyConfig{
-		Name:                "ctp-pp",
-		Namespace:           "ns",
-		TargetRef:           kubernetes.ClientTrafficPolicyTargetRef{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "gw"},
-		EnableProxyProtocol: true,
-	}
-	ctp := kubernetes.BuildClientTrafficPolicy(config)
-	spec := ctp.Object["spec"].(map[string]interface{})
-	if spec["enableProxyProtocol"] != true {
-		t.Error("enableProxyProtocol wrong")
 	}
 }
 
@@ -5346,4 +5333,75 @@ func TestBuildEnvoyProxyObject_PodSchedulingNil_NoNewKeys(t *testing.T) {
 	assert.False(t, hasDep)
 	_, hasPDB := k8s["envoyPDB"]
 	assert.False(t, hasPDB)
+}
+
+// ─── Non-deprecated policy fields ───────────────────────────────────────────
+
+func TestBuildPolicies_UseTargetRefs(t *testing.T) {
+	const group, kind, name = "gateway.networking.k8s.io", "HTTPRoute", "rt"
+
+	policies := map[string]*unstructured.Unstructured{
+		"SecurityPolicy": kubernetes.BuildSecurityPolicy(&kubernetes.SecurityPolicyConfig{
+			Name:      "sp",
+			Namespace: "ns",
+			TargetRef: kubernetes.SecurityPolicyTargetRef{Group: group, Kind: kind, Name: name},
+			CORS:      &kubernetes.CORSPolicyConfig{AllowOrigins: []string{"*"}},
+		}),
+		"ClientTrafficPolicy": kubernetes.BuildClientTrafficPolicy(&kubernetes.ClientTrafficPolicyConfig{
+			Name:                "ctp",
+			Namespace:           "ns",
+			TargetRef:           kubernetes.ClientTrafficPolicyTargetRef{Group: group, Kind: kind, Name: name},
+			EnableProxyProtocol: true,
+		}),
+		"BackendTrafficPolicy": kubernetes.BuildBackendTrafficPolicy(&kubernetes.BackendTrafficPolicyConfig{
+			Name:         "btp",
+			Namespace:    "ns",
+			TargetRef:    kubernetes.BackendTrafficPolicyTargetRef{Group: group, Kind: kind, Name: name},
+			LoadBalancer: &kubernetes.LoadBalancerPolicyConfig{Type: "RoundRobin"},
+		}),
+	}
+
+	for policyKind, policy := range policies {
+		t.Run(policyKind, func(t *testing.T) {
+			require.NotNil(t, policy)
+			spec := policy.Object["spec"].(map[string]interface{})
+			assert.NotContains(t, spec, "targetRef")
+			assert.Equal(t, []interface{}{
+				map[string]interface{}{"group": group, "kind": kind, "name": name},
+			}, spec["targetRefs"])
+		})
+	}
+}
+
+func TestBuildClientTrafficPolicy_ProxyProtocol(t *testing.T) {
+	ctp := kubernetes.BuildClientTrafficPolicy(&kubernetes.ClientTrafficPolicyConfig{
+		Name:                "ctp-pp",
+		Namespace:           "ns",
+		TargetRef:           kubernetes.ClientTrafficPolicyTargetRef{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "gw"},
+		EnableProxyProtocol: true,
+	})
+	require.NotNil(t, ctp)
+	spec := ctp.Object["spec"].(map[string]interface{})
+	assert.Equal(t, map[string]interface{}{}, spec["proxyProtocol"])
+	assert.NotContains(t, spec, "enableProxyProtocol")
+}
+
+func TestBuildBackendTrafficPolicy_ConsistentHashHeaders(t *testing.T) {
+	btp := kubernetes.BuildBackendTrafficPolicy(&kubernetes.BackendTrafficPolicyConfig{
+		Name:      "btp-lb-ch",
+		Namespace: "ns",
+		TargetRef: kubernetes.BackendTrafficPolicyTargetRef{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "rt"},
+		LoadBalancer: &kubernetes.LoadBalancerPolicyConfig{
+			Type: "ConsistentHash",
+			ConsistentHash: &kubernetes.ConsistentHashPolicyConfig{
+				Type:   "Header",
+				Header: &kubernetes.ConsistentHashHeaderPolicyConfig{Name: "X-User"},
+			},
+		},
+	})
+	require.NotNil(t, btp)
+	spec := btp.Object["spec"].(map[string]interface{})
+	ch := spec["loadBalancer"].(map[string]interface{})["consistentHash"].(map[string]interface{})
+	assert.Equal(t, []interface{}{map[string]interface{}{"name": "X-User"}}, ch["headers"])
+	assert.NotContains(t, ch, "header")
 }

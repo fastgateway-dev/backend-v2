@@ -141,14 +141,14 @@ func TestFirstDifference_NumbersCompareByValueNotGoType(t *testing.T) {
 
 func TestNormalizeGeneratedIDs_ReachesNestedNames(t *testing.T) {
 	// The failure this guards: a SecurityPolicy names its target route in
-	// spec.targetRef.name, so the generated id appears there as well as in
+	// spec.targetRefs[0].name, so the generated id appears there as well as in
 	// metadata.name. Normalising only metadata.name left the two sides
-	// differing on spec/targetRef/name.
+	// differing on spec/targetRefs/0/name.
 	in := map[string]any{
 		"metadata": map[string]any{"name": "my-route-a1b2c3d4-security"},
 		"spec": map[string]any{
-			"targetRef": map[string]any{"kind": "HTTPRoute", "name": "my-route-a1b2c3d4"},
-			"rules":     []any{map[string]any{"name": "my-route-a1b2c3d4-rule"}},
+			"targetRefs": []any{map[string]any{"kind": "HTTPRoute", "name": "my-route-a1b2c3d4"}},
+			"rules":      []any{map[string]any{"name": "my-route-a1b2c3d4-rule"}},
 		},
 	}
 	out := normalizeGeneratedIDs(in).(map[string]any)
@@ -158,12 +158,12 @@ func TestNormalizeGeneratedIDs_ReachesNestedNames(t *testing.T) {
 		t.Errorf("metadata.name = %v, want my-route-<hex>-security", meta["name"])
 	}
 	spec := out["spec"].(map[string]any)
-	target := spec["targetRef"].(map[string]any)
+	target := spec["targetRefs"].([]any)[0].(map[string]any)
 	if target["name"] != "my-route-<hex>" {
-		t.Errorf("spec.targetRef.name = %v, want my-route-<hex>", target["name"])
+		t.Errorf("spec.targetRefs[0].name = %v, want my-route-<hex>", target["name"])
 	}
 	if target["kind"] != "HTTPRoute" {
-		t.Errorf("spec.targetRef.kind = %v, want HTTPRoute unchanged", target["kind"])
+		t.Errorf("spec.targetRefs[0].kind = %v, want HTTPRoute unchanged", target["kind"])
 	}
 	rule := spec["rules"].([]any)[0].(map[string]any)
 	if rule["name"] != "my-route-<hex>-rule" {

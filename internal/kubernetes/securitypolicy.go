@@ -15,10 +15,12 @@ func BuildSecurityPolicy(config *SecurityPolicyConfig) *unstructured.Unstructure
 	}
 
 	spec := map[string]interface{}{
-		"targetRef": map[string]interface{}{
-			"group": config.TargetRef.Group,
-			"kind":  config.TargetRef.Kind,
-			"name":  config.TargetRef.Name,
+		"targetRefs": []interface{}{
+			map[string]interface{}{
+				"group": config.TargetRef.Group,
+				"kind":  config.TargetRef.Kind,
+				"name":  config.TargetRef.Name,
+			},
 		},
 	}
 

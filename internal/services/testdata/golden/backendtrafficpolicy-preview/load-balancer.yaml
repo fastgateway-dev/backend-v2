@@ -11,11 +11,11 @@
   spec:
     loadBalancer:
       consistentHash:
-        header:
-          name: X-User-ID
+        headers:
+        - name: X-User-ID
         type: Header
       type: ConsistentHash
-    targetRef:
-      group: gateway.networking.k8s.io
+    targetRefs:
+    - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: btp-11111111

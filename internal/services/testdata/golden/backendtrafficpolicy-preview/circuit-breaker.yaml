@@ -13,7 +13,7 @@
       maxConnections: 1024
       maxParallelRequests: 1024
       maxPendingRequests: 512
-    targetRef:
-      group: gateway.networking.k8s.io
+    targetRefs:
+    - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: btp-11111111
