@@ -429,3 +429,68 @@ func TestHealthCheckOptionsSet(t *testing.T) {
 	assert.False(t, healthCheckOptionsSet(hc(nil)))
 	assert.True(t, healthCheckOptionsSet(hc(&no)))
 }
+
+// fakeStoredSPRepo answers GetByRouteID from a canned policy or error.
+type fakeStoredSPRepo struct {
+	repository.SecurityPolicyRepositoryInterface
+	policy *models.SecurityPolicy
+	err    error
+}
+
+func (f fakeStoredSPRepo) GetByRouteID(uuid.UUID) (*models.SecurityPolicy, error) {
+	return f.policy, f.err
+}
+
+func TestRouteWrite_CORSRegexGated(t *testing.T) {
+	projectID, routeID := uuid.New(), uuid.New()
+	off := fakeGateCaps{projectID: projectID}
+	on := fakeGateCaps{projectID: projectID, enabled: map[string]bool{capabilities.CapCORSOriginRegex: true}}
+
+	input := func(regexes ...string) *routeplan.SecurityPolicyInput {
+		return &routeplan.SecurityPolicyInput{CORS: &models.CORSConfig{AllowOriginRegexes: regexes}}
+	}
+	stored := fakeStoredSPRepo{policy: &models.SecurityPolicy{
+		Config: models.SecurityPolicyConfig{CORS: &models.CORSConfig{AllowOriginRegexes: []string{"^https://a$"}}},
+	}}
+	w := &routeWrite{capabilities: off, securityPolicyRepo: stored}
+
+	// Create: there is no stored policy, so any regex is new.
+	err := w.checkCORSOriginRegexes(projectID, nil, input("^https://a$"))
+	require.ErrorIs(t, err, ErrNeedsEnvoyGateway110)
+	assert.EqualError(t, err, "cors.allowOriginRegexes requires Envoy Gateway 1.10 or later")
+	assert.NoError(t, w.checkCORSOriginRegexes(projectID, nil, input()))
+	assert.NoError(t, w.checkCORSOriginRegexes(projectID, nil, &routeplan.SecurityPolicyInput{}))
+	assert.NoError(t, w.checkCORSOriginRegexes(projectID, nil, nil))
+
+	// Update: unchanged and removed pass, changed is rejected.
+	assert.NoError(t, w.checkCORSOriginRegexes(projectID, &routeID, input("^https://a$")))
+	assert.NoError(t, w.checkCORSOriginRegexes(projectID, &routeID, input()))
+	assert.ErrorIs(t, w.checkCORSOriginRegexes(projectID, &routeID, input("^https://b$")), ErrNeedsEnvoyGateway110)
+	assert.ErrorIs(t, w.checkCORSOriginRegexes(projectID, &routeID, input("^https://a$", "^https://b$")), ErrNeedsEnvoyGateway110)
+
+	// Nothing stored: the regex is new.
+	for name, repo := range map[string]fakeStoredSPRepo{
+		"no policy": {err: gorm.ErrRecordNotFound},
+		"no CORS":   {policy: &models.SecurityPolicy{}},
+	} {
+		missing := &routeWrite{capabilities: off, securityPolicyRepo: repo}
+		assert.ErrorIs(t, missing.checkCORSOriginRegexes(projectID, &routeID, input("^https://a$")), ErrNeedsEnvoyGateway110, name)
+	}
+
+	// Any other load error is returned.
+	boom := errors.New("boom")
+	broken := &routeWrite{capabilities: off, securityPolicyRepo: fakeStoredSPRepo{err: boom}}
+	assert.ErrorIs(t, broken.checkCORSOriginRegexes(projectID, &routeID, input("^https://a$")), boom)
+
+	// A cluster with the capability, or no resolver, accepts the regex.
+	assert.NoError(t, (&routeWrite{capabilities: on, securityPolicyRepo: stored}).
+		checkCORSOriginRegexes(projectID, &routeID, input("^https://b$")))
+	assert.NoError(t, (&routeWrite{}).checkCORSOriginRegexes(projectID, nil, input("^https://b$")))
+}
+
+func TestValidateWriteSecurityMode_CORSOriginRegexes(t *testing.T) {
+	bad := &routeplan.SecurityPolicyInput{CORS: &models.CORSConfig{AllowOriginRegexes: []string{".*"}}}
+	for _, mode := range []models.SecurityMode{models.SecurityModeGeneral, models.SecurityModeClient} {
+		assert.ErrorContains(t, validateWriteSecurityMode(mode, bad, true), "cors.allowOriginRegexes[0]", mode)
+	}
+}

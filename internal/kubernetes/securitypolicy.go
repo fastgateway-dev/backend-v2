@@ -108,7 +108,7 @@ func buildCORSConfig(cors *CORSPolicyConfig) map[string]interface{} {
 	}
 
 	// Check if CORS has any configuration
-	if len(cors.AllowOrigins) == 0 && len(cors.AllowMethods) == 0 && len(cors.AllowHeaders) == 0 {
+	if len(cors.AllowOrigins) == 0 && len(cors.AllowOriginRegexes) == 0 && len(cors.AllowMethods) == 0 && len(cors.AllowHeaders) == 0 {
 		return nil
 	}
 
@@ -117,6 +117,9 @@ func buildCORSConfig(cors *CORSPolicyConfig) map[string]interface{} {
 	// allowOrigins - simple string array for Envoy Gateway SecurityPolicy
 	if len(cors.AllowOrigins) > 0 {
 		corsConfig["allowOrigins"] = stringSliceToInterfaceSlice(cors.AllowOrigins)
+	}
+	if len(cors.AllowOriginRegexes) > 0 {
+		corsConfig["allowOriginRegexes"] = stringSliceToInterfaceSlice(cors.AllowOriginRegexes)
 	}
 
 	if len(cors.AllowMethods) > 0 {

@@ -269,6 +269,10 @@ func validateSecurityModeGeneral(input *routeplan.SecurityPolicyInput) error {
 		return nil
 	}
 
+	if err := input.CORS.Validate(); err != nil {
+		return err
+	}
+
 	if input.OIDC != nil {
 		if input.OIDC.Issuer == "" {
 			return errors.New("OIDC issuer is required")
@@ -351,6 +355,9 @@ func validateSecurityModeGeneral(input *routeplan.SecurityPolicyInput) error {
 func validateSecurityModeClient(input *routeplan.SecurityPolicyInput) error {
 	if input == nil {
 		return nil
+	}
+	if err := input.CORS.Validate(); err != nil {
+		return err
 	}
 	if input.Authorization != nil {
 		return errors.New("IP allowlisting via authorization is not available in client security mode; use client attachments instead")

@@ -3,6 +3,9 @@ package routeplan
 import (
 	"testing"
 
+	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
+	"github.com/fastgateway-dev/backend-v2/internal/models"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,5 +35,25 @@ func TestGoldenFixtureNamesAreUnique(t *testing.T) {
 	for _, tc := range envoyExtensionPolicyFixtures() {
 		require.False(t, seen[tc.Name], "duplicate fixture name %q", tc.Name)
 		seen[tc.Name] = true
+	}
+}
+
+// TestGoldenSecurityPolicyCORSOriginRegexes covers allowOriginRegexes on the
+// general-mode and client-mode assembly paths.
+func TestGoldenSecurityPolicyCORSOriginRegexes(t *testing.T) {
+	policy := &models.SecurityPolicy{Config: models.SecurityPolicyConfig{CORS: &models.CORSConfig{
+		AllowOriginRegexes: []string{`^https://[a-z]+\.example\.com$`},
+		AllowMethods:       []string{"GET"},
+	}}}
+	for name, config := range map[string]*kubernetes.SecurityPolicyConfig{
+		"securitypolicy-general-cors-origin-regex": SecurityPolicyConfigFromDB(fixtureRoute(), fixtureRouteDomain(), policy),
+		"securitypolicy-client-cors-origin-regex":  SecurityPolicyConfigForDeploy(fixtureRoute(), fixtureRouteDomain(), policy, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotNil(t, config)
+			built := kubernetes.BuildSecurityPolicy(config)
+			require.NotNil(t, built)
+			assertGolden(t, name, built.Object)
+		})
 	}
 }

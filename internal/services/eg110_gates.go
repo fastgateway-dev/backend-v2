@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -146,4 +147,28 @@ func healthCheckOptions(hc *models.HealthCheckConfig) (disableReuse *bool, proto
 func healthCheckOptionsSet(hc *models.HealthCheckConfig) bool {
 	disableReuse, protocol, hostname := healthCheckOptions(hc)
 	return disableReuse != nil || protocol != nil || hostname != nil
+}
+
+// checkCORSOriginRegexes gates cors.allowOriginRegexes. routeID names the route
+// whose stored policy the input is compared with; it is nil on create.
+func (w *routeWrite) checkCORSOriginRegexes(projectID uuid.UUID, routeID *uuid.UUID, sp *routeplan.SecurityPolicyInput) error {
+	if w.capabilities == nil || sp == nil || sp.CORS == nil || len(sp.CORS.AllowOriginRegexes) == 0 {
+		return nil
+	}
+	var stored []string
+	if routeID != nil {
+		policy, err := w.securityPolicyRepo.GetByRouteID(*routeID)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && policy != nil && policy.Config.CORS != nil {
+			stored = policy.Config.CORS.AllowOriginRegexes
+		}
+	}
+	return checkGates(context.Background(), w.capabilities, projectID, []gatedValue{{
+		Capability: capabilities.CapCORSOriginRegex,
+		Field:      "cors.allowOriginRegexes",
+		Set:        true,
+		Changed:    !slices.Equal(sp.CORS.AllowOriginRegexes, stored),
+	}})
 }

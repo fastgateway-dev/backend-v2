@@ -5479,3 +5479,25 @@ func TestBuildClientTrafficPolicy_DisableRetryAfter(t *testing.T) {
 		Headers: &kubernetes.HeadersPolicyConfig{DisableRetryAfterHeader: true},
 	}))
 }
+
+func TestBuildSecurityPolicy_CORSOriginRegexes(t *testing.T) {
+	build := func(cors *kubernetes.CORSPolicyConfig) map[string]interface{} {
+		sp := kubernetes.BuildSecurityPolicy(&kubernetes.SecurityPolicyConfig{
+			Name:      "sp-cors",
+			Namespace: "ns",
+			TargetRef: kubernetes.SecurityPolicyTargetRef{Group: "gateway.networking.k8s.io", Kind: "HTTPRoute", Name: "rt"},
+			CORS:      cors,
+		})
+		require.NotNil(t, sp)
+		out, ok := sp.Object["spec"].(map[string]interface{})["cors"].(map[string]interface{})
+		require.True(t, ok, "missing cors in spec")
+		return out
+	}
+
+	// Regexes alone are a complete CORS configuration.
+	got := build(&kubernetes.CORSPolicyConfig{AllowOriginRegexes: []string{`^https://[a-z]+\.example\.com$`}})
+	assert.Equal(t, []interface{}{`^https://[a-z]+\.example\.com$`}, got["allowOriginRegexes"])
+
+	got = build(&kubernetes.CORSPolicyConfig{AllowOrigins: []string{"*"}, AllowOriginRegexes: []string{}})
+	assert.NotContains(t, got, "allowOriginRegexes")
+}
