@@ -229,6 +229,18 @@ DomainSettingsConfig:
       $ref: '#/TLSSettingsConfig'
     mtls:
       $ref: '#/DomainMTLSConfig'
+    headers:
+      $ref: '#/DomainHeadersConfig'
+
+DomainHeadersConfig:
+  type: object
+  description: Domain header behavior settings
+  properties:
+    disableRetryAfterHeader:
+      type: boolean
+      description: |
+        Requires Envoy Gateway 1.10 or later. Turns off the Retry-After header that Envoy Gateway adds to
+        rate-limited responses.
 
 ClientConnectionConfig:
   type: object
@@ -313,6 +325,8 @@ UpdateDomainSettingsRequest:
       $ref: '#/TLSSettingsConfig'
     mtls:
       $ref: '#/DomainMTLSConfig'
+    headers:
+      $ref: '#/DomainHeadersConfig'
     backendTrafficPolicy:
       $ref: './btp.yaml#/BackendTrafficPolicyConfig'
     extensionPolicy:
@@ -406,7 +420,9 @@ DomainMTLSConfig:
       description: Enable mTLS
     optional:
       type: boolean
-      description: Make client certificate optional
+      description: |
+        Make client certificate optional. Can't be combined with
+        `sanWhitelist` or `hashWhitelist` (the API rejects it).
     caCerts:
       type: array
       items:
@@ -490,6 +506,8 @@ DomainSettingsPreviewInput:
       $ref: '#/ClientIPDetectionConfig'
     mtls:
       $ref: '#/DomainMTLSConfig'
+    headers:
+      $ref: '#/DomainHeadersConfig'
     backendTrafficPolicy:
       $ref: './btp.yaml#/BackendTrafficPolicyConfig'
     extensionPolicy:

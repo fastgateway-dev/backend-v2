@@ -22,7 +22,7 @@ FastGateway manages Kubernetes Gateway API resources. Key concepts:
 - **Header Modifiers**: Add/set/remove request and response headers
 
 ### Security (General Mode)
-- **CORS**: Cross-origin resource sharing (allowOrigins, allowMethods, allowHeaders, maxAge)
+- **CORS**: Cross-origin resource sharing (allowOrigins, allowMethods, allowHeaders, maxAge), and allowOriginRegexes for RE2 origin patterns (Envoy Gateway 1.10 or later only)
 - **Client IP**: Allowlist and denylist with CIDR ranges
 - **API Key**: API key authentication with configurable header
 - **JWT**: JWT validation with JWKS URI, issuer, audiences, claim-to-header mapping
@@ -37,7 +37,10 @@ FastGateway manages Kubernetes Gateway API resources. Key concepts:
 - **Timeout**: TCP connect timeout, HTTP request timeout
 - **Retry**: Retry count, per-try timeout, retryable status codes
 - **Circuit Breaker**: Max connections, requests, retries, pending requests
-- **Health Check**: Active health checking with HTTP/TCP probes
+- **Health Check**: Active health checking with HTTP/TCP/gRPC probes
+  - disableConnectionReuse: new connection for every check, not for TCP/UDP routes (Envoy Gateway 1.10 or later only)
+  - http.protocol: Auto, HTTP1 or HTTP2 for HTTP checks (Envoy Gateway 1.10 or later only)
+  - grpc.hostname: lowercase DNS name for gRPC checks (Envoy Gateway 1.10 or later only)
 - **Load Balancing**: ConsistentHash, LeastRequest, Random, RoundRobin
 - **Compression**: Gzip compression with min bytes and content types
 - **Rate Limiting**: Requests per unit (second/minute/hour) with client selectors

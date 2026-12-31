@@ -194,7 +194,8 @@ stream-route-deploy:
     tags: [Streams]
     summary: Deploy approved L4 route to Kubernetes
     description: |
-      Applies the route's TCPRoute/UDPRoute (and BackendTrafficPolicy). The
+      Applies the route's TCPRoute/UDPRoute, its BackendTrafficPolicy and, when
+      the route has client IP rules, its SecurityPolicy. The
       stream's Gateway is not written here: the stream owns it and applies it
       from its port claims, so the route's listener already exists. Fails with
       409 if the stream no longer claims the route's port.
@@ -234,13 +235,14 @@ stream-route-deploy:
 stream-route-yamls:
   get:
     tags: [Streams]
-    summary: Get an L4 route's manifests (TCPRoute/UDPRoute and BackendTrafficPolicy)
+    summary: Get an L4 route's manifests (TCPRoute/UDPRoute, BackendTrafficPolicy and SecurityPolicy)
     description: |
       The TCPRoute or UDPRoute is returned in `httpRouteYaml` (the same
-      response shape as the domain route endpoint) and the
+      response shape as the domain route endpoint), the
       BackendTrafficPolicy deploy applies in `backendTrafficPolicyYaml`
-      (absent when the route has no policy). Rendered through the deploy
-      builders.
+      (absent when the route has no policy) and the SecurityPolicy for the
+      client IP rules in `securityPolicyYaml` (absent when the route has no
+      rules). Rendered through the deploy builders.
     operationId: getStreamRouteYamls
     security:
       - bearerAuth: []

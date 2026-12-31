@@ -141,6 +141,37 @@ RouteConfig:
       items:
         type: string
       description: CIDRs allowed when defaultTrafficPolicy is require_ip_allowlist
+    clientIPRules:
+      $ref: '#/L4ClientIPRules'
+
+L4ClientIPRules:
+  type: object
+  description: |
+    Requires Envoy Gateway 1.10 or later for UDP routes. TCP routes work on
+    Envoy Gateway 1.8 or later.
+
+    Client IP allow and deny lists of an L4 (tcp/udp) route; rejected on HTTP
+    and gRPC routes. A denied address is rejected even when the allow list
+    covers it. With an allow list every other address is denied; with only a
+    deny list every other address is allowed. An entry can't be in both lists.
+  properties:
+    allow:
+      type: array
+      maxItems: 100
+      uniqueItems: true
+      items:
+        type: string
+      description: |
+        Allowed CIDRs. A bare IP address is normalized to /32 (IPv4) or /128
+        (IPv6), and host bits are cleared. No duplicates.
+    deny:
+      type: array
+      maxItems: 100
+      uniqueItems: true
+      items:
+        type: string
+      description: |
+        Denied CIDRs, normalized like `allow`. No duplicates.
 
 GRPCMethodMatch:
   type: object
