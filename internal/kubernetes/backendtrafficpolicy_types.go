@@ -71,6 +71,8 @@ type ActiveHealthCheckPolicyConfig struct {
 	HTTP               *HTTPActiveHealthCheckPolicyConfig
 	TCP                *TCPActiveHealthCheckPolicyConfig
 	GRPC               *GRPCActiveHealthCheckPolicyConfig
+	// DisableConnectionReuse requires Envoy Gateway 1.10 or later.
+	DisableConnectionReuse *bool `json:"disableConnectionReuse,omitempty"`
 }
 
 // HTTPActiveHealthCheckPolicyConfig represents HTTP active health checker
@@ -78,6 +80,7 @@ type HTTPActiveHealthCheckPolicyConfig struct {
 	Path             string
 	Method           *string
 	ExpectedStatuses []int
+	Protocol         *string `json:"protocol,omitempty"` // Auto, HTTP1 or HTTP2; Envoy Gateway 1.10+
 }
 
 // TCPActiveHealthCheckPolicyConfig represents TCP active health checker
@@ -88,7 +91,8 @@ type TCPActiveHealthCheckPolicyConfig struct {
 
 // GRPCActiveHealthCheckPolicyConfig represents gRPC active health checker
 type GRPCActiveHealthCheckPolicyConfig struct {
-	Service *string
+	Service  *string
+	Hostname *string `json:"hostname,omitempty"` // Envoy Gateway 1.10+
 }
 
 // PassiveHealthCheckPolicyConfig represents passive health check (outlier detection)

@@ -212,6 +212,8 @@ type ActiveHealthCheckConfig struct {
 	HTTP               *HTTPActiveHealthCheckConfig `json:"http,omitempty"`
 	TCP                *TCPActiveHealthCheckConfig  `json:"tcp,omitempty"`
 	GRPC               *GRPCActiveHealthCheckConfig `json:"grpc,omitempty"`
+	// DisableConnectionReuse requires Envoy Gateway 1.10 or later.
+	DisableConnectionReuse *bool `json:"disableConnectionReuse,omitempty"`
 }
 
 // HTTPActiveHealthCheckConfig represents HTTP active health checker
@@ -219,6 +221,8 @@ type HTTPActiveHealthCheckConfig struct {
 	Path             string  `json:"path"`
 	Method           *string `json:"method,omitempty"`
 	ExpectedStatuses []int   `json:"expectedStatuses,omitempty"`
+	// Protocol is Auto, HTTP1 or HTTP2. Requires Envoy Gateway 1.10 or later.
+	Protocol *string `json:"protocol,omitempty"`
 }
 
 // TCPActiveHealthCheckConfig represents TCP active health checker
@@ -230,6 +234,8 @@ type TCPActiveHealthCheckConfig struct {
 // GRPCActiveHealthCheckConfig represents gRPC active health checker
 type GRPCActiveHealthCheckConfig struct {
 	Service *string `json:"service,omitempty"`
+	// Hostname requires Envoy Gateway 1.10 or later.
+	Hostname *string `json:"hostname,omitempty"`
 }
 
 // HealthCheckPayload represents a health check payload

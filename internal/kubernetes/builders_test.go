@@ -5405,3 +5405,41 @@ func TestBuildBackendTrafficPolicy_ConsistentHashHeaders(t *testing.T) {
 	assert.Equal(t, []interface{}{map[string]interface{}{"name": "X-User"}}, ch["headers"])
 	assert.NotContains(t, ch, "header")
 }
+
+func TestBuildBackendTrafficPolicy_HealthCheckOptions(t *testing.T) {
+	disable := true
+	protocol, hostname := "HTTP1", "grpc.internal"
+
+	build := func(active *kubernetes.ActiveHealthCheckPolicyConfig) map[string]interface{} {
+		policy := kubernetes.BuildBackendTrafficPolicy(&kubernetes.BackendTrafficPolicyConfig{
+			Name: "hc", Namespace: "default",
+			HealthCheck: &kubernetes.HealthCheckPolicyConfig{Active: active},
+		})
+		spec := policy.Object["spec"].(map[string]interface{})
+		return spec["healthCheck"].(map[string]interface{})["active"].(map[string]interface{})
+	}
+
+	httpSet := build(&kubernetes.ActiveHealthCheckPolicyConfig{
+		Type: "HTTP", DisableConnectionReuse: &disable,
+		HTTP: &kubernetes.HTTPActiveHealthCheckPolicyConfig{Path: "/healthz", Protocol: &protocol},
+	})
+	assert.Equal(t, true, httpSet["disableConnectionReuse"])
+	assert.Equal(t, "HTTP1", httpSet["http"].(map[string]interface{})["protocol"])
+
+	grpcSet := build(&kubernetes.ActiveHealthCheckPolicyConfig{
+		Type: "GRPC",
+		GRPC: &kubernetes.GRPCActiveHealthCheckPolicyConfig{Hostname: &hostname},
+	})
+	assert.Equal(t, "grpc.internal", grpcSet["grpc"].(map[string]interface{})["hostname"])
+
+	httpUnset := build(&kubernetes.ActiveHealthCheckPolicyConfig{
+		Type: "HTTP", HTTP: &kubernetes.HTTPActiveHealthCheckPolicyConfig{Path: "/healthz"},
+	})
+	assert.NotContains(t, httpUnset, "disableConnectionReuse")
+	assert.NotContains(t, httpUnset["http"], "protocol")
+
+	grpcUnset := build(&kubernetes.ActiveHealthCheckPolicyConfig{
+		Type: "GRPC", GRPC: &kubernetes.GRPCActiveHealthCheckPolicyConfig{},
+	})
+	assert.NotContains(t, grpcUnset["grpc"], "hostname")
+}

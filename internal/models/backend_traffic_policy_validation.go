@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // Validate validates the load balancer configuration
@@ -131,6 +134,25 @@ func (a *ActiveHealthCheckConfig) Validate() error {
 			if code < 100 || code > 599 {
 				return fmt.Errorf("expected status must be 100-599, got %d", code)
 			}
+		}
+	}
+	if a.HTTP != nil && a.HTTP.Protocol != nil {
+		if a.Type != "HTTP" {
+			return fmt.Errorf("http.protocol is only allowed when type is HTTP")
+		}
+		switch *a.HTTP.Protocol {
+		case "Auto", "HTTP1", "HTTP2":
+		default:
+			return fmt.Errorf("http.protocol must be Auto, HTTP1, or HTTP2, got %q", *a.HTTP.Protocol)
+		}
+	}
+	if a.GRPC != nil && a.GRPC.Hostname != nil {
+		if a.Type != "GRPC" {
+			return fmt.Errorf("grpc.hostname is only allowed when type is GRPC")
+		}
+		// A DNS subdomain is lowercase and at most 253 characters.
+		if errs := validation.IsDNS1123Subdomain(*a.GRPC.Hostname); len(errs) > 0 {
+			return fmt.Errorf("invalid grpc.hostname %q: %s", *a.GRPC.Hostname, strings.Join(errs, "; "))
 		}
 	}
 	if a.Timeout != nil {

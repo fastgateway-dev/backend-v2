@@ -8593,3 +8593,63 @@ func TestRouteService_Update_StrictEG110(t *testing.T) {
 	assert.Contains(t, err.Error(), "OIDC issuer must match")
 	routeRepo.AssertNotCalled(t, "Update", mock.Anything)
 }
+
+// =========================================================================
+// Create / Update - health check options are gated on both paths
+// =========================================================================
+
+func healthCheckWithProtocol() *routeplan.BackendTrafficPolicyInput {
+	protocol := "HTTP2"
+	return &routeplan.BackendTrafficPolicyInput{HealthCheck: &models.HealthCheckConfig{
+		Active: &models.ActiveHealthCheckConfig{
+			Type: "HTTP",
+			HTTP: &models.HTTPActiveHealthCheckConfig{Path: "/healthz", Protocol: &protocol},
+		},
+	}}
+}
+
+func TestRouteService_Create_HealthCheckOptionsGated(t *testing.T) {
+	svc, routeRepo, _, _, domainRepo, teamRepo := newTestRouteServiceWith(func(d *services.RouteServiceDeps) {
+		d.Capabilities = stubStrictEG110(false)
+	})
+	domainID, teamID := uuid.New(), uuid.New()
+	routeRepo.On("ExistsByName", domainID, "user-api").Return(false, nil)
+	domainRepo.On("GetByID", domainID).Return(&models.Domain{ID: domainID, ProjectID: uuid.New()}, nil)
+	teamRepo.On("GetByID", teamID).Return(&models.Team{ID: teamID}, nil)
+
+	_, err := svc.Create(domainID, &services.CreateRouteInput{
+		Name:                 "user-api",
+		TeamID:               teamID,
+		Config:               makeBasicHTTPRouteConfig(),
+		BackendTrafficPolicy: healthCheckWithProtocol(),
+	}, uuid.New())
+
+	require.ErrorIs(t, err, services.ErrNeedsEnvoyGateway110)
+	routeRepo.AssertNotCalled(t, "Create", mock.Anything)
+}
+
+func TestRouteService_Update_HealthCheckOptionsGated(t *testing.T) {
+	var btpRepo *mocks.MockBackendTrafficPolicyRepository
+	svc, routeRepo, _, _, domainRepo, _ := newTestRouteServiceWith(func(d *services.RouteServiceDeps) {
+		d.Capabilities = stubStrictEG110(false)
+		btpRepo = d.BackendTrafficPolicyRepo.(*mocks.MockBackendTrafficPolicyRepository)
+	})
+	routeID, domainID := uuid.New(), uuid.New()
+	routeRepo.On("GetByID", routeID).Return(&models.Route{
+		ID: routeID, DomainID: &domainID, Name: "user-api",
+		Status: models.RouteStatusActive, SecurityMode: models.SecurityModeGeneral,
+		Config: makeBasicHTTPRouteConfig(),
+	}, nil)
+	domainRepo.On("GetByID", domainID).Return(&models.Domain{ID: domainID, ProjectID: uuid.New()}, nil)
+	routeRepo.On("ListByDomainID", domainID, 1, 10000, (*uuid.UUID)(nil), "", "", "", map[string]string(nil)).
+		Return([]models.Route{}, int64(0), nil).Maybe()
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
+
+	_, err := svc.Update(routeID, &services.UpdateRouteInput{
+		Config:               makeBasicHTTPRouteConfig(),
+		BackendTrafficPolicy: healthCheckWithProtocol(),
+	}, uuid.New())
+
+	require.ErrorIs(t, err, services.ErrNeedsEnvoyGateway110)
+	routeRepo.AssertNotCalled(t, "Update", mock.Anything)
+}

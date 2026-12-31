@@ -260,6 +260,10 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		return createPlan{}, err
 	}
 
+	if err := w.checkHealthCheckOptions(projectID, nil, input.BackendTrafficPolicy); err != nil {
+		return createPlan{}, err
+	}
+
 	if protocol == models.RouteProtocolTCP || protocol == models.RouteProtocolUDP {
 		if err := validateL4PolicyInputs(protocol, securityMode, input.SecurityPolicy, input.ExtensionPolicy, input.WafPolicy, input.BackendTrafficPolicy); err != nil {
 			return createPlan{}, err
@@ -578,6 +582,10 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 	}
 
 	if err := w.validateStrictEG110(projectID, input.SecurityPolicy, input.ExtensionPolicy); err != nil {
+		return uuid.Nil, err
+	}
+
+	if err := w.checkHealthCheckOptions(projectID, &id, input.BackendTrafficPolicy); err != nil {
 		return uuid.Nil, err
 	}
 

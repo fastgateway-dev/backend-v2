@@ -177,6 +177,9 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 			if config.HealthCheck.Active.HealthyThreshold != nil {
 				active["healthyThreshold"] = *config.HealthCheck.Active.HealthyThreshold
 			}
+			if config.HealthCheck.Active.DisableConnectionReuse != nil {
+				active["disableConnectionReuse"] = *config.HealthCheck.Active.DisableConnectionReuse
+			}
 			// CRD requires the type-specific field to be present based on the type value
 			switch config.HealthCheck.Active.Type {
 			case "HTTP":
@@ -192,6 +195,9 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 							statuses[i] = int64(s)
 						}
 						http["expectedStatuses"] = statuses
+					}
+					if config.HealthCheck.Active.HTTP.Protocol != nil {
+						http["protocol"] = *config.HealthCheck.Active.HTTP.Protocol
 					}
 				}
 				active["http"] = http
@@ -217,6 +223,9 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 				if config.HealthCheck.Active.GRPC != nil {
 					if config.HealthCheck.Active.GRPC.Service != nil {
 						grpc["service"] = *config.HealthCheck.Active.GRPC.Service
+					}
+					if config.HealthCheck.Active.GRPC.Hostname != nil {
+						grpc["hostname"] = *config.HealthCheck.Active.GRPC.Hostname
 					}
 				}
 				active["grpc"] = grpc

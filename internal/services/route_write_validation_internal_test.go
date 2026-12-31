@@ -6,10 +6,12 @@ import (
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // fakeL4Checker records CheckRoutePort calls and returns a canned error.
@@ -285,4 +287,85 @@ func TestValidateStrictEG110_OnlyWhenCapability(t *testing.T) {
 	valueRef := &routeplan.EnvoyExtensionPolicyInput{Lua: &models.LuaExtensionConfig{Type: "ValueRef", Inline: "getfenv(1)"}}
 	assert.NoError(t, (&routeWrite{capabilities: on}).validateStrictEG110(projectID, nil, valueRef))
 	assert.NoError(t, (&routeWrite{capabilities: on}).validateStrictEG110(projectID, &routeplan.SecurityPolicyInput{}, nil))
+}
+
+// fakeStoredBTPRepo answers GetByRouteID from a canned policy or error.
+type fakeStoredBTPRepo struct {
+	repository.BackendTrafficPolicyRepositoryInterface
+	policy *models.BackendTrafficPolicy
+	err    error
+}
+
+func (f fakeStoredBTPRepo) GetByRouteID(uuid.UUID) (*models.BackendTrafficPolicy, error) {
+	return f.policy, f.err
+}
+
+func TestRouteUpdate_HealthCheckOptionsGated(t *testing.T) {
+	projectID, routeID := uuid.New(), uuid.New()
+	off := fakeGateCaps{projectID: projectID}
+	on := fakeGateCaps{projectID: projectID, enabled: map[string]bool{capabilities.CapHealthCheckOptions: true}}
+
+	check := func(path, protocol string) *models.HealthCheckConfig {
+		hc := &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+			Type: "HTTP", HTTP: &models.HTTPActiveHealthCheckConfig{Path: path},
+		}}
+		if protocol != "" {
+			hc.Active.HTTP.Protocol = &protocol
+		}
+		return hc
+	}
+	input := func(hc *models.HealthCheckConfig) *routeplan.BackendTrafficPolicyInput {
+		return &routeplan.BackendTrafficPolicyInput{HealthCheck: hc}
+	}
+	stored := fakeStoredBTPRepo{policy: &models.BackendTrafficPolicy{
+		Config: models.BackendTrafficPolicyConfig{HealthCheck: check("/healthz", "HTTP1")},
+	}}
+	w := &routeWrite{capabilities: off, backendTrafficPolicyRepo: stored}
+
+	// Create: there is no stored policy, so any set option is new.
+	err := w.checkHealthCheckOptions(projectID, nil, input(check("/healthz", "HTTP1")))
+	require.ErrorIs(t, err, ErrNeedsEnvoyGateway110)
+	assert.Contains(t, err.Error(), "healthCheck options")
+	assert.NoError(t, w.checkHealthCheckOptions(projectID, nil, input(check("/healthz", ""))))
+	assert.NoError(t, w.checkHealthCheckOptions(projectID, nil, nil))
+
+	// Update: the stored option is kept while another field changes.
+	assert.NoError(t, w.checkHealthCheckOptions(projectID, &routeID, input(check("/ready", "HTTP1"))))
+	assert.ErrorIs(t, w.checkHealthCheckOptions(projectID, &routeID, input(check("/healthz", "HTTP2"))), ErrNeedsEnvoyGateway110)
+
+	// No stored policy: the option is new.
+	missing := &routeWrite{capabilities: off, backendTrafficPolicyRepo: fakeStoredBTPRepo{err: gorm.ErrRecordNotFound}}
+	assert.ErrorIs(t, missing.checkHealthCheckOptions(projectID, &routeID, input(check("/healthz", "HTTP1"))), ErrNeedsEnvoyGateway110)
+
+	// Any other load error is returned.
+	boom := errors.New("boom")
+	broken := &routeWrite{capabilities: off, backendTrafficPolicyRepo: fakeStoredBTPRepo{err: boom}}
+	assert.ErrorIs(t, broken.checkHealthCheckOptions(projectID, &routeID, input(check("/healthz", "HTTP1"))), boom)
+
+	// A cluster with the capability, or no resolver, accepts the option.
+	assert.NoError(t, (&routeWrite{capabilities: on, backendTrafficPolicyRepo: stored}).
+		checkHealthCheckOptions(projectID, &routeID, input(check("/healthz", "HTTP2"))))
+	assert.NoError(t, (&routeWrite{}).checkHealthCheckOptions(projectID, nil, input(check("/healthz", "HTTP2"))))
+}
+
+func TestHealthCheckOptionsEqual(t *testing.T) {
+	yes, no := true, false
+	a, b := "grpc.internal", "grpc.internal"
+	other := "other.internal"
+	hc := func(reuse *bool, hostname *string) *models.HealthCheckConfig {
+		return &models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+			Type: "GRPC", DisableConnectionReuse: reuse,
+			GRPC: &models.GRPCActiveHealthCheckConfig{Hostname: hostname},
+		}}
+	}
+
+	assert.True(t, healthCheckOptionsEqual(nil, &models.HealthCheckConfig{}))
+	assert.True(t, healthCheckOptionsEqual(hc(&yes, &a), hc(&yes, &b)))
+	assert.False(t, healthCheckOptionsEqual(hc(&yes, &a), hc(&no, &a)))
+	assert.False(t, healthCheckOptionsEqual(hc(nil, &a), hc(nil, &other)))
+	assert.False(t, healthCheckOptionsEqual(hc(&no, nil), nil))
+
+	assert.False(t, healthCheckOptionsSet(nil))
+	assert.False(t, healthCheckOptionsSet(hc(nil, nil)))
+	assert.True(t, healthCheckOptionsSet(hc(&no, nil)))
 }

@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // ErrNeedsEnvoyGateway110 marks a write rejected because it sets a value the
@@ -87,4 +89,57 @@ func (w *routeWrite) validateStrictEG110(projectID uuid.UUID, sp *routeplan.Secu
 		return validateLuaStrict(ext.Lua)
 	}
 	return nil
+}
+
+// checkHealthCheckOptions gates the active health check options that need
+// Envoy Gateway 1.10. routeID names the route whose stored policy the input is
+// compared with; it is nil on create.
+func (w *routeWrite) checkHealthCheckOptions(projectID uuid.UUID, routeID *uuid.UUID, btp *routeplan.BackendTrafficPolicyInput) error {
+	if w.capabilities == nil || btp == nil || !healthCheckOptionsSet(btp.HealthCheck) {
+		return nil
+	}
+	var stored *models.HealthCheckConfig
+	if routeID != nil {
+		policy, err := w.backendTrafficPolicyRepo.GetByRouteID(*routeID)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && policy != nil {
+			stored = policy.Config.HealthCheck
+		}
+	}
+	return checkGates(context.Background(), w.capabilities, projectID, []gatedValue{{
+		Capability: capabilities.CapHealthCheckOptions,
+		Field:      "healthCheck options (disableConnectionReuse, http.protocol, grpc.hostname)",
+		Set:        true,
+		Changed:    !healthCheckOptionsEqual(btp.HealthCheck, stored),
+	}})
+}
+
+// healthCheckOptions returns the active health check fields that need Envoy
+// Gateway 1.10, nil for each one that is unset.
+func healthCheckOptions(hc *models.HealthCheckConfig) (disableReuse *bool, protocol, hostname *string) {
+	if hc == nil || hc.Active == nil {
+		return nil, nil, nil
+	}
+	if hc.Active.HTTP != nil {
+		protocol = hc.Active.HTTP.Protocol
+	}
+	if hc.Active.GRPC != nil {
+		hostname = hc.Active.GRPC.Hostname
+	}
+	return hc.Active.DisableConnectionReuse, protocol, hostname
+}
+
+// healthCheckOptionsSet reports whether any of those fields is set.
+func healthCheckOptionsSet(hc *models.HealthCheckConfig) bool {
+	disableReuse, protocol, hostname := healthCheckOptions(hc)
+	return disableReuse != nil || protocol != nil || hostname != nil
+}
+
+// healthCheckOptionsEqual compares only those fields.
+func healthCheckOptionsEqual(a, b *models.HealthCheckConfig) bool {
+	aReuse, aProtocol, aHostname := healthCheckOptions(a)
+	bReuse, bProtocol, bHostname := healthCheckOptions(b)
+	return reflect.DeepEqual(aReuse, bReuse) && reflect.DeepEqual(aProtocol, bProtocol) && reflect.DeepEqual(aHostname, bHostname)
 }

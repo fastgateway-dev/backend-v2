@@ -160,3 +160,21 @@ func TestBuildBackendTrafficPolicyConfigForNamespace_NilOrEmptyPolicy(t *testing
 	assert.Nil(t, routeplan.BuildBackendTrafficPolicyConfigForNamespace(&route, "ns", "gw", nil))
 	assert.Nil(t, routeplan.BuildBackendTrafficPolicyConfigForNamespace(&route, "ns", "gw", &models.BackendTrafficPolicy{}))
 }
+
+func TestMapHealthCheckConfigToPolicy_NewOptions(t *testing.T) {
+	disable := true
+	protocol, hostname := "HTTP2", "grpc.internal"
+
+	http := routeplan.MapHealthCheckConfigToPolicy(&models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+		Type: "HTTP", DisableConnectionReuse: &disable,
+		HTTP: &models.HTTPActiveHealthCheckConfig{Path: "/healthz", Protocol: &protocol},
+	}})
+	assert.Equal(t, &disable, http.Active.DisableConnectionReuse)
+	assert.Equal(t, &protocol, http.Active.HTTP.Protocol)
+
+	grpc := routeplan.MapHealthCheckConfigToPolicy(&models.HealthCheckConfig{Active: &models.ActiveHealthCheckConfig{
+		Type: "GRPC",
+		GRPC: &models.GRPCActiveHealthCheckConfig{Hostname: &hostname},
+	}})
+	assert.Equal(t, &hostname, grpc.Active.GRPC.Hostname)
+}
