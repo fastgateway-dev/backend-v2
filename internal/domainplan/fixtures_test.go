@@ -444,6 +444,18 @@ func clientTrafficPolicyFixtures() []domainManifestFixture {
 				})
 			},
 		},
+		// Retry-After turned off with no mTLS: the headers block exists on its
+		// own, without XFCC.
+		{
+			Name: "ctp-disable-retry-after",
+			Build: func() any {
+				disable := true
+				cfg := &models.DomainSettingsConfig{
+					Headers: &models.DomainHeadersConfig{DisableRetryAfterHeader: &disable},
+				}
+				return BuildClientTrafficPolicyConfig(fixtureDomain(), cfg, nil)
+			},
+		},
 	}
 }
 

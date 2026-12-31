@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/domainplan"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // ErrInvalidDomainSettings marks an UpdateDomainSettings failure caused by the
@@ -30,6 +32,7 @@ type UpdateDomainSettingsInput struct {
 	TLS                  *models.TLSSettingsConfig          `json:"tls,omitempty"`
 	ClientIPDetection    *models.ClientIPDetectionConfig    `json:"clientIPDetection,omitempty"`
 	MTLS                 *models.DomainMTLSConfig           `json:"mtls,omitempty"`
+	Headers              *models.DomainHeadersConfig        `json:"headers,omitempty"`
 	BackendTrafficPolicy *models.BackendTrafficPolicyConfig `json:"backendTrafficPolicy,omitempty"`
 	ExtensionPolicy      *models.EnvoyExtensionPolicyConfig `json:"extensionPolicy,omitempty"`
 }
@@ -63,6 +66,10 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		}
 	}
 
+	if err := s.checkRetryAfterToggle(domain, input.Headers); err != nil {
+		return nil, nil, err
+	}
+
 	// Build CTP settings config
 	ctpConfig := models.DomainSettingsConfig{
 		ClientConnection:  input.ClientConnection,
@@ -71,6 +78,7 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		TLS:               input.TLS,
 		ClientIPDetection: input.ClientIPDetection,
 		MTLS:              input.MTLS,
+		Headers:           input.Headers,
 	}
 
 	ctx := context.Background()
@@ -144,6 +152,31 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		return nil, nil, nil
 	}
 	return settings, warnings, nil
+}
+
+// checkRetryAfterToggle rejects newly turning off Retry-After while the
+// project's cluster is older than Envoy Gateway 1.10. A domain that already
+// stores it stays editable.
+func (s *DomainService) checkRetryAfterToggle(domain *models.Domain, headers *models.DomainHeadersConfig) error {
+	// Nothing to gate, so don't require the stored settings to be readable.
+	if headers.IsEmpty() {
+		return nil
+	}
+	stored, err := s.settingsRepo.GetByDomainID(domain.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("load domain settings for domain %s: %w", domain.ID, err)
+	}
+	storedSet := err == nil && stored != nil && !stored.Config.Headers.IsEmpty()
+	err = checkGates(context.Background(), s.capabilities, domain.ProjectID, []gatedValue{{
+		Capability: capabilities.CapRetryAfterToggle,
+		Field:      "headers.disableRetryAfterHeader",
+		Set:        true,
+		Changed:    !storedSet,
+	}})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
+	}
+	return nil
 }
 
 // validateDomainSettingsInput checks the input alone; every error it returns is

@@ -47,6 +47,19 @@ type DomainSettingsConfig struct {
 	HTTP3             *HTTP3Config             `json:"http3,omitempty"`
 	TLS               *TLSSettingsConfig       `json:"tls,omitempty"`
 	MTLS              *DomainMTLSConfig        `json:"mtls,omitempty"`
+	Headers           *DomainHeadersConfig     `json:"headers,omitempty"`
+}
+
+// DomainHeadersConfig holds the domain's header behavior settings.
+type DomainHeadersConfig struct {
+	// DisableRetryAfterHeader turns off the Retry-After header that Envoy
+	// Gateway 1.10 adds to rate-limited responses.
+	DisableRetryAfterHeader *bool `json:"disableRetryAfterHeader,omitempty"`
+}
+
+// IsEmpty returns true if no header setting changes the gateway's behavior.
+func (c *DomainHeadersConfig) IsEmpty() bool {
+	return c == nil || c.DisableRetryAfterHeader == nil || !*c.DisableRetryAfterHeader
 }
 
 // Value implements the driver.Valuer interface for DomainSettingsConfig
@@ -80,7 +93,7 @@ func (c *DomainSettingsConfig) IsEmpty() bool {
 	http3Empty := c.HTTP3 == nil || !c.HTTP3.Enabled
 	tlsEmpty := c.TLS == nil || c.TLS.IsEmpty()
 	mtlsEmpty := c.MTLS == nil || !c.MTLS.Enabled
-	return connEmpty && ipDetectEmpty && timeoutEmpty && http3Empty && tlsEmpty && mtlsEmpty
+	return connEmpty && ipDetectEmpty && timeoutEmpty && http3Empty && tlsEmpty && mtlsEmpty && c.Headers.IsEmpty()
 }
 
 // ClientIPDetectionConfig configures how client IP is detected from HTTP headers

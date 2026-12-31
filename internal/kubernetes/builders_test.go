@@ -5443,3 +5443,39 @@ func TestBuildBackendTrafficPolicy_HealthCheckOptions(t *testing.T) {
 	})
 	assert.NotContains(t, grpcUnset["grpc"], "hostname")
 }
+
+func TestBuildClientTrafficPolicy_DisableRetryAfter(t *testing.T) {
+	xfcc := &kubernetes.XFCCPolicyConfig{Mode: "AppendForward", CertDetailsToAdd: []string{"Subject"}}
+	build := func(h *kubernetes.HeadersPolicyConfig) map[string]interface{} {
+		obj := kubernetes.BuildClientTrafficPolicy(&kubernetes.ClientTrafficPolicyConfig{
+			Name:      "ctp",
+			Namespace: "default",
+			TargetRef: kubernetes.ClientTrafficPolicyTargetRef{Group: "gateway.networking.k8s.io", Kind: "Gateway", Name: "gw"},
+			// HTTP3 keeps the policy non-nil when headers render nothing.
+			HTTP3:   &kubernetes.HTTP3PolicyConfig{Enabled: true},
+			Headers: h,
+		})
+		require.NotNil(t, obj)
+		headers, _ := obj.Object["spec"].(map[string]interface{})["headers"].(map[string]interface{})
+		return headers
+	}
+
+	only := build(&kubernetes.HeadersPolicyConfig{DisableRetryAfterHeader: true})
+	assert.Equal(t, map[string]interface{}{"disableRetryAfterHeader": true}, only)
+
+	both := build(&kubernetes.HeadersPolicyConfig{DisableRetryAfterHeader: true, XForwardedClientCert: xfcc})
+	assert.Equal(t, true, both["disableRetryAfterHeader"])
+	assert.Contains(t, both, "xForwardedClientCert")
+
+	off := build(&kubernetes.HeadersPolicyConfig{XForwardedClientCert: xfcc})
+	assert.NotContains(t, off, "disableRetryAfterHeader")
+	assert.Contains(t, off, "xForwardedClientCert")
+
+	assert.Nil(t, build(&kubernetes.HeadersPolicyConfig{}))
+
+	// Retry-After alone is enough to create the policy.
+	assert.NotNil(t, kubernetes.BuildClientTrafficPolicy(&kubernetes.ClientTrafficPolicyConfig{
+		Name:    "ctp",
+		Headers: &kubernetes.HeadersPolicyConfig{DisableRetryAfterHeader: true},
+	}))
+}

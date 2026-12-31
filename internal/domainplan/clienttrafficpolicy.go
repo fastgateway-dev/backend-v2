@@ -117,5 +117,13 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 		}
 	}
 
+	// Set after the mTLS block so it joins XFCC instead of replacing it.
+	if !config.Headers.IsEmpty() {
+		if ctpConfig.Headers == nil {
+			ctpConfig.Headers = &kubernetes.HeadersPolicyConfig{}
+		}
+		ctpConfig.Headers.DisableRetryAfterHeader = true
+	}
+
 	return ctpConfig
 }

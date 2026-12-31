@@ -532,3 +532,26 @@ func TestBuildClientTrafficPolicy_OptionalWithMatchersRendersRequired(t *testing
 		assert.True(t, got.ClientValidation.Optional)
 	})
 }
+
+func TestDomainplan_RetryAfterWithoutMTLS(t *testing.T) {
+	disable := true
+	ctp := BuildClientTrafficPolicyConfig(&models.Domain{}, &models.DomainSettingsConfig{
+		Headers: &models.DomainHeadersConfig{DisableRetryAfterHeader: &disable},
+	}, nil)
+
+	require.NotNil(t, ctp.Headers)
+	assert.True(t, ctp.Headers.DisableRetryAfterHeader)
+	assert.Nil(t, ctp.Headers.XForwardedClientCert)
+}
+
+func TestDomainplan_RetryAfterWithMTLSKeepsXFCC(t *testing.T) {
+	disable := true
+	ctp := BuildClientTrafficPolicyConfig(&models.Domain{}, &models.DomainSettingsConfig{
+		MTLS:    &models.DomainMTLSConfig{Enabled: true},
+		Headers: &models.DomainHeadersConfig{DisableRetryAfterHeader: &disable},
+	}, nil)
+
+	require.NotNil(t, ctp.Headers)
+	assert.True(t, ctp.Headers.DisableRetryAfterHeader)
+	assert.NotNil(t, ctp.Headers.XForwardedClientCert)
+}

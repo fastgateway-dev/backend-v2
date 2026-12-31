@@ -202,17 +202,22 @@ func BuildClientTrafficPolicy(config *ClientTrafficPolicyConfig) *unstructured.U
 		hasConfig = true
 	}
 
-	// Add headers configuration (XFCC) if present
-	if config.Headers != nil && config.Headers.XForwardedClientCert != nil {
-		xfcc := config.Headers.XForwardedClientCert
-		headers := map[string]interface{}{
-			"xForwardedClientCert": map[string]interface{}{
+	// Add headers configuration (XFCC, Retry-After) if present
+	if config.Headers != nil {
+		headers := map[string]interface{}{}
+		if xfcc := config.Headers.XForwardedClientCert; xfcc != nil {
+			headers["xForwardedClientCert"] = map[string]interface{}{
 				"mode":             xfcc.Mode,
 				"certDetailsToAdd": stringSliceToInterfaceSlice(xfcc.CertDetailsToAdd),
-			},
+			}
 		}
-		spec["headers"] = headers
-		hasConfig = true
+		if config.Headers.DisableRetryAfterHeader {
+			headers["disableRetryAfterHeader"] = true
+		}
+		if len(headers) > 0 {
+			spec["headers"] = headers
+			hasConfig = true
+		}
 	}
 
 	// Only create if there's actual config beyond targetRefs
