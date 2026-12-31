@@ -78,7 +78,8 @@ Commit `0f626ed` ("ci: bump e2e to Envoy Gateway 1.9.1 / Gateway API 1.6.1") is 
 On EG 1.10, a ClientTrafficPolicy with `clientValidation.optional: true` and SAN or certificate-hash matchers requires a client certificate anyway. "Optional" was never true in that combination.
 
 - **API.** The domain settings update returns 400 when `mtls.optional` is true and `subjectAltNames` or `certificateHashes` are set. This applies on every EG version.
-- **Saved domains.** For a domain saved with that combination, the ClientTrafficPolicy builder renders `optional: false` and logs a warning. The release notes list this.
+- **Saved domains.** Migration `000053` sets `mtls.optional` to false in `client_traffic_policies.config` for every row where it is true and `sanWhitelist` or `hashWhitelist` is non-empty. The down migration does nothing, because the original values can't be recovered. The UI then shows what Envoy enforces.
+- **Backstop.** The domainplan ClientTrafficPolicy builder also renders `optional: false` for that combination and logs a warning, in case a row escapes the migration.
 - **UI.** The domain settings page disables the "optional" checkbox while matchers are set, with help text explaining why.
 - **Field choice.** Keep `optional`. The newer `mode` field doesn't exist in the EG 1.7 CRDs.
 
@@ -100,14 +101,15 @@ Code that reads these fields back from the cluster, if any, must accept both nam
 
 EG 1.10 rejects an OIDC issuer that isn't `https`.
 
-- `internal/services/route_validation.go` (the OIDC check, currently only `Issuer == ""`) also requires the issuer to parse as a URL with scheme `https` and a host. This applies on every version, because an `http` issuer is never safe.
-- Routes already saved with an `http` issuer keep deploying on EG 1.9 and older, and fail on EG 1.10. The release notes say so.
+- When the cluster runs EG 1.10 or later (`eg110StrictValidation`, see 3.1), route validation requires the issuer to match EG's own CRD pattern, `^https://[^/?#@]+(/[^?#]*)?$`. That rules out `http`, a query, a fragment and `user@`.
+- Older clusters keep accepting `http` issuers. Teams running an in-cluster IdP such as Keycloak at `http://…svc` can still save routes there.
+- Routes already saved with an `http` issuer fail to deploy once the cluster moves to EG 1.10. The release notes say so.
 
 ### 2.4 Lua strict validation
 
 EG 1.10 validates Lua in a strict sandbox. Scripts that use `getfenv`, `setfenv`, `newproxy` or `module` are rejected.
 
-- When the cluster runs EG 1.10 or later, `LuaExtensionConfig.Validate` (or the route validation that calls it, which has the capability) rejects inline scripts that reference those globals. The error names the global.
+- When `eg110StrictValidation` is on, route and domain validation reject inline scripts that reference those globals. The error names the global.
 - The check matches whole identifiers outside comments and strings, so a variable named `module_name` passes.
 - Older clusters keep accepting these scripts.
 - Not checked:
@@ -126,11 +128,22 @@ Add four entries to the registry in `internal/capabilities/capabilities.go`:
 | `rateLimitRetryAfterToggle` | EG ≥ 1.10 | yes | false |
 | `corsOriginRegex` | EG ≥ 1.10 | yes | false |
 | `udpClientIPRules` | EG ≥ 1.10 | yes | false |
+| `eg110StrictValidation` | EG ≥ 1.10 | no | false |
 
-- **Unknown version means off.** Existing capabilities default to true. These default to false, because an older EG API server would quietly drop the field and the user would think it was set.
-- **Exposed.** `GET /projects/:id/capabilities` (`internal/handlers/project_handler.go`) returns each one as a boolean next to `rateLimitAvailable` and `streamAvailable`: `healthCheckOptionsAvailable`, `retryAfterToggleAvailable`, `corsOriginRegexAvailable`, `udpClientIPRulesAvailable`.
-- **Enforced at submit.** Route create and update, domain settings update and stream route create and update return 400 when a gated field is set and its capability is false. The message names the field and says it needs Envoy Gateway 1.10 or later.
-- **Frontend.** `ProjectCapabilities` (`types/index.ts`) gains the four booleans, and each gated field is hidden while its capability is false.
+- **Unknown version means off.** Existing capabilities default to true. These default to false, because an older EG API server would quietly drop the field and the user would think it was set. For `eg110StrictValidation`, off means the stricter OIDC and Lua checks don't run. If the cluster really runs EG 1.10, EG rejects those values itself.
+- **Four named capabilities** rather than one, so the frontend checks read clearly and one feature can move to a different version later.
+- **Exposed.** `GET /projects/:id/capabilities` (`internal/handlers/project_handler.go`) returns each feature capability as a boolean next to `rateLimitAvailable` and `streamAvailable`: `healthCheckOptionsAvailable`, `retryAfterToggleAvailable`, `corsOriginRegexAvailable`, `udpClientIPRulesAvailable`. It also returns `envoyGatewayVersionKnown`, so the frontend can tell "too old" from "unknown".
+- **Enforced at submit, for new or changed values only.** Route create and update, domain settings update and stream route create and update return 400 when a gated value is new or changed and its capability is false.
+  - "Changed" is measured against the stored row: the route's stored policies and config, or the domain's stored settings.
+  - A create has nothing stored, so any gated value is rejected.
+  - An unchanged gated value passes, so an unrelated edit on a downgraded or undetected cluster still saves.
+  - Rollback resubmits an old version as a normal update, so it follows the same rule with no exception.
+  - The message names the field and says it needs Envoy Gateway 1.10 or later.
+- **Frontend.** `ProjectCapabilities` (`types/index.ts`) gains the booleans. While a capability is off, its fields are shown greyed out with a note, not hidden:
+  - "Needs Envoy Gateway 1.10" when the cluster is older.
+  - "Couldn't detect the Envoy Gateway version" when the version is unknown, pointing to the version bar.
+- **Detail views.** Route detail pages, the stream route detail view and the approval diff show the new values, so a reviewer can see an IP deny list before approving.
+- **AI prompts.** The import and chat prompts describe the new fields with an "Envoy Gateway 1.10 or later only" note. They stay fixed text, and the normal check rejects the fields on older clusters.
 
 ### 3.2 Health check options
 
@@ -159,7 +172,8 @@ L4 routes are left out. Their health check form is TCP-only, and none of these o
 EG 1.10 adds a `Retry-After` header to rate-limited 429 responses.
 
 - `DomainSettingsConfig` gains `headers.disableRetryAfterHeader *bool`, gated by `rateLimitRetryAfterToggle`.
-- The ClientTrafficPolicy builder adds `disableRetryAfterHeader: true` to the existing `spec.headers` map, the one that already holds `xForwardedClientCert`. It writes the field only when it is true.
+- The ClientTrafficPolicy builder adds `disableRetryAfterHeader: true` to `spec.headers`, the map that also holds `xForwardedClientCert`. It writes the field only when it is true.
+- The domainplan builder only creates that headers block today when mTLS is on, for XFCC. Retry-After must set it on its own, and must merge with XFCC when both are set.
 - UI: a new "Headers" sub-section in the domain settings "Client Settings" accordion, with one checkbox. The help text says it only affects routes that use rate limiting.
 
 ### 3.4 CORS origin regexes
@@ -240,7 +254,7 @@ The L4 route YAML preview includes the SecurityPolicy.
 
 ### Version gating
 
-- **TCP:** no check needed. The EG 1.7 SecurityPolicy CRD already accepts TCPRoute as a target.
+- **TCP:** no extra check. Streams themselves need EG 1.8 (`CapStreams`), and the SecurityPolicy CRD accepts TCPRoute as a target from EG 1.7.
 - **UDP:** gated by `udpClientIPRules`. Without it, submit returns 400 and the frontend hides the section for UDP.
 
 ### Frontend
@@ -275,9 +289,13 @@ Envoy checks the IP of the direct peer. If a cloud load balancer in front of the
 
 ### E2E on kind (Kubernetes 1.35.8)
 
-- Health check options, the Retry-After toggle and CORS regex each get a case that skips below EG 1.10, using the detected version.
-- A TCP IP rule case runs on every arm. It connects from an allowed source and a denied source.
-- A UDP IP rule case runs on the EG 1.10 arm only.
+- Health check options, the Retry-After toggle and CORS regex each get a case that skips below EG 1.10, using `ENVOY_GATEWAY_VERSION`.
+- **IP rule cases.** Behind cloud-provider-kind, the source IP Envoy sees can't be predicted, so the cases never need it:
+  1. Denying `0.0.0.0/0` refuses the connection.
+  2. Allowing only `192.0.2.0/24`, a documentation range nothing uses, refuses it.
+  3. Allowing `0.0.0.0/0` lets it through.
+- TCP runs these on every arm that runs the stream suite (EG 1.8 and later). UDP runs them on the EG 1.10 arm only.
+- cloud-provider-kind stays at 0.11.1 unless CI shows it needs a bump.
 - The full compatibility matrix (EG 1.7.5, 1.8.4, 1.9.1, 1.10.1) runs once before release.
 
 ### Frontend
@@ -300,12 +318,11 @@ A minor release, because it ships new features.
 - OIDC users sign in once more, because EG 1.10 changes how the session cookie is encrypted.
 - Lua scripts using `getfenv`, `setfenv`, `newproxy` or `module` are rejected. Scripts that touch `io` or `os` fail if that code runs while EG validates them.
 - After a JWT change, connections opened before it can briefly get 403s.
-- Routes saved with an `http` OIDC issuer fail to deploy.
+- Routes saved with an `http` OIDC issuer fail to deploy, and FastGateway rejects new ones.
 
 **Changes on every EG version:**
 
-- Optional mTLS combined with SAN or certificate-hash matchers is rejected. Existing domains with that combination render as required, which is how Envoy already treated them.
-- OIDC issuers must use `https`.
+- Optional mTLS combined with SAN or certificate-hash matchers is rejected. A database migration turns existing domains with that combination to "required", which is how Envoy already treated them.
 - Policies use `targetRefs`, `proxyProtocol` and consistent-hash `headers`. Existing resources switch when they are next deployed.
 
 **New features (EG 1.10 or later, except TCP IP rules):**
@@ -313,7 +330,7 @@ A minor release, because it ships new features.
 - Health check options: connection reuse, HTTP protocol and gRPC hostname.
 - A domain setting to turn off the `Retry-After` header.
 - CORS origin regexes.
-- Client IP allow and deny lists on stream routes. TCP works on every supported version, and UDP needs EG 1.10.
+- Client IP allow and deny lists on stream routes. TCP works wherever streams do (EG 1.8 and later), and UDP needs EG 1.10.
 
 **Docs:** the site compatibility matrix, a page for each feature, and the load-balancer note for L4 IP rules.
 
@@ -326,5 +343,30 @@ A minor release, because it ships new features.
    4. Health check options, Retry-After toggle and CORS regex
    5. L4 client IP rules
    6. OpenAPI and docs
-2. Frontend, on its own branch, once the backend API is fixed.
-3. Run the full compatibility matrix, then release the backend, frontend and helm chart, and update the site matrix.
+   The backend lands as one GitHub PR with one commit per step, so CI runs the EG 1.10.1 smoke test before it reaches `main`.
+2. Frontend, on its own branch and its own GitHub PR, once the backend API is fixed.
+3. Run the full compatibility matrix, then release the backend, frontend and helm chart, and update the site matrix. The helm chart and site docs are committed at release time, as in earlier releases. The chart doesn't bundle Envoy Gateway, so it only gets version bumps and a README line.
+
+## Decisions log
+
+Settled in review on 2026-12-31:
+
+| # | Decision |
+|---|---|
+| 1 | Health check `protocol` stays unset by default and follows upstream. |
+| 2 | Saved optional-mTLS-plus-matchers domains are fixed by a one-way migration, with a render-time backstop. |
+| 3 | The https OIDC issuer rule applies only on EG ≥ 1.10, using EG's exact pattern. |
+| 4 | Gated fields are greyed out with a note, not hidden. |
+| 5 | Only new or changed gated values are rejected; unchanged ones pass. |
+| 6 | Four named feature capabilities, plus one hidden `eg110StrictValidation`. |
+| 7 | Backend and frontend each land as a GitHub PR. |
+| 8 | The mTLS migration's down migration does nothing. |
+| 9 | "Unchanged" is measured against the stored row; a create rejects any gated value. |
+| 10 | Two notes: "Needs Envoy Gateway 1.10" and "Couldn't detect the Envoy Gateway version". |
+| 11 | The hidden strict-validation capability is off when the version is unknown. |
+| 12 | IP rule e2e uses deny-all, allow-unused-range and allow-all cases. |
+| 13 | cloud-provider-kind stays at 0.11.1 unless CI needs a bump. |
+| 14 | Helm chart and site docs are committed at release time. |
+| 15 | Rollback follows the normal gating rule. |
+| 16 | Detail pages and the approval diff show the new values. |
+| 17 | AI prompts stay fixed, with an "EG 1.10 or later only" note. |
