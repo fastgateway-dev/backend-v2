@@ -108,9 +108,33 @@ func (f *StreamFixture) Route(stream models.Stream, cfg services.CreateRouteInpu
 	return routeID
 }
 
+// Update replaces the config of a route created by Route, approves and deploys
+// the change, and waits for convergence. It registers no cleanup: Route's still
+// covers the route.
+func (f *StreamFixture) Update(stream models.Stream, routeID string, cfg services.CreateRouteInput) {
+	t := f.t
+	t.Helper()
+	ctx := context.Background()
+	projectID := f.env.ProjectID
+	streamID := stream.ID.String()
+
+	if _, err := f.env.Editor.UpdateStreamRoute(ctx, projectID, streamID, routeID, services.UpdateRouteInput{Config: cfg.Config}); err != nil {
+		t.Fatalf("stream fixture: update route %s: %v", routeID, err)
+	}
+	if err := f.env.Approver.ApproveAllStages(ctx, projectID, routeID); err != nil {
+		t.Fatalf("stream fixture: approve update of route %s: %v", routeID, err)
+	}
+	if err := f.env.Editor.DeployStreamRoute(ctx, projectID, streamID, routeID); err != nil {
+		t.Fatalf("stream fixture: deploy update of route %s: %v", routeID, err)
+	}
+
+	f.waitConverged(stream, routeID, cfg)
+}
+
 // waitConverged gates on the TCPRoute/UDPRoute being Accepted (advisory) and,
-// when cfg carries a BackendTrafficPolicy, on that policy being Accepted
-// (fatal) — both in the stream's namespace, where the L4 objects live.
+// when cfg carries a BackendTrafficPolicy or client IP rules, on the resulting
+// policy being Accepted (fatal) — all in the stream's namespace, where the L4
+// objects live.
 func (f *StreamFixture) waitConverged(stream models.Stream, routeID string, cfg services.CreateRouteInput) {
 	t := f.t
 	t.Helper()
@@ -129,6 +153,15 @@ func (f *StreamFixture) waitConverged(stream models.Stream, routeID string, cfg 
 		cancelP()
 		if err != nil {
 			t.Fatalf("stream fixture: BackendTrafficPolicy for route %s not accepted: %v", routeID, err)
+		}
+	}
+
+	if !cfg.Config.ClientIPRules.IsEmpty() {
+		pctx, cancelP := context.WithTimeout(context.Background(), fixtureConvergeTimeout)
+		err := WaitForPoliciesAccepted(pctx, f.env.Kube, SecurityPolicyGVR, ns, routeID, fixtureConvergeTimeout)
+		cancelP()
+		if err != nil {
+			t.Fatalf("stream fixture: SecurityPolicy for route %s not accepted: %v", routeID, err)
 		}
 	}
 }
