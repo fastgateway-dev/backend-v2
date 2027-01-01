@@ -63,6 +63,8 @@ domain-templates_{id}:
           application/json:
             schema:
               $ref: '../schemas/domain-template.yaml#/DomainTemplate'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
   patch:
     tags: [Domain Templates]
@@ -86,6 +88,8 @@ domain-templates_{id}:
           application/json:
             schema:
               $ref: '../schemas/domain-template.yaml#/DomainTemplate'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
       '422':
         description: The cluster rejected the new settings. Nothing was saved and the previous settings stay in place.
       '502':
@@ -103,6 +107,16 @@ domain-templates_{id}:
     responses:
       '204':
         description: Domain template deleted
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
+      '409':
+        description: Domains or streams still use the template
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 domain-templates_{id}_manifests:
   get:
@@ -121,6 +135,8 @@ domain-templates_{id}_manifests:
           application/json:
             schema:
               $ref: '../schemas/domain-template.yaml#/DomainTemplateManifests'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
 domain-templates_{id}_domains:
   get:
@@ -144,6 +160,8 @@ domain-templates_{id}_domains:
                   type: array
                   items:
                     $ref: '../schemas/domain.yaml#/Domain'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
 domain-templates_preview-create:
   post:
@@ -191,6 +209,8 @@ domain-templates_{id}_preview-changes:
           application/json:
             schema:
               $ref: '../schemas/domain-template.yaml#/DomainTemplatePreviewResult'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
 domain-templates_{id}_entrypoint:
   get:
