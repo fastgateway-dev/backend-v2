@@ -99,7 +99,11 @@ jobs:
           tar -xzf /tmp/cpk.tar.gz -C /tmp cloud-provider-kind
           chmod +x /tmp/cloud-provider-kind
           sudo mv /tmp/cloud-provider-kind /usr/local/bin/cloud-provider-kind
-          sudo nohup cloud-provider-kind > /tmp/cloud-provider-kind.log 2>&1 &
+          # --gateway-channel disabled: we only need LoadBalancer IPs. By default
+          # cloud-provider-kind also runs its own Gateway API controller and
+          # installs standard-channel Gateway API CRDs, which then conflict with
+          # the copy the Envoy Gateway chart server-side applies (Helm 4).
+          sudo nohup cloud-provider-kind --gateway-channel disabled > /tmp/cloud-provider-kind.log 2>&1 &
           sleep 3
 
       # `kind create cluster` above already left "kind-${KIND_CLUSTER}" as
@@ -111,9 +115,8 @@ jobs:
         run: |
           # The L4 (stream) suite needs the experimental TCPRoute/UDPRoute CRDs,
           # but only runs on Envoy Gateway >= 1.8 (Gateway API >= 1.5). Older
-          # arms skip the suite, so standard-install is enough there -- and the
-          # experimental bundle for Gateway API 1.4.x fails to install on this
-          # runner. Pick the channel by the minor version.
+          # arms skip the suite and take the CRDs the Envoy Gateway chart
+          # bundles. Pick by the minor version.
           MINOR="$(echo "$GATEWAY_API_VERSION" | cut -d. -f2)"
           if [ "$MINOR" -ge 5 ]; then
             # --server-side: the large experimental HTTPRoute CRD exceeds the
@@ -122,7 +125,12 @@ jobs:
             kubectl apply --server-side --force-conflicts \
               -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/experimental-install.yaml"
           else
-            kubectl apply -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/standard-install.yaml"
+            # Gateway API 1.4 arm (EG 1.7): install nothing here and let the
+            # Envoy Gateway chart install its bundled CRDs (experimental channel
+            # of the same Gateway API release). Helm 4 server-side applies them,
+            # so any copy applied here with different values (the standard
+            # channel) makes `helm install` fail with field-manager conflicts.
+            echo "Gateway API ${GATEWAY_API_VERSION}: using the CRDs bundled with the Envoy Gateway chart"
           fi
 
       # Redis backend for Envoy Gateway's global rate limiting (the same
