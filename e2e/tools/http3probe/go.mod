@@ -1,6 +1,6 @@
 module github.com/fastgateway-dev/backend-v2/e2e/tools/http3probe
 
-go 1.26.0
+go 1.27.0
 
 require github.com/quic-go/quic-go v0.67.0
 
