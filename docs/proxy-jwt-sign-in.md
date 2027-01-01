@@ -23,6 +23,28 @@ Someone who copies one can use it until it expires, if they can reach
 FastGateway directly. Password and OIDC sign-in also still work on a direct
 connection.
 
+### Keep a way in that skips the proxy
+
+If the proxy is down, nobody can reach FastGateway through it. Not even the
+password form. So keep one restricted way to the **frontend** that skips the
+proxy, for cluster admins only. With the Helm chart, that can be a port-forward:
+
+```bash
+kubectl port-forward svc/fastgateway-frontend 3001:3001 -n <namespace>
+```
+
+Then open `http://localhost:3001` and sign in with a password.
+
+- `fastgateway-frontend` is the service name when the Helm release is named
+  `fastgateway`. With another name it differs. Check with
+  `kubectl get svc -n <namespace>`. `3001` is the chart's default port.
+- Limit who may port-forward in that namespace to cluster admins.
+- Password sign-in works over plain `http://localhost`. No setting is needed.
+- OIDC does not help here. Use the password of the
+  [owner kept for this](#keep-a-way-in).
+
+Try this before you rely on the proxy.
+
 The backend must be able to reach the proxy's JWKS URL over HTTPS. It must
 trust that server's certificate.
 
@@ -33,7 +55,10 @@ trust that server's certificate.
 Keep at least one **owner with a local password**. Never sign that owner in with
 OIDC: one OIDC sign-in turns off password sign-in for the account.
 
-You need this owner when the proxy or a setting is wrong. Owners are exempt from
+You need this owner when the proxy or a setting is wrong. When the proxy is
+down, reach the password form by the
+[way that skips the proxy](#keep-a-way-in-that-skips-the-proxy), and check now
+that this owner's password works there. Owners are exempt from
 Force SSO. The page warns you when no active owner can use a password.
 
 ### Decide who may sign in
@@ -46,7 +71,8 @@ In **Who may sign in**, set these and save:
   role `user`. They see nothing until they join a team. When it is off, create
   accounts before people sign in.
 - **Force SSO** is optional. It stops password sign-in for everyone it covers,
-  except owners. Saving it can end their current sessions.
+  except owners. It does nothing until OIDC or JWT sign-in is on. When it starts,
+  it ends the current sessions of the people it covers.
 
 These rules are shared with OIDC.
 
@@ -125,6 +151,9 @@ Key errors:
 
 Turn on JWT sign-in in **JWT from a proxy** and save.
 
+If you set **Force SSO** and OIDC is off, this save starts it. It signs out the
+people it covers and stops their password sign-in. Owners are not affected.
+
 Then open FastGateway through the proxy in a private window. You should be signed
 in with no login page. Keep your owner session open until this works.
 
@@ -139,14 +168,14 @@ password form. Use **Sign in again** to return through the proxy. This is also
 how an owner uses a password behind the proxy.
 
 **Access is removed.** FastGateway checks the JWT again each time it refreshes a
-session that started with a JWT. The session ends within one access-token
-lifetime (15 minutes by default) when:
+session that started with a JWT. Such a session ends at its next refresh, within
+one access-token lifetime (15 minutes by default), when:
 
 - the request has no valid JWT any more;
 - the email is no longer allowed;
 - the provider is removed or JWT sign-in is turned off.
 
-Sessions that started with a password or OIDC are not checked against the proxy.
+Password and OIDC sessions stay. They are not checked against the proxy.
 
 **API tokens are not checked against the proxy.** They keep working after a
 person loses access there. When someone leaves, **deactivate the account**. This
@@ -167,6 +196,11 @@ ended because of it.
 
 | What you see | Why | Where to look |
 | --- | --- | --- |
-| The login page | No usable JWT. | Run **Test**. The server log names the failed check. |
+| The login page | No usable JWT, or JWT sign-in is off. | Check that JWT sign-in is on. Run **Test**. |
 | The login page with a reason | The JWT is valid, but the person may not sign in. | Check **Who may sign in**, auto-register and the account. |
 | "Can't check your sign-in" | Keys or the database are unavailable. | Run **Test** for the key error. Check the server log. |
+
+The server log names the failed check only when a request has a provider's
+header. A request without one is not logged, and nothing is logged while JWT
+sign-in is off. **Test** shows `no_header` for a request without the header. A
+wrong header name is the usual cause.

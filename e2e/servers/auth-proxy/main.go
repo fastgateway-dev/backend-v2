@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -276,42 +277,66 @@ func newCertificates() (caPEM []byte, server tls.Certificate, err error) {
 	return caPEM, tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: serverKey}, nil
 }
 
-func main() {
-	listen := flag.String("listen", "127.0.0.1:8090", "address of the proxy that people use")
-	jwksListen := flag.String("jwks-listen", ":8443", "address of the https JWKS listener")
-	upstream := flag.String("upstream", "http://localhost:3000", "where requests are forwarded")
-	header := flag.String("header", "Teleport-Jwt-Assertion", "request header that gets the JWT")
-	issuer := flag.String("issuer", "example-cluster", "iss claim")
-	audience := flag.String("audience", "http://localhost:3000", "aud claim")
-	ttl := flag.Duration("ttl", time.Hour, "how long a JWT is valid")
-	caOut := flag.String("ca-out", "", "file for the certificate of the throwaway CA")
-	flag.Parse()
+// options are what the command line asks for.
+type options struct {
+	listen     string
+	jwksListen string
+	caOut      string
+	config     config
+}
 
-	target, err := url.Parse(*upstream)
+func parseFlags(args []string) (options, error) {
+	var o options
+	var upstream string
+	flags := flag.NewFlagSet("auth-proxy", flag.ContinueOnError)
+	flags.StringVar(&o.listen, "listen", "127.0.0.1:8090", "address of the proxy that people use")
+	flags.StringVar(&o.jwksListen, "jwks-listen", ":8443", "address of the https JWKS listener")
+	flags.StringVar(&upstream, "upstream", "http://localhost:3000", "where requests are forwarded")
+	flags.StringVar(&o.config.header, "header", "Teleport-Jwt-Assertion", "request header that gets the JWT")
+	flags.StringVar(&o.config.issuer, "issuer", "example-cluster", "iss claim")
+	flags.StringVar(&o.config.audience, "audience", "http://localhost:3000", "aud claim")
+	flags.DurationVar(&o.config.ttl, "ttl", time.Hour, "how long a JWT is valid")
+	flags.StringVar(&o.caOut, "ca-out", "", "file for the certificate of the throwaway CA")
+	if err := flags.Parse(args); err != nil {
+		return o, err
+	}
+	target, err := url.Parse(upstream)
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
-		log.Fatalf("-upstream must be an http or https URL with a host")
+		return o, errors.New("-upstream must be an http or https URL with a host")
 	}
-	p, err := newProxy(config{upstream: target, header: *header, issuer: *issuer, audience: *audience, ttl: *ttl})
+	o.config.upstream = target
+	return o, nil
+}
+
+func main() {
+	o, err := parseFlags(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	p, err := newProxy(o.config)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	proxyListener, err := net.Listen("tcp", *listen)
+	proxyListener, err := net.Listen("tcp", o.listen)
 	if err != nil {
 		log.Fatal(err)
 	}
-	jwksListener, err := net.Listen("tcp", *jwksListen)
+	jwksListener, err := net.Listen("tcp", o.jwksListen)
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Written once both listeners are open, so a script can wait for the file.
-	if *caOut != "" {
-		if err := p.writeCA(*caOut); err != nil {
+	if o.caOut != "" {
+		if err := p.writeCA(o.caOut); err != nil {
 			log.Fatal(err)
 		}
 	}
 	log.Printf("TEST PROXY: forwarding http://%s to %s; JWKS at https://%s/.well-known/jwks.json",
-		proxyListener.Addr(), target, jwksListener.Addr())
+		proxyListener.Addr(), o.config.upstream, jwksListener.Addr())
 
 	// No read or write timeout for whole requests: WebSockets stay open.
 	errs := make(chan error, 2)

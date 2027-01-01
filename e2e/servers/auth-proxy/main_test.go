@@ -428,3 +428,15 @@ func TestConcurrentChanges(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// Anyone who reaches the proxy can choose who they are, so by default only this
+// machine can.
+func TestDefaultsListenOnLoopbackOnly(t *testing.T) {
+	o, err := parseFlags(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.listen != "127.0.0.1:8090" {
+		t.Errorf("-listen defaults to %q, want 127.0.0.1:8090", o.listen)
+	}
+}
