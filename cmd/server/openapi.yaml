@@ -750,6 +750,118 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /settings/audit:
+    get:
+      tags:
+        - Audit
+      summary: List the system audit log
+      description: |
+        Lists the entries that belong to no project: sign-ins, changes to the sign-in settings, other system-wide actions and the entries of deleted projects. Owner only. A page above 2147483647 is cut to it, and a limit above 100 to 100.
+      operationId: listSystemAuditLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - name: resourceType
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of audit logs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditLogList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /settings/audit/export:
+    get:
+      tags:
+        - Audit
+      summary: Export the system audit log as CSV
+      description: |
+        Exports all matching entries that belong to no project. Takes the same filters as the list endpoint but has no pagination. Owner only. A text cell that starts with =, +, -, @, tab or carriage return is prefixed with a single quote, so that a spreadsheet does not run it as a formula.
+      operationId: exportSystemAuditLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: resourceType
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: CSV file download
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename=audit-log.csv
+          content:
+            text/csv:
+              schema:
+                type: string
+                description: |
+                  CSV with columns: Timestamp, Username, Action, Resource Type, Resource Name, Resource ID, IP Address, Details
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /settings/audit/cleanup:
+    delete:
+      tags:
+        - Audit
+      summary: Delete old entries of the system audit log
+      description: |
+        Permanently deletes the entries that belong to no project and are older than the specified number of days. Entries of projects are kept. This action cannot be undone. Owner only. The clean-up is itself recorded in the system audit log.
+      operationId: cleanupSystemAuditLogs
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditCleanupRequest'
+      responses:
+        '200':
+          description: Cleanup result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditCleanupResponse'
+        '400':
+          description: Invalid request (days must be from 1 to 36500)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /settings/system:
     get:
       tags:
@@ -6131,7 +6243,8 @@ paths:
       tags:
         - Audit
       summary: List audit logs
-      description: Requires audit.view permission, Owner, or Project Admin role.
+      description: |
+        Requires audit.view permission, Owner, or Project Admin role. A page above 2147483647 is cut to it, and a limit above 100 to 100.
       operationId: listAuditLogs
       security:
         - bearerAuth: []
@@ -6151,6 +6264,7 @@ paths:
               - user
               - project_namespace
               - approval
+              - audit_log
         - name: action
           in: query
           schema:
@@ -6183,7 +6297,7 @@ paths:
         - Audit
       summary: Export audit logs as CSV
       description: |
-        Exports all matching audit logs as a CSV file. Supports the same filters as the list endpoint but returns all results without pagination. Requires audit.view permission, Owner, or Project Admin role.
+        Exports all matching audit logs as a CSV file. Supports the same filters as the list endpoint but returns all results without pagination. Requires audit.view permission, Owner, or Project Admin role. A text cell that starts with =, +, -, @, tab or carriage return is prefixed with a single quote, so that a spreadsheet does not run it as a formula.
       operationId: exportAuditLogs
       security:
         - bearerAuth: []
@@ -6201,6 +6315,7 @@ paths:
               - user
               - project_namespace
               - approval
+              - audit_log
         - name: action
           in: query
           schema:
@@ -6242,7 +6357,7 @@ paths:
         - Audit
       summary: Delete old audit logs
       description: |
-        Permanently deletes audit logs older than the specified number of days. This action cannot be undone. Requires Owner or Project Admin role.
+        Permanently deletes audit logs older than the specified number of days. This action cannot be undone. Requires Owner or Project Admin role. The clean-up is itself recorded in the project's audit log.
       operationId: cleanupAuditLogs
       security:
         - bearerAuth: []
@@ -6262,7 +6377,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuditCleanupResponse'
         '400':
-          description: Invalid request (days must be >= 1)
+          description: Invalid request (days must be from 1 to 36500)
           content:
             application/json:
               schema:
@@ -11901,7 +12016,8 @@ components:
         days:
           type: integer
           minimum: 1
-          description: Delete audit logs older than this many days
+          maximum: 36500
+          description: Delete audit logs older than this many days, at most 36500
           example: 90
     AuditCleanupResponse:
       type: object

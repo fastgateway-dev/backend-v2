@@ -724,6 +724,16 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 				signInSettings.POST("/jwt/test", deps.SignInHandler.TestJWT)
 			}
 
+			// System audit log: the entries without a project, such as
+			// sign-ins and those of deleted projects (Owner only)
+			systemAudit := protected.Group("/settings/audit")
+			systemAudit.Use(deps.AuthMiddleware.RequireRole("owner"))
+			{
+				systemAudit.GET("", deps.AuditHandler.ListSystem)
+				systemAudit.GET("/export", deps.AuditHandler.ExportSystem)
+				systemAudit.DELETE("/cleanup", deps.AuditHandler.CleanupSystem)
+			}
+
 			// System settings (Owner only)
 			systemSettings := protected.Group("/settings/system")
 			systemSettings.Use(deps.AuthMiddleware.RequireRole("owner"))

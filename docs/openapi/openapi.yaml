@@ -124,6 +124,14 @@ paths:
   /settings/sign-in/jwt/test:
     $ref: 'paths/sso.yaml#/sign-in-jwt-test'
 
+  # ============== SYSTEM AUDIT LOG ==============
+  /settings/audit:
+    $ref: 'paths/audit.yaml#/system-audit'
+  /settings/audit/export:
+    $ref: 'paths/audit.yaml#/system-audit-export'
+  /settings/audit/cleanup:
+    $ref: 'paths/audit.yaml#/system-audit-cleanup'
+
   # ============== SYSTEM SETTINGS ==============
   /settings/system:
     $ref: 'paths/system-settings.yaml#/system-settings'

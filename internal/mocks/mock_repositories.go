@@ -1864,6 +1864,66 @@ func (_c *MockAuditLogRepository_DeleteOlderThan_Call) RunAndReturn(run func(pro
 	return _c
 }
 
+// DeleteSystemOlderThan provides a mock function for the type MockAuditLogRepository
+func (_mock *MockAuditLogRepository) DeleteSystemOlderThan(days int) (int64, error) {
+	ret := _mock.Called(days)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteSystemOlderThan")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int) (int64, error)); ok {
+		return returnFunc(days)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int) int64); ok {
+		r0 = returnFunc(days)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(int) error); ok {
+		r1 = returnFunc(days)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAuditLogRepository_DeleteSystemOlderThan_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteSystemOlderThan'
+type MockAuditLogRepository_DeleteSystemOlderThan_Call struct {
+	*mock.Call
+}
+
+// DeleteSystemOlderThan is a helper method to define mock.On call
+//   - days int
+func (_e *MockAuditLogRepository_Expecter) DeleteSystemOlderThan(days any) *MockAuditLogRepository_DeleteSystemOlderThan_Call {
+	return &MockAuditLogRepository_DeleteSystemOlderThan_Call{Call: _e.mock.On("DeleteSystemOlderThan", days)}
+}
+
+func (_c *MockAuditLogRepository_DeleteSystemOlderThan_Call) Run(run func(days int)) *MockAuditLogRepository_DeleteSystemOlderThan_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int
+		if args[0] != nil {
+			arg0 = args[0].(int)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuditLogRepository_DeleteSystemOlderThan_Call) Return(n int64, err error) *MockAuditLogRepository_DeleteSystemOlderThan_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockAuditLogRepository_DeleteSystemOlderThan_Call) RunAndReturn(run func(days int) (int64, error)) *MockAuditLogRepository_DeleteSystemOlderThan_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ExportByProjectID provides a mock function for the type MockAuditLogRepository
 func (_mock *MockAuditLogRepository) ExportByProjectID(projectID uuid.UUID, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
 	ret := _mock.Called(projectID, resourceType, action, userID)
@@ -1940,6 +2000,80 @@ func (_c *MockAuditLogRepository_ExportByProjectID_Call) Return(auditLogs []mode
 }
 
 func (_c *MockAuditLogRepository_ExportByProjectID_Call) RunAndReturn(run func(projectID uuid.UUID, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error)) *MockAuditLogRepository_ExportByProjectID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ExportSystem provides a mock function for the type MockAuditLogRepository
+func (_mock *MockAuditLogRepository) ExportSystem(resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
+	ret := _mock.Called(resourceType, action, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ExportSystem")
+	}
+
+	var r0 []models.AuditLog
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, *uuid.UUID) ([]models.AuditLog, error)); ok {
+		return returnFunc(resourceType, action, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, *uuid.UUID) []models.AuditLog); ok {
+		r0 = returnFunc(resourceType, action, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.AuditLog)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, *uuid.UUID) error); ok {
+		r1 = returnFunc(resourceType, action, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAuditLogRepository_ExportSystem_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ExportSystem'
+type MockAuditLogRepository_ExportSystem_Call struct {
+	*mock.Call
+}
+
+// ExportSystem is a helper method to define mock.On call
+//   - resourceType string
+//   - action string
+//   - userID *uuid.UUID
+func (_e *MockAuditLogRepository_Expecter) ExportSystem(resourceType any, action any, userID any) *MockAuditLogRepository_ExportSystem_Call {
+	return &MockAuditLogRepository_ExportSystem_Call{Call: _e.mock.On("ExportSystem", resourceType, action, userID)}
+}
+
+func (_c *MockAuditLogRepository_ExportSystem_Call) Run(run func(resourceType string, action string, userID *uuid.UUID)) *MockAuditLogRepository_ExportSystem_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 *uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(*uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuditLogRepository_ExportSystem_Call) Return(auditLogs []models.AuditLog, err error) *MockAuditLogRepository_ExportSystem_Call {
+	_c.Call.Return(auditLogs, err)
+	return _c
+}
+
+func (_c *MockAuditLogRepository_ExportSystem_Call) RunAndReturn(run func(resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error)) *MockAuditLogRepository_ExportSystem_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2038,6 +2172,98 @@ func (_c *MockAuditLogRepository_ListByProjectID_Call) Return(auditLogs []models
 }
 
 func (_c *MockAuditLogRepository_ListByProjectID_Call) RunAndReturn(run func(projectID uuid.UUID, page int, limit int, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)) *MockAuditLogRepository_ListByProjectID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListSystem provides a mock function for the type MockAuditLogRepository
+func (_mock *MockAuditLogRepository) ListSystem(page int, limit int, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
+	ret := _mock.Called(page, limit, resourceType, action, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListSystem")
+	}
+
+	var r0 []models.AuditLog
+	var r1 int64
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(int, int, string, string, *uuid.UUID) ([]models.AuditLog, int64, error)); ok {
+		return returnFunc(page, limit, resourceType, action, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int, int, string, string, *uuid.UUID) []models.AuditLog); ok {
+		r0 = returnFunc(page, limit, resourceType, action, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.AuditLog)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int, int, string, string, *uuid.UUID) int64); ok {
+		r1 = returnFunc(page, limit, resourceType, action, userID)
+	} else {
+		r1 = ret.Get(1).(int64)
+	}
+	if returnFunc, ok := ret.Get(2).(func(int, int, string, string, *uuid.UUID) error); ok {
+		r2 = returnFunc(page, limit, resourceType, action, userID)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockAuditLogRepository_ListSystem_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListSystem'
+type MockAuditLogRepository_ListSystem_Call struct {
+	*mock.Call
+}
+
+// ListSystem is a helper method to define mock.On call
+//   - page int
+//   - limit int
+//   - resourceType string
+//   - action string
+//   - userID *uuid.UUID
+func (_e *MockAuditLogRepository_Expecter) ListSystem(page any, limit any, resourceType any, action any, userID any) *MockAuditLogRepository_ListSystem_Call {
+	return &MockAuditLogRepository_ListSystem_Call{Call: _e.mock.On("ListSystem", page, limit, resourceType, action, userID)}
+}
+
+func (_c *MockAuditLogRepository_ListSystem_Call) Run(run func(page int, limit int, resourceType string, action string, userID *uuid.UUID)) *MockAuditLogRepository_ListSystem_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int
+		if args[0] != nil {
+			arg0 = args[0].(int)
+		}
+		var arg1 int
+		if args[1] != nil {
+			arg1 = args[1].(int)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 *uuid.UUID
+		if args[4] != nil {
+			arg4 = args[4].(*uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuditLogRepository_ListSystem_Call) Return(auditLogs []models.AuditLog, n int64, err error) *MockAuditLogRepository_ListSystem_Call {
+	_c.Call.Return(auditLogs, n, err)
+	return _c
+}
+
+func (_c *MockAuditLogRepository_ListSystem_Call) RunAndReturn(run func(page int, limit int, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)) *MockAuditLogRepository_ListSystem_Call {
 	_c.Call.Return(run)
 	return _c
 }

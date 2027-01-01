@@ -15,6 +15,9 @@ type AuditService struct {
 
 // NewAuditService creates a new audit service
 func NewAuditService(auditRepo repository.AuditLogRepositoryInterface) *AuditService {
+	if auditRepo == nil {
+		panic("services.NewAuditService: missing required dependency: AuditLogRepository")
+	}
 	return &AuditService{
 		auditRepo: auditRepo,
 	}
@@ -80,4 +83,27 @@ func (s *AuditService) ExportByProjectID(
 // CleanupOlderThan deletes audit logs older than the specified number of days
 func (s *AuditService) CleanupOlderThan(projectID uuid.UUID, days int) (int64, error) {
 	return s.auditRepo.DeleteOlderThan(projectID, days)
+}
+
+// ListSystem lists the audit logs that have no project
+func (s *AuditService) ListSystem(
+	page, limit int,
+	resourceType, action string,
+	userID *uuid.UUID,
+) ([]models.AuditLog, int64, error) {
+	return s.auditRepo.ListSystem(page, limit, resourceType, action, userID)
+}
+
+// ExportSystem returns all matching audit logs that have no project (no pagination)
+func (s *AuditService) ExportSystem(
+	resourceType, action string,
+	userID *uuid.UUID,
+) ([]models.AuditLog, error) {
+	return s.auditRepo.ExportSystem(resourceType, action, userID)
+}
+
+// CleanupSystemOlderThan deletes audit logs without a project that are older than
+// the specified number of days
+func (s *AuditService) CleanupSystemOlderThan(days int) (int64, error) {
+	return s.auditRepo.DeleteSystemOlderThan(days)
 }
