@@ -13,6 +13,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// Unlike the other sign-in tests, the tests in this file commit to the shared
+// sso_config row. They put it back at the end, but not when they are killed
+// halfway. So INTEGRATION_DB_URL must never point at a database that someone
+// cares about.
+
 // connection opens its own connection pool, so that two of them really compete
 // for a lock.
 func connection(t *testing.T) *gorm.DB {

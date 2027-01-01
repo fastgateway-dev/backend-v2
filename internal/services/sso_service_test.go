@@ -328,6 +328,15 @@ func TestSSOService_UpdateConfig_Invalid(t *testing.T) {
 			"issuerUrl can have at most 500 characters"},
 		{"client ID too long", testBaseURL, func(in *services.SSOConfigInput) { in.ClientID = strings.Repeat("a", 256) },
 			"clientId can have at most 255 characters"},
+		{"provider name with a NUL", testBaseURL, func(in *services.SSOConfigInput) { in.ProviderName = "Ok\x00ta" },
+			"providerName must not have control or invisible characters"},
+		{"issuer URL with a zero-width space", testBaseURL, func(in *services.SSOConfigInput) { in.IssuerURL += "\u200b" },
+			"issuerUrl must not have control or invisible characters"},
+		{"client ID with a line break", testBaseURL, func(in *services.SSOConfigInput) { in.ClientID += "\n" },
+			"clientId must not have control or invisible characters"},
+		// The exact text also shows that the secret is not in it.
+		{"client secret with a NUL", testBaseURL, func(in *services.SSOConfigInput) { in.ClientSecret = "sec\x00ret" },
+			"clientSecret must not have a NUL character"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, _ := newTestOIDCSettings(t, tc.baseURL)
@@ -338,6 +347,20 @@ func TestSSOService_UpdateConfig_Invalid(t *testing.T) {
 			assertInvalid(t, err, tc.want)
 		})
 	}
+
+	// A secret can be any text, and is used as it was sent.
+	t.Run("client secret with other hidden characters", func(t *testing.T) {
+		svc, repo := newTestOIDCSettings(t, testBaseURL)
+		const secret = "sec\u200bret\t"
+		repo.On("UpdateOIDC", mock.MatchedBy(func(cfg *models.SSOConfig) bool {
+			got, err := crypto.Decrypt(cfg.ClientSecretEncrypted, testEncryptionKey)
+			return err == nil && got == secret
+		}), theRule).Return(&models.SSOConfig{}, nil).Once()
+		in := oktaInput()
+		in.ClientSecret = secret
+		_, err := svc.UpdateConfig(in)
+		assert.NoError(t, err)
+	})
 
 	// Otherwise OIDC could not be turned off after the base URL changed.
 	t.Run("turned off without a base URL", func(t *testing.T) {

@@ -578,4 +578,34 @@ func TestHandleCallback_Accounts(t *testing.T) {
 			users.AssertExpectations(t)
 		})
 	}
+
+	// The sign-in fails, so no audit entry names the account that it created.
+	for name, isNew := range map[string]bool{"existing account": false, "new account": true} {
+		t.Run("no tokens: "+name, func(t *testing.T) {
+			logged := captureLog(t)
+			svc, issuer, ssoRepo, users, _, invites := newTestSSOServiceWithIssuer()
+			issuer.err = errors.New("signing failed")
+			id := uuid.New()
+			if isNew {
+				users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+				users.On("FindByEmailFold", "ana@example.com").Return(nil, nil)
+				users.On("Create", mock.Anything).Run(func(args mock.Arguments) { id = args.Get(0).(*models.User).ID }).Return(nil).Once()
+				invites.On("GetByEmail", "ana@example.com").Return(nil, nil)
+			} else {
+				users.On("GetByProviderSubject", subject).Return(&models.User{ID: id, Email: "ana@example.com", IsActive: true}, nil)
+			}
+
+			result, err := signInWithOIDC(t, svc, ssoRepo, register, claims("ana@example.com"))
+
+			assert.Nil(t, result)
+			assert.EqualError(t, err, unavailable)
+			assert.Contains(t, logged.String(), "signing failed", "the cause is in the log")
+			if isNew {
+				assert.Contains(t, logged.String(), "created user "+id.String())
+			} else {
+				assert.NotContains(t, logged.String(), "created user")
+			}
+			users.AssertExpectations(t)
+		})
+	}
 }

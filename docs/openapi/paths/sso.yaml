@@ -180,8 +180,10 @@ sign-in-policy:
     description: |
       Replaces the whole policy. A missing field is an error, because reading a
       missing allowlist as empty would let everyone in. Entries are trimmed and
-      blank ones dropped; a list with only blank entries is an error. When Force SSO becomes active, or its domains change
-      while it is, everyone it covers is signed out.
+      blank ones dropped; a list with only blank entries is an error, and so is
+      an entry with control or invisible characters. When Force SSO becomes
+      active, or its domains change while it is, everyone it covers is signed
+      out.
     operationId: updateSignInPolicy
     security:
       - bearerAuth: []
@@ -240,9 +242,10 @@ sign-in-jwt:
     summary: Save the JWT sign-in settings (Owner only)
     description: |
       Replaces the switch and the whole provider list, so both fields are
-      required; an empty list is valid only when `enabled` is false. Errors name the entry, counted from 0,
-      such as `providers[2].issuer is required`. Turning JWT sign-in on while
-      Force SSO is set signs out everyone it covers.
+      required; an empty list is valid only when `enabled` is false. Errors name
+      the entry, counted from 0, such as `providers[2].issuer is required`.
+      Turning JWT sign-in on while Force SSO is set signs out everyone it
+      covers.
     operationId: updateSignInJWT
     security:
       - bearerAuth: []

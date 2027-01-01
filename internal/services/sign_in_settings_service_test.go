@@ -103,6 +103,18 @@ func TestSignInSettings_GetPolicy(t *testing.T) {
 		require.NoError(t, err)
 		assertJSON(t, `{"allowedDomains":["example.com"],"allowedEmails":["ana@example.com"],"autoRegister":false,"forceSSO":true,"hasPasswordOwner":true}`, view)
 	})
+
+	// Saved before such entries were refused. An owner must see them to fix them.
+	t.Run("an entry with a hidden character", func(t *testing.T) {
+		s := newSignInSettings(t)
+		s.repo.On("Get").Return(&models.SSOConfig{AllowedDomains: pq.StringArray{"example.com\u200b"}}, nil)
+		s.users.On("CountPasswordOwners").Return(1, nil)
+
+		view, err := s.service.GetPolicy()
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"example.com\u200b"}, view.AllowedDomains)
+	})
 }
 
 // A missing row is a failure too, as in GET /settings/sso: the migration made
@@ -207,6 +219,32 @@ func TestSignInSettings_UpdatePolicy_OnlyBlankEntries(t *testing.T) {
 				view, err := s.service.UpdatePolicy(in)
 				assert.Nil(t, view)
 				assertInvalid(t, err, field+" must not contain only blank entries")
+			})
+		}
+	}
+}
+
+// Such an entry looks right and matches nobody, so Force SSO would cover no one.
+func TestSignInSettings_UpdatePolicy_HiddenCharacters(t *testing.T) {
+	for name, hidden := range map[string]string{
+		"zero-width space at the end":                  "example.com\u200b",
+		"zero-width space at the start, after a space": " \u200bexample.com",
+		"only a zero-width space":                      "\u200b",
+		"soft hyphen":                                  "exam\u00adple.com",
+		"no-break space":                               "exam\u00a0ple.com",
+		"NUL":                                          "example.com\x00",
+		"line break":                                   "example.com\nexample.org",
+	} {
+		list := []string{"example.org", hidden}
+		for field, in := range map[string]services.SignInPolicyInput{
+			"allowedDomains": policyInput(list, nil, true, true),
+			"allowedEmails":  policyInput(nil, list, true, true),
+		} {
+			t.Run(field+": "+name, func(t *testing.T) {
+				s := newSignInSettings(t)
+				view, err := s.service.UpdatePolicy(in)
+				assert.Nil(t, view)
+				assertInvalid(t, err, field+" must not contain hidden characters")
 			})
 		}
 	}

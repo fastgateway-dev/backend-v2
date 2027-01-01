@@ -189,7 +189,7 @@ Each save gets the rule that decides whether sessions end as a function of the r
 | `GET /settings/audit`, `GET /settings/audit/export`, `DELETE /settings/audit/cleanup` | Owner | The system audit log |
 
 - `PUT /settings/sso` answers 400 when it gets a policy field. Ignoring it would let a caller believe an allowlist was saved.
-- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in. Blank entries are dropped, but a list with only blank entries gives 400 for the same reason. An empty list means everyone.
+- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in. Blank entries are dropped, but a list with only blank entries gives 400 for the same reason. An empty list means everyone. An entry with control or invisible characters also gives 400: it looks right but matches nobody, so Force SSO would not cover that domain.
 - `PUT /settings/sign-in/jwt` needs `enabled` and `providers`. `null` counts as missing. Reading a missing field as false or empty would turn JWT sign-in off or remove every provider.
 - JWT does not need the HTTPS base URL that OIDC needs.
 - `GET /settings/sign-in/policy` also says whether any active owner can use a password.

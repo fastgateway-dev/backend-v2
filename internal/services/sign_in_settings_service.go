@@ -124,7 +124,7 @@ func (s *SignInSettingsService) GetPolicy() (*SignInPolicyView, error) {
 
 // UpdatePolicy saves the sign-in policy and returns it as saved. Entries of the
 // lists are trimmed, and blank ones are dropped. An empty list allows everyone;
-// one with only blank entries is refused.
+// one with only blank entries is refused, and so are hidden characters.
 func (s *SignInSettingsService) UpdatePolicy(in SignInPolicyInput) (*SignInPolicyView, error) {
 	switch {
 	case in.AllowedDomains == nil:
@@ -270,13 +270,20 @@ func policyView(p models.SignInPolicy, hasPasswordOwner bool) *SignInPolicyView 
 
 // allowlist returns the entries without surrounding space, and without those
 // that are blank. It is never nil. A list with only blank entries is refused:
-// dropping them all would let everyone in.
+// dropping them all would let everyone in. So is an entry with a hidden
+// character: it looks right but matches nobody, and Force SSO would then not
+// cover the domain.
 func allowlist(field string, list []string) ([]string, error) {
 	kept := []string{}
 	for _, entry := range list {
-		if entry = strings.TrimSpace(entry); entry != "" {
-			kept = append(kept, entry)
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
 		}
+		if strings.ContainsFunc(entry, proxyjwt.IsInvisible) {
+			return nil, invalidSetting("%s must not contain hidden characters", field)
+		}
+		kept = append(kept, entry)
 	}
 	if len(kept) == 0 && len(list) > 0 {
 		return nil, invalidSetting("%s must not contain only blank entries", field)
@@ -334,12 +341,8 @@ func validateJWTProvider(p JWTProviderInput, prefix string, number int) (JWTProv
 		if value == "" {
 			return p, invalidSetting("%s%s is required", prefix, field.name)
 		}
-		if err := checkLength(prefix+field.name, value, field.maxLength); err != nil {
+		if err := checkText(prefix+field.name, value, field.maxLength); err != nil {
 			return p, err
-		}
-		// The values are written to logs.
-		if strings.ContainsFunc(value, proxyjwt.IsInvisible) {
-			return p, invalidSetting("%s%s must not have control or invisible characters", prefix, field.name)
 		}
 		*field.value = value
 	}
@@ -353,10 +356,15 @@ func validateJWTProvider(p JWTProviderInput, prefix string, number int) (JWTProv
 	return p, nil
 }
 
-// checkLength counts characters, as Postgres does.
-func checkLength(field, value string, most int) error {
+// checkText refuses a value that is too long for its column, or that has
+// characters nobody can see. Postgres can't store a NUL, and the values are
+// written to logs. It counts characters, as Postgres does.
+func checkText(field, value string, most int) error {
 	if utf8.RuneCountInString(value) > most {
 		return invalidSetting("%s can have at most %d characters", field, most)
+	}
+	if strings.ContainsFunc(value, proxyjwt.IsInvisible) {
+		return invalidSetting("%s must not have control or invisible characters", field)
 	}
 	return nil
 }

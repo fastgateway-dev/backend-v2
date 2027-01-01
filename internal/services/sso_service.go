@@ -207,9 +207,13 @@ func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, erro
 		{"issuerUrl", input.IssuerURL, 500},
 		{"clientId", input.ClientID, 255},
 	} {
-		if err := checkLength(field.name, field.value, field.maxLength); err != nil {
+		if err := checkText(field.name, field.value, field.maxLength); err != nil {
 			return nil, err
 		}
+	}
+	// Other hidden characters could be part of a secret.
+	if strings.ContainsRune(input.ClientSecret, 0) {
+		return nil, invalidSetting("clientSecret must not have a NUL character")
 	}
 
 	cfg := &models.SSOConfig{
@@ -286,6 +290,10 @@ func (s *SSOService) GetAuthorizeURL(callbackURL string) (string, error) {
 
 	return oauth2Config.AuthCodeURL(state), nil
 }
+
+// errSignInUnavailable is for a failure on our side. The login page shows the
+// error, so the cause goes only to the log.
+var errSignInUnavailable = errors.New("can't sign you in right now, try again")
 
 // HandleCallback handles the OIDC callback after the user authenticates
 func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackURL string) (*SSOCallbackResult, error) {
@@ -374,15 +382,20 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		if errors.As(err, &denied) {
 			return nil, denied
 		}
-		// The login page shows the error, so the cause goes only to the log.
 		log.Printf("OIDC sign-in failed: %v", err)
-		return nil, errors.New("can't sign you in right now, try again")
+		return nil, errSignInUnavailable
 	}
 
 	// Generate tokens.
 	accessToken, refreshToken, err := s.tokens.GenerateTokensForUser(user)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate tokens: %w", err)
+		log.Printf("OIDC sign-in failed: generate tokens: %v", err)
+		if isNew {
+			// A failed sign-in has no audit entry, so this is the only trace of
+			// the new account.
+			log.Printf("An OIDC sign-in created user %s, but then failed", user.ID)
+		}
+		return nil, errSignInUnavailable
 	}
 
 	return &SSOCallbackResult{
