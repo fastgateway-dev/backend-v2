@@ -4846,6 +4846,8 @@ func TestBuildAccessLog_JsonFormat(t *testing.T) {
 	assert.Equal(t, "%RESPONSE_CODE%", format["json"].(map[string]interface{})["status"])
 }
 
+// Envoy Gateway has no "Disabled" format: its API server rejects an EnvoyProxy
+// that carries one. Access logs are switched off with accessLog.disable.
 func TestBuildAccessLog_Disabled(t *testing.T) {
 	cfg := &models.TelemetryAccessLogConfig{
 		Format: models.TelemetryAccessLogFormat{Type: "disabled"},
@@ -4854,15 +4856,7 @@ func TestBuildAccessLog_Disabled(t *testing.T) {
 			File: &models.TelemetryAccessLogFileSink{Path: "/dev/stdout"},
 		},
 	}
-	got := kubernetes.BuildAccessLog(cfg)
-	settings := got["settings"].([]interface{})
-	require.Len(t, settings, 1)
-	format := settings[0].(map[string]interface{})["format"].(map[string]interface{})
-	assert.Equal(t, "Disabled", format["type"])
-	_, hasText := format["text"]
-	_, hasJSON := format["json"]
-	assert.False(t, hasText)
-	assert.False(t, hasJSON)
+	assert.Equal(t, map[string]interface{}{"disable": true}, kubernetes.BuildAccessLog(cfg))
 }
 
 func TestBuildAccessLog_Nil(t *testing.T) {
