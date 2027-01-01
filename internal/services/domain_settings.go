@@ -84,6 +84,9 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	if err := s.checkMLDSAClientCertificates(domain, input); err != nil {
 		return nil, nil, err
 	}
+	if err := s.checkHTTP3WithMLDSACertificate(domain, input.HTTP3); err != nil {
+		return nil, nil, err
+	}
 
 	// Build CTP settings config
 	ctpConfig := models.DomainSettingsConfig{
@@ -224,6 +227,23 @@ func http3WithMTLS(http3 *models.HTTP3Config, mtls *models.DomainMTLSConfig) boo
 // with mutual TLS. No capability checker means no gate, as in checkGates.
 func http3WithMTLSSupported(ctx context.Context, caps l4VersionResolver, projectID uuid.UUID) bool {
 	return caps == nil || caps.Has(ctx, projectID, capabilities.CapHTTP3WithClientValidation)
+}
+
+// checkHTTP3WithMLDSACertificate rejects any save with HTTP/3 on while the
+// domain serves an ML-DSA managed certificate. A BYO TLS secret can't be
+// checked.
+func (s *DomainService) checkHTTP3WithMLDSACertificate(domain *models.Domain, http3 *models.HTTP3Config) error {
+	if http3 == nil || !http3.Enabled || domain.ManagedCertificateID == nil {
+		return nil
+	}
+	cert, err := s.managedCertLookup.GetByID(*domain.ManagedCertificateID)
+	if err != nil {
+		return fmt.Errorf("load certificate for domain %s: %w", domain.ID, err)
+	}
+	if cert.Config.KeyAlgorithm == keyAlgorithmMLDSA {
+		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, ErrHTTP3WithMLDSA)
+	}
+	return nil
 }
 
 // checkMLDSAClientCertificates validates mtls.acceptMLDSAClientCertificates.

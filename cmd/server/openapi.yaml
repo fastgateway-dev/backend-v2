@@ -3651,6 +3651,7 @@ paths:
         Points the domain's Gateway listener at a `usage=server` managed certificate
         and re-applies it. Requires Owner, Project Admin, or domain-manage permission
         (the same access level as domain settings).
+        An ML-DSA certificate is refused with 400 while the domain has HTTP/3 on.
       operationId: attachDomainCertificate
       security:
         - bearerAuth: []
@@ -8691,7 +8692,10 @@ components:
       properties:
         enabled:
           type: boolean
-          description: Enable HTTP/3
+          description: |
+            Enable HTTP/3. Refused with 400 while the domain's managed certificate
+            is ML-DSA (Envoy's QUIC listener accepts only RSA and ECDSA
+            certificates); a BYO TLS secret can't be checked.
     TLSSettingsConfig:
       type: object
       description: TLS settings configuration

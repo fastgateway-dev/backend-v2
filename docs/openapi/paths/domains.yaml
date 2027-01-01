@@ -212,6 +212,7 @@ domain-certificate:
       Points the domain's Gateway listener at a `usage=server` managed certificate
       and re-applies it. Requires Owner, Project Admin, or domain-manage permission
       (the same access level as domain settings).
+      An ML-DSA certificate is refused with 400 while the domain has HTTP/3 on.
     operationId: attachDomainCertificate
     security:
       - bearerAuth: []

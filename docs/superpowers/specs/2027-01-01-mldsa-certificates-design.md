@@ -52,6 +52,7 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 - **Managed certificates (project level):** creating one with `MLDSA` on a project whose cluster lacks the capability returns 400 `ML-DSA certificates requires Envoy Gateway 1.10 or later`. It uses the shared gate check from the EG 1.10 work: only a new or changed value is rejected (in practice only at create, since certificates can't be edited). The check runs when the request is submitted, not again on approval. The UI greys ML-DSA out with the usual version note.
 - **Self-signed CA issuers (admin level):** no version check, since issuers belong to no single project. An ML-DSA issuer shows *"Only projects on Envoy Gateway 1.10 or later can use certificates from this CA."* Granting it to a project on an older version works, with the same warning.
 - **Serving and trusting:** server certificates are distributed and attached to the Gateway listener as today. The domain mTLS CA upload and client attachments accept an ML-DSA CA certificate once the backend is on Go 1.27.
+- **HTTP/3 with an ML-DSA server certificate is refused.** Envoy's QUIC listener accepts only RSA and ECDSA leaf certificates (`deduceSignatureAlgorithmFromPublicKey` in `envoy_quic_utils.cc`), and on EG 1.10.1 the combination also stopped TLS over TCP from being served. Attaching an ML-DSA certificate to a domain with HTTP/3 on (including by selecting its secret on domain update), and saving domain settings with HTTP/3 on while an ML-DSA certificate is attached, both return 400 `HTTP/3 doesn't support ML-DSA server certificates: Envoy's QUIC listener accepts only RSA and ECDSA certificates.` A domain using a BYO TLS secret has no managed certificate and can't be checked.
 - **Classical leaf under an ML-DSA CA on EG 1.7–1.9:** not blocked, not tested, documented as unsupported. Cost if wrong: the domain fails to load the certificate and Envoy Gateway's status reports it.
 - **Browser warning** on every ML-DSA choice: *"Experimental: browsers don't accept ML-DSA certificates yet. Use it only for clients that support ML-DSA, such as Go 1.27 or OpenSSL 3.5+."*
 
@@ -83,7 +84,7 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 - EG 1.10.1:
   1. ML-DSA-65 self-signed CA and ML-DSA-65 server certificate on a domain; a Go 1.27 client that trusts only that CA connects and sees an ML-DSA-65 leaf (in TLS 1.3 that also proves Envoy signed with ML-DSA).
   2. ML-DSA client certificate with mTLS on that CA and the switch on → 200. Switch off → handshake fails. A classical client certificate still works with the switch on.
-  3. HTTP/3 probe: a quic-go client (Go 1.27) connects over HTTP/3 to a domain with an ML-DSA server certificate and records the result. If it fails, the settings page warns that HTTP/3 doesn't work with ML-DSA certificates; the combination isn't blocked.
+  3. HTTP/3 with an ML-DSA server certificate is refused with 400, both when enabling HTTP/3 and when attaching the certificate.
 - EG 1.7–1.9: creating an ML-DSA certificate returns the 400.
 - CSR mode: unit tests only (CSR parsing, the EG 1.10 check, stored algorithm).
 
@@ -114,7 +115,7 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 13. Key sizes are validated for RSA, ECDSA and MLDSA, with per-algorithm defaults (fixes the ECDSA 2048 default).
 14. Go 1.27 in all five places, in the same PR.
 15. cert-manager v1.22.0 with the ML-DSA gate on, on every e2e arm.
-16. HTTP/3 with an ML-DSA server certificate is probed on EG 1.10; a failure becomes a warning, not a block.
+16. HTTP/3 with an ML-DSA server certificate is refused: Envoy's QUIC listener accepts only RSA and ECDSA certificates.
 17. The version check runs at submit, not again on approval.
 18. ML-DSA CSRs get the same check and are stored as `MLDSA`; CSR mode has unit tests only.
 19. ML-DSA CAs also default to 65.

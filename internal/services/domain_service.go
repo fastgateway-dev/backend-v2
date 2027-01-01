@@ -283,6 +283,11 @@ var ErrGatewayApply = errors.New("failed to apply gateway changes")
 // a secret that does not exist.
 var ErrCertificateNotReady = errors.New("certificate is not ready")
 
+// ErrHTTP3WithMLDSA rejects HTTP/3 on a domain serving an ML-DSA certificate:
+// Envoy's QUIC listener fails on the certificate, and TLS over TCP stops being
+// served with it.
+var ErrHTTP3WithMLDSA = errors.New("HTTP/3 doesn't support ML-DSA server certificates: Envoy's QUIC listener accepts only RSA and ECDSA certificates.")
+
 // ErrNoBoundListener is returned when a domain binds no listeners.
 var ErrNoBoundListener = errors.New("a domain must bind at least one template listener")
 
@@ -592,6 +597,15 @@ func (s *DomainService) Update(id uuid.UUID, input *UpdateDomainInput) (*models.
 		// selecting a managed certificate's secret attaches it; switching to a
 		// BYO secret detaches it.
 		domain.ManagedCertificateID = s.inferManagedCert(domain.ProjectID, input.TLSSecretName)
+		if domain.ManagedCertificateID != nil {
+			cert, err := s.managedCertLookup.GetByID(*domain.ManagedCertificateID)
+			if err != nil {
+				return nil, fmt.Errorf("get certificate: %w", err)
+			}
+			if err := s.checkAttachHTTP3WithMLDSA(domain.ID, cert); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if input.TLSSecretNamespace != "" {
@@ -733,6 +747,9 @@ func (s *DomainService) AttachCertificate(domainID, certID, projectID uuid.UUID)
 	if cert.Status != models.ManagedCertStatusReady {
 		return nil, ErrCertificateNotReady
 	}
+	if err := s.checkAttachHTTP3WithMLDSA(domain.ID, cert); err != nil {
+		return nil, err
+	}
 
 	domain.ManagedCertificateID = &certID
 	if err := s.domainRepo.Update(domain); err != nil {
@@ -744,6 +761,25 @@ func (s *DomainService) AttachCertificate(domainID, certID, projectID uuid.UUID)
 	}
 
 	return domain, nil
+}
+
+// checkAttachHTTP3WithMLDSA rejects attaching an ML-DSA certificate to a domain
+// whose stored settings have HTTP/3 on.
+func (s *DomainService) checkAttachHTTP3WithMLDSA(domainID uuid.UUID, cert *models.ManagedCertificate) error {
+	if cert.Config.KeyAlgorithm != keyAlgorithmMLDSA {
+		return nil
+	}
+	stored, err := s.settingsRepo.GetByDomainID(domainID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load domain settings for domain %s: %w", domainID, err)
+	}
+	if stored.Config.HTTP3 != nil && stored.Config.HTTP3.Enabled {
+		return ErrHTTP3WithMLDSA
+	}
+	return nil
 }
 
 // DetachCertificate clears domain's managed certificate FK and re-applies
