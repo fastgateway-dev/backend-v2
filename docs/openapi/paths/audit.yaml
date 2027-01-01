@@ -23,6 +23,7 @@ audit:
               user,
               project_namespace,
               approval,
+              audit_log,
             ]
       - name: action
         in: query
@@ -61,6 +62,7 @@ audit-export:
       Exports all matching audit logs as a CSV file. Supports the same filters
       as the list endpoint but returns all results without pagination.
       Requires audit.view permission, Owner, or Project Admin role.
+      A text cell that starts with =, +, -, @, tab or carriage return is prefixed with a single quote, so that a spreadsheet does not run it as a formula.
     operationId: exportAuditLogs
     security:
       - bearerAuth: []
@@ -79,6 +81,7 @@ audit-export:
               user,
               project_namespace,
               approval,
+              audit_log,
             ]
       - name: action
         in: query
@@ -124,7 +127,8 @@ audit-cleanup:
     summary: Delete old audit logs
     description: >
       Permanently deletes audit logs older than the specified number of days.
-      This action cannot be undone. Requires Owner or Project Admin role.
+      This action cannot be undone. Requires Owner or Project Admin role. The
+      clean-up is itself recorded in the project's audit log.
     operationId: cleanupAuditLogs
     security:
       - bearerAuth: []
@@ -198,6 +202,7 @@ system-audit-export:
     description: >
       Exports all matching entries that belong to no project. Takes the same
       filters as the list endpoint but has no pagination. Owner only.
+      A text cell that starts with =, +, -, @, tab or carriage return is prefixed with a single quote, so that a spreadsheet does not run it as a formula.
     operationId: exportSystemAuditLogs
     security:
       - bearerAuth: []
@@ -241,7 +246,8 @@ system-audit-cleanup:
     description: >
       Permanently deletes the entries that belong to no project and are older
       than the specified number of days. Entries of projects are kept. This
-      action cannot be undone. Owner only.
+      action cannot be undone. Owner only. The clean-up is itself recorded in
+      the system audit log.
     operationId: cleanupSystemAuditLogs
     security:
       - bearerAuth: []

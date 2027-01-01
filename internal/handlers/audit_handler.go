@@ -3,12 +3,21 @@ package handlers
 import (
 	"encoding/csv"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
+	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+)
+
+// Page sizes of the audit log lists.
+const (
+	defaultAuditLimit = 20
+	maxAuditLimit     = 100
 )
 
 // AuditHandler handles audit log endpoints
@@ -64,7 +73,7 @@ func (h *AuditHandler) Cleanup(c *gin.Context) {
 		return
 	}
 
-	cleanUpAudit(c, func(days int) (int64, error) {
+	h.cleanUp(c, &projectID, func(days int) (int64, error) {
 		return h.auditService.CleanupOlderThan(projectID, days)
 	})
 }
@@ -72,7 +81,7 @@ func (h *AuditHandler) Cleanup(c *gin.Context) {
 // CleanupSystem deletes audit logs without a project that are older than the
 // specified number of days
 func (h *AuditHandler) CleanupSystem(c *gin.Context) {
-	cleanUpAudit(c, h.auditService.CleanupSystemOlderThan)
+	h.cleanUp(c, nil, h.auditService.CleanupSystemOlderThan)
 }
 
 // The helpers below are shared by the project and the system audit log, so that
@@ -95,9 +104,30 @@ func auditFilters(c *gin.Context) (resourceType, action string, userID *uuid.UUI
 	return c.Query("resourceType"), c.Query("action"), userID
 }
 
+// auditPaging reads the page and the page size, and keeps both in bounds.
+func auditPaging(c *gin.Context) (page, limit int) {
+	page, err := strconv.Atoi(c.Query("page"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	limit, err = strconv.Atoi(c.Query("limit"))
+	if err != nil || limit < 1 {
+		limit = defaultAuditLimit
+	}
+	return page, min(limit, maxAuditLimit)
+}
+
+// csvText keeps a spreadsheet from running a cell as a formula. It is for the
+// cells whose text comes from people or from outside.
+func csvText(s string) string {
+	if s != "" && strings.IndexByte("=+-@\t\r", s[0]) >= 0 {
+		return "'" + s
+	}
+	return s
+}
+
 func writeAuditList(c *gin.Context, list func(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	page, limit := auditPaging(c)
 	resourceType, action, userID := auditFilters(c)
 
 	logs, total, err := list(page, limit, resourceType, action, userID)
@@ -135,15 +165,15 @@ func writeAuditCSV(c *gin.Context, export func(resourceType, action string, user
 	// Write header
 	writer.Write([]string{"Timestamp", "Username", "Action", "Resource Type", "Resource Name", "Resource ID", "IP Address", "Details"})
 
-	for _, log := range logs {
+	for _, entry := range logs {
 		resourceID := ""
-		if log.ResourceID != nil {
-			resourceID = log.ResourceID.String()
+		if entry.ResourceID != nil {
+			resourceID = entry.ResourceID.String()
 		}
 
 		details := ""
-		if log.Details != nil {
-			detailBytes, err := log.Details.Value()
+		if entry.Details != nil {
+			detailBytes, err := entry.Details.Value()
 			if err == nil && detailBytes != nil {
 				if b, ok := detailBytes.([]byte); ok {
 					details = string(b)
@@ -152,19 +182,22 @@ func writeAuditCSV(c *gin.Context, export func(resourceType, action string, user
 		}
 
 		writer.Write([]string{
-			log.CreatedAt.Format("2006-01-02T15:04:05Z"),
-			log.Username,
-			log.Action,
-			log.ResourceType,
-			log.ResourceName,
+			entry.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			csvText(entry.Username),
+			csvText(entry.Action),
+			csvText(entry.ResourceType),
+			csvText(entry.ResourceName),
 			resourceID,
-			log.IPAddress,
-			details,
+			entry.IPAddress,
+			csvText(details),
 		})
 	}
 }
 
-func cleanUpAudit(c *gin.Context, cleanup func(days int) (int64, error)) {
+// cleanUp deletes old entries and records that in the log it cleaned: the log of
+// projectID, or the system log when that is nil. The new entry is written after
+// the delete, so the call cannot remove it.
+func (h *AuditHandler) cleanUp(c *gin.Context, projectID *uuid.UUID, cleanup func(days int) (int64, error)) {
 	var req struct {
 		Days int `json:"days" binding:"required"`
 	}
@@ -182,6 +215,13 @@ func cleanUpAudit(c *gin.Context, cleanup func(days int) (int64, error)) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+
+	// The entries are gone, so a failed audit write is only logged.
+	err = h.auditService.LogAction(projectID, middleware.GetCurrentUser(c), "delete", "audit_log", nil, "",
+		models.AuditDetails{"days": req.Days, "deleted": deleted}, c.ClientIP(), c.Request.UserAgent())
+	if err != nil {
+		log.Printf("Failed to write the audit entry of an audit log clean-up: %v", err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{

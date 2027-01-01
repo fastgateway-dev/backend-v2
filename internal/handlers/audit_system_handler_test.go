@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
 
 // serveAudit calls one audit handler method.
@@ -89,6 +90,8 @@ func TestAuditHandler_CleanupSystem(t *testing.T) {
 	h := handlers.NewAuditHandler(audit)
 
 	audit.On("CleanupSystemOlderThan", 1).Return(int64(15), nil).Once()
+	audit.On("LogAction", mock.Anything, mock.Anything, "delete", "audit_log", mock.Anything,
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	w := serveAudit(h.CleanupSystem, "DELETE", "/settings/audit/cleanup", `{"days":1}`)
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `{"deleted":15,"message":"Deleted 15 audit logs older than 1 days"}`, w.Body.String())

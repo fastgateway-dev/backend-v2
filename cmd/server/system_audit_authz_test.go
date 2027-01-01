@@ -11,6 +11,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
 
 // The system audit log shows who signed in and what deleted projects held, so
@@ -46,6 +47,8 @@ func TestSystemAuditRoutes_OwnerReachesTheMatchingHandler(t *testing.T) {
 	audit.On("ListSystem", 1, 20, "", "", (*uuid.UUID)(nil)).Return(nil, int64(0), nil).Once()
 	audit.On("ExportSystem", "", "", (*uuid.UUID)(nil)).Return(nil, nil).Once()
 	audit.On("CleanupSystemOlderThan", 30).Return(int64(0), nil).Once()
+	audit.On("LogAction", (*uuid.UUID)(nil), f.user, "delete", "audit_log", (*uuid.UUID)(nil), "",
+		mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 	for _, route := range []struct{ method, path, body string }{
 		{"GET", "/settings/audit", ""},
