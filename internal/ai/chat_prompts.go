@@ -70,7 +70,7 @@ Common OWASP CRS rules users may need to disable:
 - **Timeout**: Request received timeout, HTTP idle timeout
 - **HTTP/3**: QUIC/HTTP3 support
 - **TLS**: Profile presets (modern/intermediate/compatible/custom), min/max version, ciphers, ECDH curves (X25519MLKEM768, X25519, P-256, P-384, P-521; unset uses Envoy's default, post-quantum on Envoy Gateway 1.10)
-- **mTLS**: Mutual TLS with CA certificates, SAN whitelist, hash whitelist
+- **mTLS**: Mutual TLS with CA certificates, SAN whitelist, hash whitelist, accept ML-DSA client certificates (Envoy Gateway 1.10 or later; not with custom signature algorithms)
 
 ### Extensions
 - **Lua**: Custom Lua scripts for request/response processing

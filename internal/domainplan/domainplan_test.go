@@ -555,3 +555,42 @@ func TestDomainplan_RetryAfterWithMTLSKeepsXFCC(t *testing.T) {
 	assert.True(t, ctp.Headers.DisableRetryAfterHeader)
 	assert.NotNil(t, ctp.Headers.XForwardedClientCert)
 }
+
+func TestBuildClientTrafficPolicyConfig_MLDSAClientCertificates(t *testing.T) {
+	want := []string{
+		"mldsa65", "mldsa44", "mldsa87",
+		"ecdsa_secp256r1_sha256", "rsa_pss_rsae_sha256", "rsa_pkcs1_sha256",
+		"ecdsa_secp384r1_sha384", "rsa_pss_rsae_sha384", "rsa_pkcs1_sha384",
+		"rsa_pss_rsae_sha512", "rsa_pkcs1_sha512",
+	}
+	build := func(enabled bool, tls *models.TLSSettingsConfig) *kubernetes.ClientTrafficPolicyConfig {
+		return BuildClientTrafficPolicyConfig(fixtureDomain(), &models.DomainSettingsConfig{
+			TLS:  tls,
+			MTLS: &models.DomainMTLSConfig{Enabled: enabled, AcceptMLDSAClientCertificates: true},
+		}, nil)
+	}
+
+	t.Run("no TLS settings", func(t *testing.T) {
+		got := build(true, nil)
+		require.NotNil(t, got.TLS)
+		assert.Equal(t, want, got.TLS.SignatureAlgorithms)
+	})
+	t.Run("mTLS off", func(t *testing.T) {
+		assert.Nil(t, build(false, nil).TLS)
+		got := build(false, &models.TLSSettingsConfig{MinVersion: strPtr("TLS1.2")})
+		require.NotNil(t, got.TLS)
+		assert.Empty(t, got.TLS.SignatureAlgorithms)
+	})
+	t.Run("alongside TLS versions", func(t *testing.T) {
+		got := build(true, &models.TLSSettingsConfig{MinVersion: strPtr("TLS1.2"), MaxVersion: strPtr("TLS1.3")})
+		require.NotNil(t, got.TLS)
+		assert.Equal(t, strPtr("TLS1.2"), got.TLS.MinVersion)
+		assert.Equal(t, strPtr("TLS1.3"), got.TLS.MaxVersion)
+		assert.Equal(t, want, got.TLS.SignatureAlgorithms)
+	})
+	t.Run("custom list is kept", func(t *testing.T) {
+		got := build(true, &models.TLSSettingsConfig{SignatureAlgorithms: []string{"ed25519"}})
+		require.NotNil(t, got.TLS)
+		assert.Equal(t, []string{"ed25519"}, got.TLS.SignatureAlgorithms)
+	})
+}

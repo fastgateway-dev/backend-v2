@@ -28,6 +28,11 @@ var ErrInvalidDomainSettings = errors.New("invalid domain settings")
 // too old to serve it.
 var ErrHTTP3WithMTLSOnEG17 = errors.New("HTTP/3 can't be combined with mutual TLS on Envoy Gateway 1.7: Envoy rejects the HTTP/3 listener. Turn one of them off, or upgrade to Envoy Gateway 1.8 or later.")
 
+var (
+	errMLDSAWithoutMTLS             = errors.New("ML-DSA client certificates need mutual TLS to be on.")
+	errMLDSAWithSignatureAlgorithms = errors.New("Remove the custom signature algorithms to use ML-DSA client certificates: they would replace them.")
+)
+
 // UpdateDomainSettingsInput represents input for updating domain settings
 type UpdateDomainSettingsInput struct {
 	ClientConnection     *models.ClientConnectionConfig     `json:"clientConnection,omitempty"`
@@ -74,6 +79,9 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		return nil, nil, err
 	}
 	if err := s.checkHTTP3WithMTLS(domain, input); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkMLDSAClientCertificates(domain, input); err != nil {
 		return nil, nil, err
 	}
 
@@ -216,6 +224,46 @@ func http3WithMTLS(http3 *models.HTTP3Config, mtls *models.DomainMTLSConfig) boo
 // with mutual TLS. No capability checker means no gate, as in checkGates.
 func http3WithMTLSSupported(ctx context.Context, caps l4VersionResolver, projectID uuid.UUID) bool {
 	return caps == nil || caps.Has(ctx, projectID, capabilities.CapHTTP3WithClientValidation)
+}
+
+// checkMLDSAClientCertificates validates mtls.acceptMLDSAClientCertificates.
+// Newly turning it on needs mutual TLS and Envoy Gateway 1.10; a domain that
+// already stores it stays editable, including turning mutual TLS off. A custom
+// signature algorithm list is always rejected with it, since the list would
+// replace the one the flag renders.
+func (s *DomainService) checkMLDSAClientCertificates(domain *models.Domain, input *UpdateDomainSettingsInput) error {
+	if !acceptsMLDSAClientCertificates(input.MTLS) {
+		return nil
+	}
+	if input.TLS != nil && len(input.TLS.SignatureAlgorithms) > 0 {
+		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, errMLDSAWithSignatureAlgorithms)
+	}
+	stored, err := s.settingsRepo.GetByDomainID(domain.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("load domain settings for domain %s: %w", domain.ID, err)
+	}
+	if err == nil && stored != nil && acceptsMLDSAClientCertificates(stored.Config.MTLS) {
+		return nil
+	}
+	if !input.MTLS.Enabled {
+		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, errMLDSAWithoutMTLS)
+	}
+	err = checkGates(context.Background(), s.capabilities, domain.ProjectID, []gatedValue{{
+		Capability: capabilities.CapMLDSACertificates,
+		Field:      "ML-DSA client certificates",
+		Set:        true,
+		Changed:    true,
+	}})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
+	}
+	return nil
+}
+
+// acceptsMLDSAClientCertificates reports whether the flag is set, whether or
+// not mutual TLS is on.
+func acceptsMLDSAClientCertificates(mtls *models.DomainMTLSConfig) bool {
+	return mtls != nil && mtls.AcceptMLDSAClientCertificates
 }
 
 // validateDomainSettingsInput checks the input alone; every error it returns is

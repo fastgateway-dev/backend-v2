@@ -8766,6 +8766,14 @@ components:
           items:
             type: string
           description: Certificate hash whitelist
+        acceptMLDSAClientCertificates:
+          type: boolean
+          description: |
+            Accept ML-DSA client certificates. Renders a fixed
+            `signatureAlgorithms` list that adds ML-DSA to the classical
+            algorithms. Newly turning it on needs `enabled` and Envoy Gateway 1.10
+            or later. Can't be combined with a custom `tls.signatureAlgorithms`.
+            Has no effect while mTLS is off.
     MTLSCACert:
       type: object
       description: mTLS CA certificate reference

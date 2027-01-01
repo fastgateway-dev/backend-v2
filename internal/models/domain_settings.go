@@ -474,6 +474,9 @@ type DomainMTLSConfig struct {
 	CACerts       []MTLSCACert   `json:"caCerts,omitempty"`       // Domain-level CA certificates
 	SANWhitelist  []MTLSSANEntry `json:"sanWhitelist,omitempty"`  // General mode SAN whitelist
 	HashWhitelist []string       `json:"hashWhitelist,omitempty"` // General mode hash whitelist
+	// AcceptMLDSAClientCertificates adds ML-DSA to the signature algorithms
+	// the domain verifies client certificates with. No effect while mTLS is off.
+	AcceptMLDSAClientCertificates bool `json:"acceptMLDSAClientCertificates,omitempty"`
 }
 
 // ValidateShape validates the structural correctness of a mTLS config's SAN

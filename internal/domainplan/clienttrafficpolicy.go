@@ -2,10 +2,22 @@ package domainplan
 
 import (
 	"log"
+	"slices"
 
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 )
+
+// MLDSAClientSignatureAlgorithms is rendered for a domain that accepts ML-DSA
+// client certificates. Envoy applies the list both to what it signs with and to
+// what it verifies from clients, and its default verify list has no ML-DSA, so
+// the classical algorithms are listed too.
+var MLDSAClientSignatureAlgorithms = []string{
+	"mldsa65", "mldsa44", "mldsa87",
+	"ecdsa_secp256r1_sha256", "rsa_pss_rsae_sha256", "rsa_pkcs1_sha256",
+	"ecdsa_secp384r1_sha384", "rsa_pss_rsae_sha384", "rsa_pkcs1_sha384",
+	"rsa_pss_rsae_sha512", "rsa_pkcs1_sha512",
+}
 
 // BuildClientTrafficPolicyConfig builds a ClientTrafficPolicyConfig from domain and settings config
 func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.DomainSettingsConfig, caSecretRefs []kubernetes.SecretRefPolicyConfig) *kubernetes.ClientTrafficPolicyConfig {
@@ -66,6 +78,16 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 			Ciphers:             config.TLS.Ciphers,
 			ECDHCurves:          config.TLS.ECDHCurves,
 			SignatureAlgorithms: config.TLS.SignatureAlgorithms,
+		}
+	}
+
+	// A custom list wins: the write path rejects it together with the flag.
+	if config.MTLS != nil && config.MTLS.Enabled && config.MTLS.AcceptMLDSAClientCertificates {
+		if ctpConfig.TLS == nil {
+			ctpConfig.TLS = &kubernetes.TLSPolicyConfig{}
+		}
+		if len(ctpConfig.TLS.SignatureAlgorithms) == 0 {
+			ctpConfig.TLS.SignatureAlgorithms = slices.Clone(MLDSAClientSignatureAlgorithms)
 		}
 	}
 
