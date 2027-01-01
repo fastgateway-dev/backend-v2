@@ -630,13 +630,20 @@ func (s *ManagedCertificateService) OnApproved(a *models.Approval) error {
 		// csr mode: the caller already holds the private key and CSR --
 		// only ask cert-manager to sign it via a CertificateRequest. There
 		// is no leaf key Secret in this mode (no SecretName is used).
+		// The CSR, not the stored spec, decides the usages: rows pending since
+		// before the spec was read from the CSR hold whatever the request said.
+		// A CSR that no longer passes (accepted back then) keeps the stored one.
+		keyAlgorithm := cert.Config.KeyAlgorithm
+		if alg, _, err := csrKeySpec(cert.Config.CSRPEM); err == nil {
+			keyAlgorithm = alg
+		}
 		obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{
 			Name:         cert.Config.CertificateName,
 			Namespace:    s.controlPlane.Namespace(),
 			IssuerName:   issuer.Config.IssuerName,
 			Request:      []byte(cert.Config.CSRPEM),
 			DurationDays: cert.Config.DurationDays,
-			KeyAlgorithm: cert.Config.KeyAlgorithm,
+			KeyAlgorithm: keyAlgorithm,
 		})
 		if err := s.controlPlane.ApplyNamespaced(ctx, kubernetes.CertManagerCertificateRequestGVR, obj); err != nil {
 			cert.Status = models.ManagedCertStatusError

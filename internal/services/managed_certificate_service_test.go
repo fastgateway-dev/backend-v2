@@ -2829,6 +2829,29 @@ func TestManagedCertificateService_Create_MLDSA_NeedsSelfSignedCA(t *testing.T) 
 	assert.False(t, f.submitter.submitCalled)
 }
 
+// A CSR row pending approval since before ML-DSA support stored whatever the
+// request claimed, so the CSR itself must decide the usages.
+func TestManagedCertificateService_OnApproved_CSRKeyAlgorithmComesFromCSR(t *testing.T) {
+	f := newMLDSACreateFixture(false, false)
+	id := uuid.New()
+	require.NoError(t, f.repo.Create(&models.ManagedCertificate{}))
+	row, err := f.repo.GetByID(id)
+	require.NoError(t, err)
+	*row = models.ManagedCertificate{
+		ID: id, ProjectID: f.projectID, IssuerID: f.issuerID, Usage: models.ManagedCertUsageClient,
+		Config: models.ManagedCertConfig{
+			KeyMode: models.ManagedCertKeyModeCSR, KeyAlgorithm: "RSA",
+			CSRPEM: string(generateTestMLDSACSR(t)),
+		},
+	}
+
+	require.NoError(t, f.svc.OnApproved(&models.Approval{EntityID: id, Action: models.ApprovalActionCreate}))
+
+	require.NotNil(t, f.applied)
+	assert.Equal(t, []interface{}{"client auth", "digital signature"},
+		f.applied.Object["spec"].(map[string]interface{})["usages"])
+}
+
 func generateTestEd25519CSR(t *testing.T) []byte {
 	t.Helper()
 
