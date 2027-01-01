@@ -111,6 +111,7 @@ func (w *routeWrite) persistCreatePolicies(route *models.Route, projectID uuid.U
 			ParanoiaLevel:    input.WafPolicy.ParanoiaLevel,
 			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
 			CustomDirectives: input.WafPolicy.CustomDirectives,
+			VMSharingScope:   input.WafPolicy.VMSharingScope,
 		}
 		if err := wafConfig.Validate(); err != nil {
 			return fmt.Errorf("invalid WAF policy config: %w", err)
@@ -213,6 +214,7 @@ func (w *routeWrite) persistUpdatePolicies(route *models.Route, projectID uuid.U
 			ParanoiaLevel:    input.WafPolicy.ParanoiaLevel,
 			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
 			CustomDirectives: input.WafPolicy.CustomDirectives,
+			VMSharingScope:   input.WafPolicy.VMSharingScope,
 		}
 		if err := wafConfig.Validate(); err != nil {
 			return fmt.Errorf("invalid WAF policy config: %w", err)

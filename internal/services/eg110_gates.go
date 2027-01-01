@@ -181,6 +181,37 @@ func (w *routeWrite) checkCORSOriginRegexes(projectID uuid.UUID, routeID *uuid.U
 	}})
 }
 
+// checkWAFVMSharing rejects an unknown wafPolicy.vmSharingScope and gates
+// Namespace, the only value Envoy Gateway before 1.10 can't do. routeID names
+// the route whose stored policy the input is compared with; it is nil on create.
+func (w *routeWrite) checkWAFVMSharing(projectID uuid.UUID, routeID *uuid.UUID, waf *routeplan.WafPolicyInput) error {
+	if waf == nil {
+		return nil
+	}
+	if err := models.ValidateVMSharingScope(waf.VMSharingScope); err != nil {
+		return fmt.Errorf("wafPolicy.%w", err)
+	}
+	if w.capabilities == nil || waf.VMSharingScope != models.WasmVMSharingNamespace {
+		return nil
+	}
+	var stored string
+	if routeID != nil {
+		policy, err := w.wafPolicyRepo.GetByRouteID(*routeID)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && policy != nil {
+			stored = policy.Config.VMSharingScope
+		}
+	}
+	return checkGates(context.Background(), w.capabilities, projectID, []gatedValue{{
+		Capability: capabilities.CapWasmVMSharing,
+		Field:      "wafPolicy.vmSharingScope",
+		Set:        true,
+		Changed:    stored != models.WasmVMSharingNamespace,
+	}})
+}
+
 // checkUDPClientIPRules gates config.clientIPRules on UDP routes; TCP needs no
 // gate beyond streams themselves. stored is the rules of the route being
 // updated, nil on create. rules must already be normalized.

@@ -585,3 +585,73 @@ func TestRouteWrite_UDPClientIPRulesReorderIsNotAChange(t *testing.T) {
 	// Moving entries between allow and deny is a change.
 	assert.ErrorIs(t, check(&models.L4ClientIPRules{Allow: input.Deny, Deny: input.Allow}), ErrNeedsEnvoyGateway110)
 }
+
+// fakeStoredWafRepo returns one stored WAF policy or an error.
+type fakeStoredWafRepo struct {
+	repository.WafPolicyRepositoryInterface
+	policy *models.WafPolicy
+	err    error
+}
+
+func (f fakeStoredWafRepo) GetByRouteID(uuid.UUID) (*models.WafPolicy, error) {
+	return f.policy, f.err
+}
+
+func TestRouteWrite_WAFVMSharingGated(t *testing.T) {
+	projectID, routeID := uuid.New(), uuid.New()
+	off := fakeGateCaps{projectID: projectID}
+	on := fakeGateCaps{projectID: projectID, enabled: map[string]bool{capabilities.CapWasmVMSharing: true}}
+	input := func(scope string) *routeplan.WafPolicyInput {
+		return &routeplan.WafPolicyInput{Mode: "block", VMSharingScope: scope}
+	}
+	stored := func(scope string) fakeStoredWafRepo {
+		return fakeStoredWafRepo{policy: &models.WafPolicy{Config: models.WafPolicyConfig{Mode: "detect", VMSharingScope: scope}}}
+	}
+
+	// An unknown scope is refused whatever the version.
+	for _, caps := range []fakeGateCaps{off, on} {
+		w := &routeWrite{capabilities: caps, wafPolicyRepo: stored("")}
+		err := w.checkWAFVMSharing(projectID, nil, input("Gateway"))
+		require.ErrorIs(t, err, models.ErrInvalidVMSharingScope)
+		assert.EqualError(t, err, `wafPolicy.vmSharingScope must be "Policy" or "Namespace"`)
+	}
+
+	// Create: only Namespace needs the newer version.
+	w := &routeWrite{capabilities: off, wafPolicyRepo: stored(models.WasmVMSharingNamespace)}
+	err := w.checkWAFVMSharing(projectID, nil, input(models.WasmVMSharingNamespace))
+	require.ErrorIs(t, err, ErrNeedsEnvoyGateway110)
+	assert.EqualError(t, err, "wafPolicy.vmSharingScope requires Envoy Gateway 1.10 or later")
+	assert.NoError(t, w.checkWAFVMSharing(projectID, nil, input(models.WasmVMSharingPolicy)))
+	assert.NoError(t, w.checkWAFVMSharing(projectID, nil, input("")))
+	assert.NoError(t, w.checkWAFVMSharing(projectID, nil, nil))
+
+	// Update: a stored Namespace can be kept or removed, and the rest of the
+	// WAF policy changed.
+	assert.NoError(t, w.checkWAFVMSharing(projectID, &routeID, input(models.WasmVMSharingNamespace)))
+	assert.NoError(t, w.checkWAFVMSharing(projectID, &routeID, input("")))
+
+	// Nothing stored, or another scope: Namespace is new.
+	for name, repo := range map[string]fakeStoredWafRepo{
+		"no policy":    {err: gorm.ErrRecordNotFound},
+		"no scope":     stored(""),
+		"policy scope": stored(models.WasmVMSharingPolicy),
+	} {
+		w := &routeWrite{capabilities: off, wafPolicyRepo: repo}
+		assert.ErrorIs(t, w.checkWAFVMSharing(projectID, &routeID, input(models.WasmVMSharingNamespace)), ErrNeedsEnvoyGateway110, name)
+	}
+
+	// Any other load error is returned.
+	boom := errors.New("boom")
+	failing := &routeWrite{capabilities: off, wafPolicyRepo: fakeStoredWafRepo{err: boom}}
+	assert.ErrorIs(t, failing.checkWAFVMSharing(projectID, &routeID, input(models.WasmVMSharingNamespace)), boom)
+
+	supported := &routeWrite{capabilities: on, wafPolicyRepo: stored("")}
+	assert.NoError(t, supported.checkWAFVMSharing(projectID, nil, input(models.WasmVMSharingNamespace)))
+	assert.NoError(t, supported.checkWAFVMSharing(projectID, &routeID, input(models.WasmVMSharingNamespace)))
+}
+
+// Restoring a version goes through this mapping, so no field may be lost.
+func TestMapWafPolicyConfigToInput_KeepsVMSharingScope(t *testing.T) {
+	got := mapWafPolicyConfigToInput(&models.WafPolicyConfig{Mode: "block", VMSharingScope: models.WasmVMSharingNamespace})
+	assert.Equal(t, models.WasmVMSharingNamespace, got.VMSharingScope)
+}

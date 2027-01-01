@@ -48,6 +48,7 @@ func TestEvaluate_EG110Capabilities(t *testing.T) {
 		CapRetryAfterToggle:      true,
 		CapCORSOriginRegex:       true,
 		CapUDPClientIPRules:      true,
+		CapWasmVMSharing:         true,
 		CapEG110StrictValidation: false,
 	}
 	cases := []struct {
