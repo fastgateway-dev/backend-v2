@@ -400,10 +400,4 @@ func TestTeamEmailInviteRepository_IgnoresCase(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, invites, 1)
 	assert.Equal(t, "Ana"+domain, invites[0].Email)
-
-	require.NoError(t, repo.DeleteByEmail("anA"+domain))
-	left, err := repo.ListByTeam(team.ID)
-	require.NoError(t, err)
-	require.Len(t, left, 1)
-	assert.Equal(t, "ben"+domain, left[0].Email)
 }

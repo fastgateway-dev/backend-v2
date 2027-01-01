@@ -40,7 +40,8 @@ var signatureAlgorithms = []jose.SignatureAlgorithm{
 }
 
 // ErrKeysUnavailable means a token could not be checked because its key is not
-// cached and the keys could not be fetched. It says nothing about the token.
+// cached and no fetch brought fresh keys: it failed, or fetchInterval did not
+// allow one yet. It says nothing about the token.
 var ErrKeysUnavailable = errors.New("signing keys are unavailable")
 
 var (

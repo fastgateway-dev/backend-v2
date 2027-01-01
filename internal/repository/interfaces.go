@@ -339,7 +339,6 @@ type TeamEmailInviteRepositoryInterface interface {
 	GetByEmail(email string) ([]models.TeamEmailInvite, error)
 	ListByTeam(teamID uuid.UUID) ([]models.TeamEmailInvite, error)
 	Delete(id uuid.UUID) error
-	DeleteByEmail(email string) error
 	ListAll() ([]models.TeamEmailInvite, error)
 }
 

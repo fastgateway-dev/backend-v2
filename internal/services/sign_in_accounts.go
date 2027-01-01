@@ -81,12 +81,28 @@ func emailDomain(email string) string {
 	return email[at+1:]
 }
 
-// sameEmail compares two emails, ignoring case. Ignoring case also turns a few
-// other letters into ASCII ones, such as the Kelvin sign (U+212A) into "k", and
-// that would let the owner of one address into the account of another. Those
-// letters take more bytes, so the lengths tell them apart.
+// sameEmail compares two emails, ignoring the case of ASCII letters only. Every
+// other character must be identical. Unicode case folding, as in
+// strings.EqualFold, also makes different characters equal, such as the Kelvin
+// sign (U+212A) and "k", and that would let the owner of one address into the
+// account of another.
 func sameEmail(a, b string) bool {
-	return len(a) == len(b) && strings.EqualFold(a, b)
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range len(a) {
+		if lowerASCII(a[i]) != lowerASCII(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
 }
 
 // SignInAccounts finds and creates the accounts of people who sign in with
@@ -186,13 +202,19 @@ func (a *SignInAccounts) applyInvites(user *models.User) {
 		log.Printf("Failed to read the team invites of new user %s: %v", user.ID, err)
 		return
 	}
+	// One team can have several invites that differ by case, but takes a member
+	// only once.
+	joined := map[uuid.UUID]bool{}
 	for _, invite := range invites {
 		if !sameEmail(invite.Email, user.Email) {
 			continue
 		}
-		if err := a.teams.AddMember(invite.TeamID, user.ID); err != nil {
-			log.Printf("Failed to apply team invite %s to new user %s: %v", invite.ID, user.ID, err)
-			continue
+		if !joined[invite.TeamID] {
+			if err := a.teams.AddMember(invite.TeamID, user.ID); err != nil {
+				log.Printf("Failed to apply team invite %s to new user %s: %v", invite.ID, user.ID, err)
+				continue
+			}
+			joined[invite.TeamID] = true
 		}
 		if err := a.invites.Delete(invite.ID); err != nil {
 			log.Printf("Failed to delete team invite %s, already applied to new user %s: %v", invite.ID, user.ID, err)

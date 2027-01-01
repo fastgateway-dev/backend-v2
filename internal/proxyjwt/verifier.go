@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
@@ -101,7 +102,7 @@ func (v *Verifier) Verify(ctx context.Context, h http.Header, ps []Provider) (*I
 	refusal := ErrNoValidToken
 	var reasons []string
 	for _, p := range ps {
-		result := v.checkToken(ctx, h, p, v.keySetFor(p.JWKSURL))
+		result := v.checkToken(ctx, h, p, func() *keySet { return v.keySetFor(p.JWKSURL) })
 		if result.check == checkOK {
 			return &Identity{Email: result.email, Provider: p.Label}, nil
 		}
@@ -144,7 +145,7 @@ type ProbeResult struct {
 // the result only to an owner.
 func (v *Verifier) Probe(ctx context.Context, h http.Header, p Provider) ProbeResult {
 	keys := newKeySet(p.JWKSURL, v.client, v.now)
-	token := v.checkToken(ctx, h, p, keys)
+	token := v.checkToken(ctx, h, p, func() *keySet { return keys })
 	if keys.lastAttempt.IsZero() {
 		// The token was refused before its key mattered.
 		keys.fetch(ctx)
@@ -172,8 +173,10 @@ type tokenResult struct {
 	audience []string
 }
 
-// checkToken checks the token that h holds for p.
-func (v *Verifier) checkToken(ctx context.Context, h http.Header, p Provider, keys oidc.KeySet) tokenResult {
+// checkToken checks the token that h holds for p. It calls keys only for a
+// token from p's issuer, because making a key set panics when p has no JWKS URL,
+// and that must not affect the other providers.
+func (v *Verifier) checkToken(ctx context.Context, h http.Header, p Provider, keys func() *keySet) tokenResult {
 	values := h.Values(p.Header)
 	if len(values) == 0 {
 		return tokenResult{check: checkNoHeader}
@@ -196,7 +199,7 @@ func (v *Verifier) checkToken(ctx context.Context, h http.Header, p Provider, ke
 		return result
 	}
 
-	recorder := &errorRecorder{KeySet: keys}
+	recorder := &errorRecorder{KeySet: keys()}
 	token, err := oidc.NewVerifier(p.Issuer, recorder, &oidc.Config{
 		SupportedSigningAlgs: signatureAlgorithmNames(),
 		SkipClientIDCheck:    true, // the audience is checked below, to name it
@@ -241,14 +244,15 @@ func unverifiedClaims(raw string) (issuer string, audience []string, err error) 
 	return claims.Issuer, claims.Audience, nil
 }
 
-// emailFrom returns the claim when it is a plain email address.
+// emailFrom returns the claim when it is a plain email address at a domain
+// name, and every character of it can be seen.
 func emailFrom(token *oidc.IDToken, claim string) (string, bool) {
 	var claims map[string]any
 	if err := token.Claims(&claims); err != nil {
 		return "", false
 	}
 	email, ok := claims[claim].(string)
-	if !ok || strings.Count(email, "@") != 1 {
+	if !ok || strings.Count(email, "@") != 1 || strings.Contains(email, "@[") || strings.ContainsFunc(email, isInvisible) {
 		return "", false
 	}
 	// ParseAddress also reads forms such as "Ana <ana@example.com>", and then
@@ -258,6 +262,13 @@ func emailFrom(token *oidc.IDToken, claim string) (string, bool) {
 		return "", false
 	}
 	return email, true
+}
+
+// isInvisible reports whether r shows nothing, or changes how the text around
+// it is shown. Two emails that look the same could differ only by it. Some
+// letters and marks are invisible too, and those are in the two tables.
+func isInvisible(r rune) bool {
+	return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 func signatureAlgorithmNames() []string {

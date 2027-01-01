@@ -195,16 +195,6 @@ func TestSSOService_ShouldForceSSO_ForcedNonMatchingDomain(t *testing.T) {
 	mockSSORepo.AssertExpectations(t)
 }
 
-func TestSSOService_ShouldForceSSO_RepoError(t *testing.T) {
-	svc, mockSSORepo, _, _, _ := newTestSSOService()
-
-	mockSSORepo.On("Get").Return(nil, errors.New("db error"))
-
-	result := svc.ShouldForceSSO("user@example.com", models.UserRoleUser)
-	assert.False(t, result)
-	mockSSORepo.AssertExpectations(t)
-}
-
 func TestSSOService_UpdateConfig_NoBaseURL(t *testing.T) {
 	svc, _, _, _, _ := newTestSSOService()
 

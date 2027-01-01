@@ -354,6 +354,12 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		return nil, errors.New("email claim is required but not present in ID token")
 	}
 
+	// Accounts are also found by sub, so everyone without one would share an
+	// account.
+	if claims.Sub == "" {
+		return nil, errors.New("sub claim is required but not present in ID token")
+	}
+
 	// Accounts are linked by email, so an unverified one could take over
 	// another person's account.
 	if emailExplicitlyUnverified(claims.EmailVerified) {
@@ -481,7 +487,8 @@ func (s *SSOService) ShouldForceSSO(email string, role models.UserRole) bool {
 }
 
 // shouldForceSSO is the single implementation behind both ShouldForceSSO
-// methods.
+// methods. When the settings can't be read, it returns true for everyone but
+// owners: a database failure must not open password sign-in.
 func shouldForceSSO(ssoConfigRepo repository.SSOConfigRepositoryInterface, email string, role models.UserRole) bool {
 	// Owners are always exempt
 	if role == models.UserRoleOwner {
@@ -489,7 +496,14 @@ func shouldForceSSO(ssoConfigRepo repository.SSOConfigRepositoryInterface, email
 	}
 
 	cfg, err := ssoConfigRepo.Get()
-	if err != nil || !forceSSOActive(cfg) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false
+	}
+	if err != nil {
+		log.Printf("Password sign-in refused: failed to read the Force SSO setting: %v", err)
+		return true
+	}
+	if !forceSSOActive(cfg) {
 		return false
 	}
 

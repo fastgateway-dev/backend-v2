@@ -23,6 +23,14 @@ var errDatabase = errors.New("connection refused")
 // (U+212A), which Postgres and strings.EqualFold both turn into a plain "k".
 const kelvinMike = "mi\u212Ae@example.com"
 
+// lookAlikes are pairs of different emails that strings.EqualFold calls equal.
+// In the last two pairs, both emails have the same number of bytes.
+var lookAlikes = []struct{ name, a, b string }{
+	{"Kelvin sign and k", kelvinMike, "mike@example.com"},
+	{"micro sign and Greek mu", "\u00B5@example.com", "\u03BC@example.com"},
+	{"Kelvin sign and k swapped", "\u212Ak@example.com", "k\u212A@example.com"},
+}
+
 func newTestSignInAccounts(t *testing.T) (*services.SignInAccounts, *mocks.MockUserRepository, *mocks.MockTeamRepository, *mocks.MockTeamEmailInviteRepository) {
 	users := mocks.NewMockUserRepository(t)
 	teams := mocks.NewMockTeamRepository(t)
@@ -72,8 +80,6 @@ func TestSignInPolicy(t *testing.T) {
 		{"case is ignored", []string{"EXAMPLE.com"}, []string{"ANA@example.com"}, "ana@Example.COM", ""},
 		{"the domain is after the last @", []string{"example.com"}, nil, `"a@b"@example.com`, ""},
 		{"not after the first @", []string{`b"@example.com`}, nil, `"a@b"@example.com`, domainDenied},
-		{"a look-alike letter is another email", nil, []string{"mike@example.com"}, kelvinMike,
-			`email "` + kelvinMike + `" is not in the allowed list`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := services.CheckSignInPolicyForTest(&models.SSOConfig{AllowedDomains: tc.domains, AllowedEmails: tc.emails}, tc.email)
@@ -82,6 +88,16 @@ func TestSignInPolicy(t *testing.T) {
 				return
 			}
 			assertDenied(t, err, tc.denied)
+		})
+	}
+}
+
+func TestSignInPolicy_LookAlikeEmails(t *testing.T) {
+	for _, pair := range lookAlikes {
+		t.Run(pair.name, func(t *testing.T) {
+			cfg := &models.SSOConfig{AllowedEmails: []string{pair.b}}
+			assertDenied(t, services.CheckSignInPolicyForTest(cfg, pair.a), `email "`+pair.a+`" is not in the allowed list`)
+			assert.NoError(t, services.CheckSignInPolicyForTest(cfg, pair.b))
 		})
 	}
 }
@@ -106,8 +122,7 @@ func TestSignInAccounts_Find(t *testing.T) {
 	}{
 		{"none", "ana@example.com", nil, nil},
 		{"an exact match wins", "Ana@example.com", []models.User{lower, mixed}, &mixed.ID},
-		{"one match by case", "ANA@example.com", []models.User{lower}, &lower.ID},
-		{"a look-alike letter is no match", kelvinMike, []models.User{{ID: uuid.New(), Email: "mike@example.com"}}, nil},
+		{"one match by case", "ANA@Example.com", []models.User{lower}, &lower.ID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			accounts, users, _, _ := newTestSignInAccounts(t)
@@ -122,6 +137,18 @@ func TestSignInAccounts_Find(t *testing.T) {
 			}
 			require.NotNil(t, got)
 			assert.Equal(t, *tc.want, got.ID)
+		})
+	}
+
+	for _, pair := range lookAlikes {
+		t.Run("no match: "+pair.name, func(t *testing.T) {
+			accounts, users, _, _ := newTestSignInAccounts(t)
+			users.On("FindByEmailFold", pair.a).Return([]models.User{{ID: uuid.New(), Email: pair.b}}, nil)
+
+			got, err := accounts.Find(pair.a)
+
+			require.NoError(t, err)
+			assert.Nil(t, got)
 		})
 	}
 
@@ -230,18 +257,39 @@ func TestSignInAccounts_Register(t *testing.T) {
 		assert.Contains(t, logged.String(), errDatabase.Error())
 	})
 
-	t.Run("an invite for a look-alike email is left alone", func(t *testing.T) {
-		accounts, users, _, invites := newTestSignInAccounts(t)
+	t.Run("two invites to one team that differ by case are both used up", func(t *testing.T) {
+		logged := captureLog(t)
+		accounts, users, teams, invites := newTestSignInAccounts(t)
+		first := models.TeamEmailInvite{ID: uuid.New(), TeamID: uuid.New(), Email: "Ana@example.com"}
+		second := models.TeamEmailInvite{ID: uuid.New(), TeamID: first.TeamID, Email: email}
 		users.On("Create", mock.Anything).Return(nil)
-		invites.On("GetByEmail", kelvinMike).Return([]models.TeamEmailInvite{
-			{ID: uuid.New(), TeamID: uuid.New(), Email: "mike@example.com"},
-		}, nil)
+		invites.On("GetByEmail", email).Return([]models.TeamEmailInvite{first, second}, nil)
+		// The database refuses a second membership in the same team.
+		teams.On("AddMember", first.TeamID, mock.Anything).Return(nil).Once()
+		invites.On("Delete", first.ID).Return(nil).Once()
+		invites.On("Delete", second.ID).Return(nil).Once()
 
-		_, created, err := accounts.Register(kelvinMike, "jwt", nil)
+		_, created, err := accounts.Register(email, "jwt", nil)
 
 		require.NoError(t, err)
 		assert.True(t, created)
+		assert.Empty(t, logged.String())
 	})
+
+	for _, pair := range lookAlikes {
+		t.Run("an invite is left alone: "+pair.name, func(t *testing.T) {
+			accounts, users, _, invites := newTestSignInAccounts(t)
+			users.On("Create", mock.Anything).Return(nil)
+			invites.On("GetByEmail", pair.a).Return([]models.TeamEmailInvite{
+				{ID: uuid.New(), TeamID: uuid.New(), Email: pair.b},
+			}, nil)
+
+			_, created, err := accounts.Register(pair.a, "jwt", nil)
+
+			require.NoError(t, err)
+			assert.True(t, created)
+		})
+	}
 
 	errDuplicate := errors.New("duplicate key value violates unique constraint")
 
@@ -310,6 +358,36 @@ func TestShouldForceSSO_WithOnlyJWTOn(t *testing.T) {
 	assert.True(t, policy.ShouldForceSSO(`"a@b"@example.com`, models.UserRoleUser), "the domain is after the last @")
 	assert.False(t, policy.ShouldForceSSO("ana@example.org", models.UserRoleUser))
 	assert.False(t, policy.ShouldForceSSO("ana@example.com", models.UserRoleOwner), "owners are exempt")
+}
+
+func TestShouldForceSSO_SettingsThatCannotBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		forced bool
+		log    string
+	}{
+		{"no settings yet", gorm.ErrRecordNotFound, false, ""},
+		{"database error", errDatabase, true, errDatabase.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := captureLog(t)
+			repo := mocks.NewMockSSOConfigRepository(t)
+			repo.On("Get").Return(nil, tc.err).Once()
+
+			assert.Equal(t, tc.forced, services.NewForceSSOPolicy(repo).ShouldForceSSO("ana@example.com", models.UserRoleUser))
+			if tc.log == "" {
+				assert.Empty(t, logged.String())
+			} else {
+				assert.Contains(t, logged.String(), tc.log)
+			}
+		})
+	}
+
+	t.Run("owners are exempt without a read", func(t *testing.T) {
+		repo := mocks.NewMockSSOConfigRepository(t) // panics on any call
+		assert.False(t, services.NewForceSSOPolicy(repo).ShouldForceSSO("ana@example.com", models.UserRoleOwner))
+	})
 }
 
 func TestMustEndForcedSessions(t *testing.T) {
@@ -410,6 +488,22 @@ func TestHandleCallback_Accounts(t *testing.T) {
 		assert.False(t, result.IsNewUser)
 		users.AssertExpectations(t)
 	})
+
+	for name, noSubject := range map[string]jwt.MapClaims{
+		"missing": {"email": "ana@example.com"},
+		"empty":   {"email": "ana@example.com", "sub": ""},
+	} {
+		t.Run("sub "+name+" is refused before any lookup", func(t *testing.T) {
+			svc, issuer, ssoRepo, users, _, _ := newTestSSOServiceWithIssuer()
+
+			result, err := signInWithOIDC(t, svc, ssoRepo, register, noSubject)
+
+			assert.Nil(t, result)
+			assert.EqualError(t, err, "sub claim is required but not present in ID token")
+			assert.Zero(t, issuer.calls)
+			assert.Empty(t, users.Calls)
+		})
+	}
 
 	// Calls that a case does not set up panic, so these also prove that a
 	// refused sign-in creates and changes nothing.

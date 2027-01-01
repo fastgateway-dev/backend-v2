@@ -12917,57 +12917,6 @@ func (_c *MockTeamEmailInviteRepository_Delete_Call) RunAndReturn(run func(id uu
 	return _c
 }
 
-// DeleteByEmail provides a mock function for the type MockTeamEmailInviteRepository
-func (_mock *MockTeamEmailInviteRepository) DeleteByEmail(email string) error {
-	ret := _mock.Called(email)
-
-	if len(ret) == 0 {
-		panic("no return value specified for DeleteByEmail")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
-		r0 = returnFunc(email)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockTeamEmailInviteRepository_DeleteByEmail_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteByEmail'
-type MockTeamEmailInviteRepository_DeleteByEmail_Call struct {
-	*mock.Call
-}
-
-// DeleteByEmail is a helper method to define mock.On call
-//   - email string
-func (_e *MockTeamEmailInviteRepository_Expecter) DeleteByEmail(email any) *MockTeamEmailInviteRepository_DeleteByEmail_Call {
-	return &MockTeamEmailInviteRepository_DeleteByEmail_Call{Call: _e.mock.On("DeleteByEmail", email)}
-}
-
-func (_c *MockTeamEmailInviteRepository_DeleteByEmail_Call) Run(run func(email string)) *MockTeamEmailInviteRepository_DeleteByEmail_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockTeamEmailInviteRepository_DeleteByEmail_Call) Return(err error) *MockTeamEmailInviteRepository_DeleteByEmail_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockTeamEmailInviteRepository_DeleteByEmail_Call) RunAndReturn(run func(email string) error) *MockTeamEmailInviteRepository_DeleteByEmail_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // GetByEmail provides a mock function for the type MockTeamEmailInviteRepository
 func (_mock *MockTeamEmailInviteRepository) GetByEmail(email string) ([]models.TeamEmailInvite, error) {
 	ret := _mock.Called(email)

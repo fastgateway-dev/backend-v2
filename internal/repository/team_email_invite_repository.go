@@ -35,11 +35,6 @@ func (r *TeamEmailInviteRepository) Delete(id uuid.UUID) error {
 	return r.db.Delete(&models.TeamEmailInvite{}, "id = ?", id).Error
 }
 
-// DeleteByEmail deletes the invites for an email, ignoring case.
-func (r *TeamEmailInviteRepository) DeleteByEmail(email string) error {
-	return r.db.Where("lower(email) = lower(?)", email).Delete(&models.TeamEmailInvite{}).Error
-}
-
 func (r *TeamEmailInviteRepository) ListAll() ([]models.TeamEmailInvite, error) {
 	var invites []models.TeamEmailInvite
 	err := r.db.Preload("Team").Preload("Inviter").Order("created_at DESC").Find(&invites).Error

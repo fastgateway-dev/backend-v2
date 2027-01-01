@@ -206,6 +206,12 @@ func TestVerify_NoValidToken(t *testing.T) {
 		{"email with two @", withClaims(claims{"email": `"a@b"@example.com`}), "email_claim"},
 		{"email with a space", withClaims(claims{"email": " ana@example.com"}), "email_claim"},
 		{"two emails", withClaims(claims{"email": "ana@example.com,bob@example.com"}), "email_claim"},
+		{"email with a zero-width space", withClaims(claims{"email": "ana\u200B@example.com"}), "email_claim"},
+		{"email with a text direction mark", withClaims(claims{"email": "ana\u202E@example.com"}), "email_claim"},
+		{"email with an invisible letter", withClaims(claims{"email": "ana\u3164@example.com"}), "email_claim"},
+		{"email with a variation selector", withClaims(claims{"email": "ana\uFE0F@example.com"}), "email_claim"},
+		{"email with an invisible character in the domain", withClaims(claims{"email": "ana@exam\u00ADple.com"}), "email_claim"},
+		{"email at an IP address", withClaims(claims{"email": "ana@[127.0.0.1]"}), "email_claim"},
 		{"empty email", withClaims(claims{"email": ""}), "email_claim"},
 		{"email that is a number", withClaims(claims{"email": 7}), "email_claim"},
 		{"email that is a list", withClaims(claims{"email": []string{testEmail}}), "email_claim"},
@@ -311,6 +317,29 @@ func TestVerify_Providers(t *testing.T) {
 		server1.respondStatus(http.StatusBadGateway)
 		requireRefused(t, v, headers(testHeader, token2), ps, ErrNoValidToken)
 	})
+}
+
+func TestVerify_EmailWithOtherLetters(t *testing.T) {
+	const email = "andré.佐藤@example.com"
+	key := newTestKey(t, jose.ES256, "key-1")
+	server := newJWKSServer(t, key)
+	v, _ := newTestVerifier(server)
+
+	requireIdentity(t, v, headers(testHeader, key.signClaims(t, claims{"email": email})),
+		[]Provider{testProvider(server)}, Identity{Email: email, Provider: "Teleport"})
+}
+
+// Without a JWKS URL, a key set cannot be made: newKeySet panics.
+func TestVerify_BadProviderDoesNotAffectOthers(t *testing.T) {
+	key := newTestKey(t, jose.ES256, "key-1")
+	server := newJWKSServer(t, key)
+	v, _ := newTestVerifier(server)
+	otherHeader, otherIssuer := testProvider(server), testProvider(server)
+	otherHeader.Header, otherHeader.JWKSURL = "X-Other", ""
+	otherIssuer.Issuer, otherIssuer.JWKSURL = "other.example.com", ""
+
+	requireIdentity(t, v, headers(testHeader, key.signClaims(t, nil)),
+		[]Provider{otherHeader, otherIssuer, testProvider(server)}, Identity{Email: testEmail, Provider: "Teleport"})
 }
 
 func TestVerify_NewKeyInsideTheFetchLimitIsNotInvalid(t *testing.T) {
