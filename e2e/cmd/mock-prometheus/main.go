@@ -118,7 +118,7 @@ func main() {
 
 	// /api/v1/query -- instant vector.
 	mux.HandleFunc("/api/v1/query", func(w http.ResponseWriter, req *http.Request) {
-		q := req.URL.Query().Get("query")
+		q := req.FormValue("query") // in the URL, or in a form when it is long
 		rec.record(queryRecord{Path: "/api/v1/query", Query: q})
 
 		now := float64(time.Now().Unix())
@@ -144,7 +144,8 @@ func main() {
 	// requested window, so a test can assert the point COUNT the backend's
 	// own range resolution implies.
 	mux.HandleFunc("/api/v1/query_range", func(w http.ResponseWriter, req *http.Request) {
-		params := req.URL.Query()
+		_ = req.ParseForm() // the URL, or a form when the query is long
+		params := req.Form
 		q := params.Get("query")
 		startStr, endStr, stepStr := params.Get("start"), params.Get("end"), params.Get("step")
 		rec.record(queryRecord{Path: "/api/v1/query_range", Query: q, Start: startStr, End: endStr, Step: stepStr})
