@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/accesslog"
 	"github.com/fastgateway-dev/backend-v2/internal/handlers"
@@ -57,13 +58,15 @@ func TestLogsHandler_OnlyAdminsReveal(t *testing.T) {
 func TestLogsHandler_RevealIsRecordedWithoutThePathFilter(t *testing.T) {
 	f := newLogsHandlerFixture(true)
 	f.svc.On("RouteLogs", mock.Anything, f.project, f.route, mock.MatchedBy(func(r services.LogsRequest) bool { return r.Reveal })).
-		Return(&services.LogsResult{Configured: true}, nil)
+		Return(&services.LogsResult{Configured: true, Start: time.Unix(0, 0), End: time.Unix(3600, 0)}, nil)
 	f.expectAudit(nil)
 	w := f.get("?reveal=true&range=1h&path=s3cret")
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	details := f.audit.Calls[0].Arguments.Get(6).(models.AuditDetails)
-	assert.Equal(t, "1h", details["range"])
+	assert.Equal(t, "1970-01-01T00:00:00Z", details["start"], "what was searched, not what was asked for")
+	assert.Equal(t, "1970-01-01T01:00:00Z", details["end"])
+	assert.NotContains(t, details, "range")
 	assert.Equal(t, true, details["pathFilter"])
 	assert.NotContains(t, details, "s3cret")
 	for _, v := range details {

@@ -3,13 +3,15 @@ package accesslog
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
+
+	"github.com/fastgateway-dev/backend-v2/internal/crypto"
 )
 
 const (
@@ -28,6 +30,10 @@ var ErrInvalidCursor = errors.New("invalid cursor")
 
 // Cursor continues a search at older entries. It keeps the start of the
 // search, so that "last 15 minutes" doesn't move between pages.
+//
+// Seen is made from whole entries, hidden values included, so a cursor must
+// never leave the server readable or be accepted unauthenticated: either would
+// let someone test guesses of a hidden value. Seal and OpenCursor see to that.
 type Cursor struct {
 	Start int64 `json:"b"`
 	// Last is the time of the oldest entry already returned, and Seen are the
@@ -36,29 +42,43 @@ type Cursor struct {
 	Seen []string `json:"s,omitempty"`
 }
 
-func (c Cursor) String() string {
-	b, _ := json.Marshal(c) //nolint:errcheck // plain numbers and strings
-	return base64.RawURLEncoding.EncodeToString(b)
+// cursorPrefix keeps a cursor apart from anything else encrypted with the key.
+const cursorPrefix = "logs-cursor:"
+
+// Seal encrypts the cursor for a response.
+func (c Cursor) Seal(encryptionKey string) (string, error) {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return "", err
+	}
+	return crypto.Encrypt(cursorPrefix+string(b), encryptionKey)
 }
 
-// ParseCursor reads a cursor from a request.
-func ParseCursor(s string) (*Cursor, error) {
-	b, err := base64.RawURLEncoding.DecodeString(s)
+// OpenCursor reads a cursor that Seal made.
+func OpenCursor(s, encryptionKey string) (*Cursor, error) {
+	plain, err := crypto.Decrypt(s, encryptionKey)
 	if err != nil {
 		return nil, ErrInvalidCursor
 	}
+	b, ok := strings.CutPrefix(plain, cursorPrefix)
+	if !ok {
+		return nil, ErrInvalidCursor
+	}
 	var c Cursor
-	if json.Unmarshal(b, &c) != nil || c.Start <= 0 || c.Last < c.Start ||
+	if json.Unmarshal([]byte(b), &c) != nil || c.Start <= 0 || c.Last < c.Start ||
 		c.Last-c.Start > int64(MaxRange) || len(c.Seen) > maxSeen {
 		return nil, ErrInvalidCursor
 	}
 	return &c, nil
 }
 
-// Page is a page of entries, newest first. Next is empty on the last one.
+// Page is a page of entries, newest first. Next is nil on the last one.
 type Page struct {
 	Entries []Entry
-	Next    string
+	Next    *Cursor
+	// Skipped is set when more entries shared one timestamp than can be told
+	// apart between pages, so some may be missing.
+	Skipped bool
 }
 
 // Fetcher is what Read needs of a Client.
@@ -83,6 +103,9 @@ func Read(ctx context.Context, src Fetcher, q Query, cur *Cursor) (Page, error) 
 		q.Limit = PageSize + len(pos.Seen)
 		records, err := src.Fetch(ctx, q)
 		if err != nil {
+			if round > 0 && errors.Is(err, ErrTimeout) {
+				break // show what was found; the next page goes on from here
+			}
 			return Page{}, err
 		}
 		fresh := false
@@ -103,7 +126,7 @@ func Read(ctx context.Context, src Fetcher, q Query, cur *Cursor) (Page, error) 
 			page.Entries = append(page.Entries, r.entry(route, client, q.Reveal))
 			if len(page.Entries) == PageSize {
 				if i < len(records)-1 || len(records) >= q.Limit {
-					page.Next = pos.next()
+					page.next(pos)
 				}
 				return page, nil
 			}
@@ -115,21 +138,22 @@ func Read(ctx context.Context, src Fetcher, q Query, cur *Cursor) (Page, error) 
 			// Only entries with one timestamp, more than a page can tell
 			// apart. Go past it rather than stop here for good.
 			pos.Last, pos.Seen = pos.Last-1, nil
+			page.Skipped = true
 		}
 		q.End = time.Unix(0, pos.Last+1)
 	}
-	page.Next = pos.next()
+	page.next(pos)
 	return page, nil
 }
 
-func (c Cursor) next() string {
+func (p *Page) next(c Cursor) {
 	if len(c.Seen) > maxSeen {
 		c.Last, c.Seen = c.Last-1, nil
+		p.Skipped = true
 	}
-	if c.Last < c.Start {
-		return ""
+	if c.Last >= c.Start {
+		p.Next = &c
 	}
-	return c.String()
 }
 
 // key identifies a record among those with the same time.

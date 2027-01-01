@@ -104,8 +104,9 @@ func TestLogs_OnlyTheProjectsOwnRequestsAreReturned(t *testing.T) {
 		logLine("client", "httproute/gw/checkout-0f0f0f0f-ak-1a2b3c4d/rule/0"),
 		logLine("gone-client", "httproute/gw/checkout-0f0f0f0f-ak-99999999/rule/0"),
 		logLine("foreign", "httproute/gw/other-00000000/rule/0"),
-		logLine("unmatched", "-"),
-		logLine("foreign-host", "-", ":authority", "admin.example.com"),
+		logLine("unmatched", "-", "response_flags", "NR"),
+		logLine("foreign-host", "-", "response_flags", "NR", ":authority", "admin.example.com"),
+		logLine("route-not-logged", "-"),
 	)
 	ctx, req := context.Background(), services.LogsRequest{Range: "15m"}
 
@@ -137,6 +138,28 @@ func TestLogs_AnotherProjectsRouteOrDomainIsNotFound(t *testing.T) {
 	_, err = f.svc.DomainLogs(ctx, f.project, uuid.New(), req)
 	assert.ErrorIs(t, err, services.ErrDomainNotFound)
 	assert.Empty(t, f.queries, "the log system is not asked")
+}
+
+// The cursor carries fingerprints of whole entries, hidden values included.
+func TestLogs_CursorIsSealedAndKeepsTheSearchedTime(t *testing.T) {
+	lines := []map[string]any{}
+	for i := 0; i < 101; i++ {
+		lines = append(lines, logLine(fmt.Sprint(i), "httproute/gw/checkout-0f0f0f0f/rule/0"))
+	}
+	f := newLogsFixture(t, lines...)
+	ctx := context.Background()
+	first, err := f.svc.RouteLogs(ctx, f.project, f.route, services.LogsRequest{Range: "15m"})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.NextCursor)
+	assert.Equal(t, 15*time.Minute, first.End.Sub(first.Start))
+	plain, err := crypto.Decrypt(first.NextCursor, logsTestKey)
+	require.NoError(t, err)
+	assert.Contains(t, plain, `"s":[`)
+
+	older, err := f.svc.RouteLogs(ctx, f.project, f.route, services.LogsRequest{Range: "nonsense", Cursor: first.NextCursor})
+	require.NoError(t, err)
+	assert.Equal(t, first.Start.UnixNano(), older.Start.UnixNano())
+	assert.True(t, older.End.Before(first.End))
 }
 
 func TestLogs_RequestIsChecked(t *testing.T) {
@@ -223,6 +246,7 @@ func TestLogs_TestConnection(t *testing.T) {
 	}
 	assert.Equal(t, &services.LogsTestResult{OK: true}, test(newLogsFixture(t, logLine("a", "httproute/gw/x/rule/0"))))
 	assert.Contains(t, test(newLogsFixture(t)).Warning, "No Envoy access logs")
+	assert.Contains(t, test(newLogsFixture(t, logLine("a", "-"))).Warning, "none of them names a route")
 	assert.Contains(t, test(newLogsFixture(t, map[string]any{"log": "httproute/"})).Warning, "not in a format")
 	f := newLogsFixture(t)
 	f.projectRow.LogsEndpointURL = "http://127.0.0.1:1"

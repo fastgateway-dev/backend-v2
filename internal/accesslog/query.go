@@ -130,9 +130,10 @@ func (s Scope) match(f map[string]string) (route *Route, client string, ok bool)
 		if route == nil {
 			return nil, "", false
 		}
-	} else if s.Hostname == "" || f[fieldUpstreamHost] != "" {
-		// A request that reached a backend had a route. One that doesn't say
-		// which could be anybody's.
+	} else if s.Hostname == "" || f[fieldUpstreamHost] != "" || !matchedNoRoute(f) {
+		// Envoy must say that there was no route. That none is named is not
+		// enough: a custom format may just not log it, and then the request
+		// could be anybody's.
 		return nil, "", false
 	}
 	if s.Hostname != "" {
@@ -142,6 +143,15 @@ func (s Scope) match(f map[string]string) (route *Route, client string, ok bool)
 		}
 	}
 	return route, client, true
+}
+
+func matchedNoRoute(f map[string]string) bool {
+	for _, flag := range strings.Split(f[fieldFlags], ",") {
+		if flag == "NR" {
+			return true
+		}
+	}
+	return f[fieldCodeDetails] == "route_not_found"
 }
 
 func (s Scope) find(routeName string) (*Route, string) {

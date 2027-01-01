@@ -90,8 +90,10 @@ After the query, each entry is checked again. An entry that names a route
 outside the page is dropped. On the domain page, entries of deleted routes are
 therefore not shown.
 
-An entry without a route name is accepted only if it never reached a backend:
-one that did had a route, and could be anybody's.
+An entry without a route name is accepted only when Envoy says that no route
+matched (flag `NR` or `route_not_found`) and it reached no backend. That the name
+is missing is not enough: another project's custom format may not log it. Other
+requests without a route, such as invalid ones refused early, are not shown.
 
 Known limits: the hostname comes from the caller, so two projects with the same
 hostname in one cluster both see its requests that matched no route. A wildcard
@@ -106,7 +108,8 @@ domain.
   route name to narrow the scan, then named JSON fields, then the filters.
 - **VictoriaLogs:** filters on the fields, and the JSON unpacked from `_msg` when
   the collector did not parse it.
-- 10 second limit, a cap on the response size, and at most 4 queries at a time
+- 10 second limit for a page, however many queries it takes; what was found by
+  then is shown. Also a cap on the response size, and at most 4 queries at a time
   per project. More answer 429.
 - **Load older:** both systems treat the end time as exclusive, so the next page
   starts just after the oldest entry shown and repeats are removed.
@@ -122,7 +125,12 @@ domain.
 - While the values are hidden, the path filter matches only the part
   before `?`, and a filter that contains `?` is refused. Otherwise a value could
   be guessed letter by letter.
-- If the reveal can't be written to the audit log, nothing is shown.
+- If the reveal can't be written to the audit log, nothing is shown. The entry
+  has the time that was really searched, also for older pages.
+- The position of the next page is encrypted. It is made from whole entries, so
+  in the clear it would let someone test guesses of a hidden value.
+- FastGateway's own request log leaves out the filters of a log search. A proxy
+  in front of it may still log them.
 - Fields outside the known set, which a custom JSON format can add, are
   shown with **Show values** only.
 - Secrets inside the path itself are not recognised.
@@ -146,7 +154,7 @@ domain.
 | The template turns logs off, uses text, or sends them through OpenTelemetry | Which setting prevents it |
 | The template's JSON format lacks the needed fields | To use the JSON preset |
 | No entries | No requests in this time range, with the filters in use |
-| Log system unreachable, login refused, or too slow | Which of these, without the address or credentials; project admins see the detail |
+| Log system unreachable, login refused, or too slow | Which of these, without credentials; project admins see the detail |
 
 A failed refresh keeps the entries on screen and says they are old.
 
@@ -174,3 +182,8 @@ Still open: what Envoy logs as the reason when the WAF blocks a request.
 
 Additive: without settings, only an empty Logs tab is new. Backend first, then
 frontend; they go into the same release.
+
+Known limits: a collector that stores whole seconds gives many requests one
+timestamp. Above roughly 200 of them, some can be missing, and the page says so.
+The log system's address is part of the project's details, which every member can
+read, as with metrics.

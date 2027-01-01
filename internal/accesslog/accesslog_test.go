@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fastgateway-dev/backend-v2/internal/crypto"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -57,7 +58,9 @@ func TestScopeMatch(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// "No route" everywhere, so that only the case's own reason decides.
 			rt, cl, ok := tc.scope.match(map[string]string{
+				fieldFlags:     "NR",
 				fieldRouteName: tc.route, fieldAuthority: tc.host, fieldUpstreamHost: tc.upstream, fieldUpstreamCluster: tc.cluster})
 			assert.Equal(t, tc.wantOK, ok)
 			name := ""
@@ -70,12 +73,17 @@ func TestScopeMatch(t *testing.T) {
 	}
 }
 
+const testKey = "test-encryption-key-32-bytes!!!!"
+
 func TestHideQueryValues(t *testing.T) {
 	for in, want := range map[string]string{
 		"/login":                "/login",
 		"/login?":               "/login?",
 		"/login?token=s3cret":   "/login?token=***",
-		"/a?b=1&b=2&c=":         "/a?b=***&b=***&c=***",
+		"/a?b=1&b=2&c=":         "/a?b=***&b=***&***",
+		"/a?c2VjcmV0dG9rZW4=":   "/a?***",
+		"/a?c2VjcmV0dG9rZQ==":   "/a?***",
+		"/a?t=c2VjcmV0dG9rZQ==": "/a?t=***",
 		"/a?s3cret":             "/a?***",
 		"/a?x=1&s3cret&&y":      "/a?x=***&***&&***",
 		"/a?token%3Ds3cret":     "/a?***",
@@ -176,12 +184,12 @@ func TestRead_PagesWithoutGapsOrRepeats(t *testing.T) {
 		for _, e := range page.Entries {
 			got[e.Details[fieldRequestID]]++
 		}
-		if page.Next == "" {
+		if page.Next == nil {
 			break
 		}
 		assert.Len(t, page.Entries, PageSize)
-		cur, err = ParseCursor(page.Next)
-		require.NoError(t, err)
+		assert.False(t, page.Skipped)
+		cur = page.Next
 	}
 	assert.Len(t, got, 350)
 	for id, n := range got {
@@ -198,17 +206,19 @@ func TestRead_ManyRequestsInOneTimestampDoNotStopIt(t *testing.T) {
 	}
 	q := Query{Scope: routeScope(), Start: time.Unix(0, 900), End: time.Unix(0, 5000)}
 	var cur *Cursor
+	skipped := false
 	for i := 0; i < 10; i++ {
 		page, err := Read(context.Background(), m, q, cur)
 		require.NoError(t, err)
+		skipped = skipped || page.Skipped
 		for _, e := range page.Entries {
 			if e.Details[fieldRequestID] == "older" {
+				assert.True(t, skipped, "the page must say that entries are missing")
 				return
 			}
 		}
-		require.NotEmpty(t, page.Next)
-		cur, err = ParseCursor(page.Next)
-		require.NoError(t, err)
+		require.NotNil(t, page.Next)
+		cur = page.Next
 	}
 	t.Fatal("the older request was never reached")
 }
@@ -221,15 +231,82 @@ func TestRead_StopsAfterSomeQueriesWhenAllIsForeign(t *testing.T) {
 	page, err := Read(context.Background(), m, Query{Scope: domainScope(), Start: time.Unix(0, 900), End: time.Unix(0, 9000)}, nil)
 	require.NoError(t, err)
 	assert.Empty(t, page.Entries)
-	assert.NotEmpty(t, page.Next, "older entries may still be this domain's")
+	assert.NotNil(t, page.Next, "older entries may still be this domain's")
 	assert.Equal(t, maxRounds, m.queries)
 }
 
-func TestParseCursor_RefusesOthers(t *testing.T) {
-	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	for _, s := range []string{"", "%%", enc("{}"), enc(`{"b":5,"t":4}`), enc(`{"b":1,"t":9000000000000000000}`)} {
-		_, err := ParseCursor(s)
+func TestCursor_CanBeNeitherReadNorMade(t *testing.T) {
+	c := Cursor{Start: 1000, Last: 2000, Seen: []string{"abcdef012345"}}
+	sealed, err := c.Seal(testKey)
+	require.NoError(t, err)
+	raw, err := base64.StdEncoding.DecodeString(sealed)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "abcdef012345")
+	got, err := OpenCursor(sealed, testKey)
+	require.NoError(t, err)
+	assert.Equal(t, c, *got)
+
+	enc := func(s string) string {
+		out, err := crypto.Encrypt(s, testKey)
+		require.NoError(t, err)
+		return out
+	}
+	for _, s := range []string{
+		"", "%%", base64.StdEncoding.EncodeToString([]byte(`{"b":1000,"t":2000}`)),
+		enc(`{"b":1000,"t":2000}`), // made with the key, but for something else
+		enc(cursorPrefix + "{}"), enc(cursorPrefix + `{"b":5,"t":4}`), enc(cursorPrefix + `{"b":1,"t":9000000000000000000}`),
+	} {
+		_, err := OpenCursor(s, testKey)
 		assert.ErrorIs(t, err, ErrInvalidCursor, s)
+	}
+	_, err = OpenCursor(sealed, "another-encryption-key-32-bytes!")
+	assert.ErrorIs(t, err, ErrInvalidCursor)
+}
+
+// slow answers once and then takes too long.
+type slow struct{ memory }
+
+func (s *slow) Fetch(ctx context.Context, q Query) ([]Record, error) {
+	if s.queries > 0 {
+		return nil, &Error{ErrTimeout, "x"}
+	}
+	return s.memory.Fetch(ctx, q)
+}
+
+func TestRead_KeepsWhatItFoundWhenALaterQueryIsSlow(t *testing.T) {
+	m := &slow{}
+	for i := 0; i < 300; i++ {
+		m.records = append(m.records, record(int64(1000+i), fmt.Sprint(i), "httproute/gw/other-00000000/rule/0"))
+	}
+	m.records = append(m.records, record(1299, "own", "httproute/gw/checkout-0f0f0f0f/rule/0"))
+	page, err := Read(context.Background(), m, Query{Scope: domainScope(), Start: time.Unix(0, 900), End: time.Unix(0, 9000)}, nil)
+	require.NoError(t, err)
+	assert.Len(t, page.Entries, 1)
+	assert.NotNil(t, page.Next)
+}
+
+// A custom format may log neither the route nor the backend. Such a request
+// could be another project's, whatever its hostname.
+func TestMatch_WithoutARouteNeedsEnvoysWord(t *testing.T) {
+	s := domainScope()
+	for name, tc := range map[string]struct {
+		extra map[string]string
+		want  bool
+	}{
+		"nothing known":    {nil, false},
+		"via a backend":    {map[string]string{fieldCodeDetails: "via_upstream"}, false},
+		"NR":               {map[string]string{fieldFlags: "NR"}, true},
+		"NR among others":  {map[string]string{fieldFlags: "DC,NR"}, true},
+		"another flag":     {map[string]string{fieldFlags: "UNR"}, false},
+		"details":          {map[string]string{fieldCodeDetails: "route_not_found"}, true},
+		"NR and a backend": {map[string]string{fieldFlags: "NR", fieldUpstreamHost: "1.2.3.4:80"}, false},
+	} {
+		f := map[string]string{fieldAuthority: "shop.example.com", fieldStatus: "200"}
+		for k, v := range tc.extra {
+			f[k] = v
+		}
+		_, _, ok := s.match(f)
+		assert.Equal(t, tc.want, ok, name)
 	}
 }
 

@@ -28,6 +28,9 @@ var (
 
 const maxLogQueriesPerProject = 4
 
+// logsPageTimeout bounds one page, however many queries it takes.
+const logsPageTimeout = 10 * time.Second
+
 // Why a domain's gateway doesn't write logs that can be shown.
 const (
 	LogsIssueDisabled      = "disabled"
@@ -53,6 +56,11 @@ type LogsResult struct {
 	Entries      []accesslog.Entry `json:"entries"`
 	NextCursor   string            `json:"nextCursor,omitempty"`
 	ValuesHidden bool              `json:"valuesHidden"`
+	// EntriesSkipped is set when too many entries shared one timestamp.
+	EntriesSkipped bool `json:"entriesSkipped,omitempty"`
+	// Start and End are the time that was searched, for the audit log.
+	Start time.Time `json:"-"`
+	End   time.Time `json:"-"`
 	// SetupIssue names the gateway template setting that keeps logs away.
 	SetupIssue string `json:"setupIssue,omitempty"`
 }
@@ -170,9 +178,10 @@ func (s *LogsService) logs(ctx context.Context, domain *models.Domain, scope acc
 	var cursor *accesslog.Cursor
 	var err error
 	if req.Cursor != "" {
-		if cursor, err = accesslog.ParseCursor(req.Cursor); err != nil {
+		if cursor, err = accesslog.OpenCursor(req.Cursor, s.config.EncryptionKey); err != nil {
 			return nil, fmt.Errorf("%w: %s", ErrInvalidLogsRequest, err)
 		}
+		q.Start, q.End = time.Unix(0, cursor.Start), time.Unix(0, cursor.Last)
 	} else if q.Start, q.End, err = logsTimes(req, time.Now()); err != nil {
 		return nil, err
 	}
@@ -181,7 +190,7 @@ func (s *LogsService) logs(ctx context.Context, domain *models.Domain, scope acc
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
-	res := &LogsResult{Entries: []accesslog.Entry{}, ValuesHidden: !req.Reveal}
+	res := &LogsResult{Entries: []accesslog.Entry{}, ValuesHidden: !req.Reveal, Start: q.Start, End: q.End}
 	if project.LogsEndpointURL == "" {
 		return res, nil
 	}
@@ -198,12 +207,20 @@ func (s *LogsService) logs(ctx context.Context, domain *models.Domain, scope acc
 		return nil, err
 	}
 	defer done()
+	// One page can take several queries; together they get the time of one.
+	ctx, cancel := context.WithTimeout(ctx, logsPageTimeout)
+	defer cancel()
 	page, err := accesslog.Read(ctx, client, q, cursor)
 	if err != nil {
 		return nil, err
 	}
 	s.nameClients(page.Entries)
-	res.Entries, res.NextCursor = page.Entries, page.Next
+	res.Entries, res.EntriesSkipped = page.Entries, page.Skipped
+	if page.Next != nil {
+		if res.NextCursor, err = page.Next.Seal(s.config.EncryptionKey); err != nil {
+			return nil, fmt.Errorf("seal logs cursor: %w", err)
+		}
+	}
 	return res, nil
 }
 
@@ -271,10 +288,16 @@ func (s *LogsService) TestConnection(ctx context.Context, projectID uuid.UUID) (
 		res.Warning = "No Envoy access logs in the last hour match the log filter."
 		return res, nil
 	}
+	readable := false
 	for _, r := range records {
-		if r.Readable() {
+		if r.Readable() && r.NamesRoute() {
 			return res, nil
 		}
+		readable = readable || r.Readable()
+	}
+	if readable {
+		res.Warning = "Envoy access logs were found, but none of them names a route, so route pages would stay empty. Unless there was only traffic without a route, add route_name to the JSON format in the gateway template."
+		return res, nil
 	}
 	res.Warning = "Envoy access logs were found, but not in a format that can be read. Use the JSON format in the gateway template, and a collector that keeps the JSON as it is."
 	return res, nil

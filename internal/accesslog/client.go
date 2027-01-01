@@ -117,6 +117,9 @@ func (r Record) Readable() bool {
 	return r.Fields[fieldAuthority] != "" && r.Fields[fieldStatus] != ""
 }
 
+// NamesRoute reports whether the record says which route the request used.
+func (r Record) NamesRoute() bool { return routeNameRegex.MatchString(r.Fields[fieldRouteName]) }
+
 func (c *Client) post(ctx context.Context, path string, form url.Values, headers map[string]string) ([]byte, error) {
 	target := strings.TrimRight(c.cfg.URL, "/") + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(form.Encode()))

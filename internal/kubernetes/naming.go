@@ -109,10 +109,11 @@ func ClientPrefixName(clientID string) string {
 }
 
 // RouteK8sName generates a valid Kubernetes name from route name and ID
-// Ensures the name is within the 63 character limit
+// Ensures the name is within the 63 character limit, and that it can't be
+// mistaken for a client's HTTPRoute ({route}-ak-{client}) of another route
 func RouteK8sName(routeName, routeID string) string {
 	// Start with sanitized route name
-	name := sanitize(routeName)
+	name := trimClientMarker(sanitize(routeName))
 
 	// Use first 8 chars of route ID as suffix for uniqueness
 	shortID := routeID
@@ -132,7 +133,15 @@ func RouteK8sName(routeName, routeID string) string {
 		return shortID // Fallback to just the ID
 	}
 
-	return fmt.Sprintf("%s-%s", name[:maxNameLen], shortID)
+	return fmt.Sprintf("%s-%s", trimClientMarker(name[:maxNameLen]), shortID)
+}
+
+func trimClientMarker(name string) string {
+	marker := strings.TrimSuffix(PerClientSuffix, "-")
+	for strings.HasSuffix(name, marker) {
+		name = strings.TrimSuffix(name, marker)
+	}
+	return name
 }
 
 // IsPerClientResource checks if a resource name is for a per-client resource

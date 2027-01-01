@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"log"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,6 +22,10 @@ func Logger() gin.HandlerFunc {
 		method := c.Request.Method
 		clientIP := c.ClientIP()
 
+		// The filters of an access log search can contain what it hides.
+		if strings.HasSuffix(path, "/logs") {
+			query = ""
+		}
 		if query != "" {
 			path = path + "?" + query
 		}

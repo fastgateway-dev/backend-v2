@@ -11944,6 +11944,9 @@ components:
           description: Pass as `cursor` for older entries. Left out on the last page.
         valuesHidden:
           type: boolean
+        entriesSkipped:
+          type: boolean
+          description: More requests shared one timestamp than can be told apart, so some may be missing.
         setupIssue:
           type: string
           enum:

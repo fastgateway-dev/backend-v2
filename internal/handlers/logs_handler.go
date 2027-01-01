@@ -101,11 +101,8 @@ func (h *LogsHandler) get(c *gin.Context, page, param string) {
 		details := middleware.AuditDetails(c)
 		details["page"] = page
 		details["entries"] = len(res.Entries)
-		if req.Start != nil {
-			details["start"], details["end"] = req.Start.UTC().Format(time.RFC3339), req.End.UTC().Format(time.RFC3339)
-		} else {
-			details["range"] = req.Range
-		}
+		// What was really searched: with a cursor, it is not what was asked for.
+		details["start"], details["end"] = res.Start.UTC().Format(time.RFC3339), res.End.UTC().Format(time.RFC3339)
 		details["olderPage"] = req.Cursor != ""
 		// The text of a path filter can itself be a secret.
 		details["pathFilter"] = req.Filters.Path != ""

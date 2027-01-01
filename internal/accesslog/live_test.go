@@ -77,6 +77,7 @@ func runLive(t *testing.T, typ, url string, push func(*testing.T, string, string
 	// The same requests from another cluster that shares the log system.
 	push(t, url, run+"-other", base, []string{liveLine("other-cluster", own, shop, "/x", 200, nil)})
 
+	settled := false
 	read := func(labels map[string]string, s Scope, f Filters, reveal bool) []Entry {
 		t.Helper()
 		require.NoError(t, f.Validate(reveal))
@@ -90,7 +91,8 @@ func runLive(t *testing.T, typ, url string, push func(*testing.T, string, string
 		require.NoError(t, err)
 		// The query alone must already be right about the filters: what it
 		// misses can't be added by the check, and what it adds costs pages.
-		if s.Hostname == "" {
+		// Not while the lines are still coming in: the two reads can differ then.
+		if s.Hostname == "" && settled {
 			assert.Len(t, records, len(page.Entries), "records the check had to drop")
 		}
 		return page.Entries
@@ -106,6 +108,7 @@ func runLive(t *testing.T, typ, url string, push func(*testing.T, string, string
 	labels := map[string]string{"run": run}
 	const odd = `odd "id" \ & é`
 	require.Eventually(t, func() bool { return len(read(labels, routeScope(), Filters{}, false)) == 3 }, 15*time.Second, 300*time.Millisecond)
+	settled = true
 
 	assert.Equal(t, []string{"client", odd, "own"}, ids(read(labels, routeScope(), Filters{}, false)))
 	assert.Equal(t, []string{"client", "grpc", odd, "own", "unmatched"}, ids(read(labels, domainScope(), Filters{}, false)))
@@ -147,11 +150,10 @@ func runLive(t *testing.T, typ, url string, push func(*testing.T, string, string
 			for _, e := range page.Entries {
 				seen[e.Details[fieldRequestID]]++
 			}
-			if page.Next == "" || pages > 5 {
+			if page.Next == nil || pages > 5 {
 				return seen, pages
 			}
-			cur, err = ParseCursor(page.Next)
-			require.NoError(t, err)
+			cur = page.Next
 		}
 	}
 	require.Eventually(t, func() bool { seen, _ := collect(); return len(seen) == 230 }, 15*time.Second, 300*time.Millisecond)

@@ -104,7 +104,8 @@ func (r Record) entry(route *Route, client string, reveal bool) Entry {
 const hidden = "***"
 
 // hideQueryValues keeps the path and the names of the parameters. A part
-// without "=" may itself be the secret, so all of it goes.
+// without a value may itself be the secret, such as base64 that ends in "=", so
+// all of it goes.
 func hideQueryValues(path string) string {
 	base, query, found := strings.Cut(path, "?")
 	if !found || query == "" {
@@ -112,7 +113,7 @@ func hideQueryValues(path string) string {
 	}
 	parts := strings.Split(query, "&")
 	for i, p := range parts {
-		if name, _, ok := strings.Cut(p, "="); ok {
+		if name, value, _ := strings.Cut(p, "="); strings.Trim(value, "=") != "" {
 			parts[i] = name + "=" + hidden
 		} else if p != "" {
 			parts[i] = hidden
