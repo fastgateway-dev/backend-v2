@@ -29,7 +29,7 @@ Out of scope: writing a curve list on FastGateway's own initiative (decided agai
 
 - Enabling HTTP/3 writes `http3: {}` into the domain's ClientTrafficPolicy. Envoy Gateway adds a QUIC listener on UDP on the HTTPS port, adds the UDP port to the Envoy Service and advertises HTTP/3 through `Alt-Svc`. No FastGateway e2e test exercises HTTP/3 today.
 - Envoy Gateway passes the same TLS parameters, curves included, to the QUIC transport socket (`buildDownstreamQUICTransportSocket` calls `buildTLSParams`, v1.10.1).
-- Envoy's QUIC code (`source/common/quic`, v1.40.2) never applies a curve or group list. The handshake runs on quiche's shared `SSL_CTX`, and Envoy's TLS context is used for certificate selection. So the curve list very likely does not apply to HTTP/3. This is unconfirmed and is checked by hand before the docs are written (section 5).
+- Envoy's QUIC code (`source/common/quic`, v1.40.2) never applies a curve or group list. The handshake runs on quiche's shared `SSL_CTX`, and Envoy's TLS context is used for certificate selection. So the curve list does not apply to HTTP/3. Confirmed on EG 1.10.1 by the probe in section 5: HTTP/3 negotiates `X25519MLKEM768` by default, and still does with the domain's list set to `X25519, P-256`.
 
 ### HTTP/3 with mutual TLS
 
@@ -94,7 +94,7 @@ The page builds `tls` from `minVersion`, `maxVersion` and `ciphers` only (`setti
 
 - Location: Client Settings → TLS, below the profile choices, shown for every profile. The Modern, Intermediate and Compatible presets don't set curves, and switching profile leaves the field alone.
 - Label: `ECDH curves (comma-separated, in order of preference)`. Placeholder: `X25519MLKEM768, X25519, P-256`.
-- Help text: `Leave empty to use Envoy's default: X25519MLKEM768, X25519, P-256 on Envoy Gateway 1.10 (post-quantum), X25519, P-256 on 1.7–1.9. Applies to HTTPS over TCP; HTTP/3 uses its own defaults.` The last sentence follows the result of the manual HTTP/3 check (section 5).
+- Help text: `Leave empty to use Envoy's default: X25519MLKEM768, X25519, P-256 on Envoy Gateway 1.10 (post-quantum), X25519, P-256 on 1.7–1.9. Applies to HTTPS over TCP. HTTP/3 ignores this list and uses Envoy's QUIC defaults, which include X25519MLKEM768 on Envoy Gateway 1.10.` The HTTP/3 sentence is the probe result (section 5).
 - Loads from `tls.ecdhCurves`. Saves the list in the typed order. Empty sends nothing.
 - The decision whether to send a `tls` block counts curves (and `signatureAlgorithms`), so a curves-only setting is not dropped.
 - Inline hint for unknown names, using the backend's list: `Unknown curve "<entry>". Use one of X25519MLKEM768, X25519, P-256, P-384, P-521.` It does not block saving; the server's 400 is the final check.
@@ -110,7 +110,7 @@ The page builds `tls` from `minVersion`, `maxVersion` and `ciphers` only (`setti
 ### Response warnings after save
 
 - The page ignores the response's `warnings` today, so the existing "no CA" warning never reaches anyone.
-- After a successful save, an amber notice at the top of the settings page lists each warning. It stays until the next save or until the user leaves the page. It is separate from the static inline warning, which shows before saving.
+- Today a successful save navigates to the domain page. When the response carries warnings, the page stays on the settings page instead and shows an amber notice at the top listing each warning, with a link back to the domain. Without warnings it navigates as before. The notice stays until the next save or until the user leaves the page. It is separate from the static inline warning, which shows before saving.
 
 ### Where the logic lives
 
@@ -153,6 +153,12 @@ The next release notes mention the curves field, the warning, the EG 1.7 block a
 
 ## 5. HTTP/3 curve probe
 
+**Result (backend-v2 PR #16 e2e, confirmed in the e2e-compatibility run 53125972525 on `d6ded77`):** `HTTP3_CURVE_RESULT curve-list-applies=false default=X25519MLKEM768 restricted=true/X25519MLKEM768`. On EG 1.10.1, HTTP/3 is post-quantum by default and ignores the domain's curve list; the same list does take effect over TCP. The probe is skipped below EG 1.10. Consequence: a domain can't turn PQC off for HTTP/3 through `ecdhCurves`; only turning HTTP/3 off does that.
+
+The same matrix run confirmed on EG 1.7.5, 1.8.4 and 1.9.1 that the default curves don't include PQC, that `X25519MLKEM768` is accepted when listed explicitly, that EG 1.7 returns the 400 for HTTP/3 with mTLS, and that EG 1.8+ returns the warning and sets `UnsupportedHTTP3ClientValidation`.
+
+### How the probe works
+
 The development machine has neither kind nor Helm 4, and the official curl image (`curlimages/curl` 8.24.0) is built without HTTP/3, so the check runs in CI as a Go probe:
 
 - A small program in its own module, `e2e/tools/http3probe` (own `go.mod`), using quic-go. quic-go builds on `crypto/tls`, so the probe offers only `X25519MLKEM768` and prints the agreed curve. quic-go never becomes a dependency of the backend module.
@@ -184,3 +190,5 @@ Release: v0.7.0 ships as planned without this; this goes into v0.8.0.
 12. The EG 1.7 block is built now and removed when EG 1.7 leaves the supported list.
 13. The HTTP/3 check is a quic-go probe in its own module, run on the EG 1.10.1 arm, with "may not apply" wording as the fallback.
 14. Ships in v0.8.0; v0.7.0 goes out without it.
+15. The help text and docs state that HTTP/3 ignores the curve list and is post-quantum by default on EG 1.10 (probe result).
+16. After a save that returns warnings, the settings page stays open and shows them, instead of navigating to the domain page.
