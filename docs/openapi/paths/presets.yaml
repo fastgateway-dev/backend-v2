@@ -99,6 +99,8 @@ presets_{presetId}:
               $ref: '../schemas/preset.yaml#/PermissionPreset'
       '400':
         $ref: '../components/responses.yaml#/BadRequest'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
   delete:
     tags: [Permission Presets]

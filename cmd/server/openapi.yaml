@@ -2362,6 +2362,8 @@ paths:
                 $ref: '#/components/schemas/PermissionPreset'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
     delete:
       tags:
         - Permission Presets
@@ -2452,6 +2454,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DomainTemplate'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags:
         - Domain Templates
@@ -2475,6 +2479,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DomainTemplate'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           description: The cluster rejected the new settings. Nothing was saved and the previous settings stay in place.
         '502':
@@ -2492,6 +2498,8 @@ paths:
       responses:
         '204':
           description: Domain template deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           description: Domains or streams still use the template
           content:
@@ -2518,6 +2526,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DomainTemplateManifests'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/domain-templates/{domainTemplateId}/domains:
     get:
       tags:
@@ -2541,6 +2551,8 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Domain'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/domain-templates/{domainTemplateId}/entrypoint:
     get:
       tags:
@@ -2618,6 +2630,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DomainTemplatePreviewResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/namespaces:
     get:
       tags:
@@ -2677,6 +2691,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectNamespace'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       tags:
         - Project Namespaces
@@ -2700,6 +2716,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectNamespace'
+        '404':
+          $ref: '#/components/responses/NotFound'
     delete:
       tags:
         - Project Namespaces
@@ -2713,6 +2731,8 @@ paths:
       responses:
         '204':
           description: Namespace removed
+        '404':
+          $ref: '#/components/responses/NotFound'
         '502':
           $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/namespaces/{namespaceId}/ensure-reference-grant:
@@ -5581,6 +5601,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/client-approvals/{approvalId}/stages/{stageId}/reject:
     post:
       tags:
@@ -5612,6 +5634,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/approvals:
     get:
       tags:
@@ -5728,6 +5752,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/approvals/{approvalId}/stages/{stageId}/reject:
     post:
       tags:
@@ -5759,6 +5785,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/approvals/{approvalId}/comments:
     get:
       tags:
@@ -5777,6 +5805,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CommentList'
+        '404':
+          $ref: '#/components/responses/NotFound'
     post:
       tags:
         - Approvals
@@ -5820,6 +5850,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AIReviewResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           description: AI review already exists
           content:
@@ -5858,6 +5890,8 @@ paths:
                 $ref: '#/components/schemas/Approval'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /projects/{projectId}/approval-policies:
     get:
       tags:

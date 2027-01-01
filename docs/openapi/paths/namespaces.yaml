@@ -56,6 +56,8 @@ namespaces_{id}:
           application/json:
             schema:
               $ref: '../schemas/namespace.yaml#/ProjectNamespace'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
   patch:
     tags: [Project Namespaces]
@@ -79,6 +81,8 @@ namespaces_{id}:
           application/json:
             schema:
               $ref: '../schemas/namespace.yaml#/ProjectNamespace'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
 
   delete:
     tags: [Project Namespaces]
@@ -92,6 +96,8 @@ namespaces_{id}:
     responses:
       '204':
         description: Namespace removed
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
       '502':
         $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 

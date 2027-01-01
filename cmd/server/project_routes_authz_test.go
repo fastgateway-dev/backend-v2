@@ -46,6 +46,9 @@ type projectRouteFixture struct {
 	routeRepo      *mocks.MockRouteRepository
 	attachmentRepo *mocks.MockClientAttachmentRepository
 	templateRepo   *mocks.MockDomainTemplateRepository
+	namespaceRepo  *mocks.MockProjectNamespaceRepository
+	presetRepo     *mocks.MockPresetRepository
+	approvalRepo   *mocks.MockUnifiedApprovalRepository
 }
 
 func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
@@ -76,12 +79,18 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	routeRepo := new(mocks.MockRouteRepository)
 	attachmentRepo := new(mocks.MockClientAttachmentRepository)
 	templateRepo := new(mocks.MockDomainTemplateRepository)
+	namespaceRepo := new(mocks.MockProjectNamespaceRepository)
+	presetRepo := new(mocks.MockPresetRepository)
+	approvalRepo := new(mocks.MockUnifiedApprovalRepository)
 
 	deps := RouterDeps{
 		AuthMiddleware:            middleware.NewAuthMiddleware(authService),
 		PermChecker:               middleware.NewPermissionChecker(projectRepo, teamRepo),
 		DomainScope:               middleware.RequireDomainScope(domainRepo, routeRepo, attachmentRepo),
 		TemplateScope:             middleware.RequireTemplateScope(templateRepo),
+		NamespaceScope:            middleware.RequireNamespaceScope(namespaceRepo),
+		PresetScope:               middleware.RequirePresetScope(presetRepo),
+		ApprovalScope:             middleware.RequireApprovalScope(approvalRepo),
 		AuthHandler:               &handlers.AuthHandler{},
 		SignInHandler:             &handlers.SignInHandler{},
 		SSOHandler:                &handlers.SSOHandler{},
@@ -123,7 +132,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		projectRepo: projectRepo, teamRepo: teamRepo, projectService: projectService,
 		user: user, auditHandler: deps.AuditHandler,
 		domainRepo: domainRepo, routeRepo: routeRepo, attachmentRepo: attachmentRepo,
-		templateRepo: templateRepo,
+		templateRepo: templateRepo, namespaceRepo: namespaceRepo, presetRepo: presetRepo, approvalRepo: approvalRepo,
 	}
 }
 

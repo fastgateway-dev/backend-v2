@@ -548,6 +548,9 @@ func main() {
 		DomainEntrypointHandler:   domainEntrypointHandler,
 		DomainScope:               middleware.RequireDomainScope(domainRepo, routeRepo, clientAttachmentRepo),
 		TemplateScope:             middleware.RequireTemplateScope(domainTemplateRepo),
+		NamespaceScope:            middleware.RequireNamespaceScope(projectNamespaceRepo),
+		PresetScope:               middleware.RequirePresetScope(presetRepo),
+		ApprovalScope:             middleware.RequireApprovalScope(approvalRepo),
 		StreamHandler:             streamHandler,
 		TopologyHandler:           topologyHandler,
 		OpenAPIImportHandler:      openapiImportHandler,
@@ -608,9 +611,12 @@ type RouterDeps struct {
 	// DomainScope checks that :domainId, :routeId and :attachmentId in a
 	// domain-scoped path belong to the project (middleware.RequireDomainScope).
 	DomainScope gin.HandlerFunc
-	// TemplateScope checks that :domainTemplateId belongs to the project
-	// (middleware.RequireTemplateScope).
-	TemplateScope gin.HandlerFunc
+	// These check that the resource ID in a path belongs to the project
+	// (internal/middleware/project_scope.go).
+	TemplateScope  gin.HandlerFunc
+	NamespaceScope gin.HandlerFunc
+	PresetScope    gin.HandlerFunc
+	ApprovalScope  gin.HandlerFunc
 
 	AuthHandler               *handlers.AuthHandler
 	SignInHandler             *handlers.SignInHandler
@@ -951,7 +957,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Permission Presets (Owner or Project Admin only)
 				presets := projects.Group("/:projectId/presets")
-				presets.Use(deps.PermChecker.RequireTeamAccess())
+				presets.Use(deps.PermChecker.RequireTeamAccess(), deps.PresetScope)
 				{
 					presets.GET("", deps.PresetHandler.List)
 					presets.POST("", deps.PresetHandler.Create)
@@ -985,7 +991,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Project Namespaces - managed namespaces for cross-namespace routing
 				projectNamespaces := projects.Group("/:projectId/namespaces")
-				projectNamespaces.Use(deps.PermChecker.RequireProjectAccess())
+				projectNamespaces.Use(deps.PermChecker.RequireProjectAccess(), deps.NamespaceScope)
 				{
 					projectNamespaces.GET("", deps.ProjectNamespaceHandler.List)
 					projectNamespaces.POST("", deps.ProjectNamespaceHandler.Create) // Permission check in handler
@@ -1135,7 +1141,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Approvals (list: Owner/Admin/Approver, approve/reject: Owner/Admin/Approver)
 				approvals := projects.Group("/:projectId/approvals")
-				approvals.Use(deps.PermChecker.RequireApprovalAccess())
+				approvals.Use(deps.PermChecker.RequireApprovalAccess(), deps.ApprovalScope)
 				{
 					approvals.GET("", deps.ApprovalHandler.List)
 					approvals.GET("/:approvalId", deps.ApprovalHandler.Get)
@@ -1152,7 +1158,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Client Attachment Approvals (any project member can view; approve/reject permission checked in service layer)
 				clientApprovals := projects.Group("/:projectId/client-approvals")
-				clientApprovals.Use(deps.PermChecker.RequireProjectAccess())
+				clientApprovals.Use(deps.PermChecker.RequireProjectAccess(), deps.ApprovalScope)
 				{
 					clientApprovals.GET("", deps.ClientAttachmentHandler.ListClientApprovals)
 					clientApprovals.GET("/:approvalId", deps.ClientAttachmentHandler.GetClientApproval)
