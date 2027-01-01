@@ -1,9 +1,12 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	migratepg "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -17,7 +20,7 @@ import (
 // Connect establishes a connection to the PostgreSQL database
 func Connect(databaseURL string) (*gorm.DB, error) {
 	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Info),
+		Logger: newLogger(log.New(os.Stdout, "\r\n", log.LstdFlags)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
@@ -34,6 +37,26 @@ func Connect(databaseURL string) (*gorm.DB, error) {
 	sqlDB.SetMaxOpenConns(100)
 
 	return db, nil
+}
+
+// Scan, unlike every other call, writes the SQL with a recorder of GORM's own
+// before our logger gets it, so ParameterizedQueries does not reach it. GORM has
+// only this variable for it.
+func init() {
+	logger.RecorderParamsFilter = func(_ context.Context, sql string, _ ...any) (string, []any) {
+		return sql, nil
+	}
+}
+
+// newLogger logs every statement, and marks those that fail or are slow. The
+// values are left out, because they can be password hashes and other secrets.
+func newLogger(w logger.Writer) logger.Interface {
+	return logger.New(w, logger.Config{
+		SlowThreshold:        200 * time.Millisecond,
+		LogLevel:             logger.Info,
+		Colorful:             true,
+		ParameterizedQueries: true,
+	})
 }
 
 // RunMigrations runs database migrations

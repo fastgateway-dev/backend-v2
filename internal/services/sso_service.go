@@ -6,13 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
 	oidc "github.com/coreos/go-oidc/v3/oidc"
-	"github.com/google/uuid"
 	"golang.org/x/oauth2"
+	"gorm.io/gorm"
 
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/crypto"
@@ -26,19 +27,24 @@ type SSOPublicConfig struct {
 	ProviderName   string   `json:"providerName"`
 	ForceSSO       bool     `json:"forceSSO"`
 	AllowedDomains []string `json:"allowedDomains"`
+	// ProxyJWTEnabled says only that JWT sign-in is on. This is public, so it
+	// names no provider, issuer or header.
+	ProxyJWTEnabled bool `json:"proxyJwtEnabled"`
 }
 
-// SSOConfigInput is the input for updating SSO config
+// SSOConfigInput is the input for saving the OIDC settings.
 type SSOConfigInput struct {
-	ProviderName   string   `json:"providerName" binding:"required"`
-	IssuerURL      string   `json:"issuerUrl" binding:"required"`
-	ClientID       string   `json:"clientId" binding:"required"`
-	ClientSecret   string   `json:"clientSecret" binding:"required"`
-	Scopes         []string `json:"scopes"`
-	AllowedDomains []string `json:"allowedDomains"`
-	AllowedEmails  []string `json:"allowedEmails"`
-	AutoRegister   bool     `json:"autoRegister"`
-	ForceSSO       bool     `json:"forceSSO"`
+	Enabled      *bool    `json:"enabled"` // on when missing
+	ProviderName string   `json:"providerName" binding:"required"`
+	IssuerURL    string   `json:"issuerUrl" binding:"required"`
+	ClientID     string   `json:"clientId" binding:"required"`
+	ClientSecret string   `json:"clientSecret"` // blank keeps the stored one, for the same issuer only
+	Scopes       []string `json:"scopes"`
+}
+
+// ChangesClientSecret reports whether the input has a new client secret.
+func (in SSOConfigInput) ChangesClientSecret() bool {
+	return strings.TrimSpace(in.ClientSecret) != ""
 }
 
 // SSOCallbackResult is returned after a successful SSO callback
@@ -46,6 +52,10 @@ type SSOCallbackResult struct {
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
 	IsNewUser    bool   `json:"isNewUser"`
+
+	// For the audit log.
+	User         *models.User `json:"-"`
+	ProviderName string       `json:"-"`
 }
 
 // ssoState represents an in-memory OAuth2 state entry with expiry
@@ -74,12 +84,11 @@ type BaseURLProvider interface {
 
 // SSOService handles SSO/OIDC operations
 type SSOService struct {
-	ssoConfigRepo   repository.SSOConfigRepositoryInterface
-	userRepo        repository.UserRepositoryInterface
-	teamRepo        repository.TeamRepositoryInterface
-	emailInviteRepo repository.TeamEmailInviteRepositoryInterface
-	config          *config.Config
-	settings        BaseURLProvider
+	ssoConfigRepo repository.SSOConfigRepositoryInterface
+	userRepo      repository.UserRepositoryInterface
+	accounts      *SignInAccounts
+	config        *config.Config
+	settings      BaseURLProvider
 
 	// tokens mints the token pair returned by a successful SSO callback.
 	tokens TokenIssuer
@@ -94,11 +103,10 @@ type SSOService struct {
 // SetTokenGenerator and SetSystemSettingsService, and two nil-guards existed
 // to tolerate the ones that might not have been called.
 type SSOServiceDeps struct {
-	SSOConfigRepo   repository.SSOConfigRepositoryInterface
-	UserRepo        repository.UserRepositoryInterface
-	TeamRepo        repository.TeamRepositoryInterface
-	EmailInviteRepo repository.TeamEmailInviteRepositoryInterface
-	Config          *config.Config
+	SSOConfigRepo repository.SSOConfigRepositoryInterface
+	UserRepo      repository.UserRepositoryInterface
+	Accounts      *SignInAccounts
+	Config        *config.Config
 
 	// Tokens mints the token pair a successful SSO callback returns.
 	// *AuthService satisfies it; see TokenIssuer.
@@ -121,11 +129,8 @@ func NewSSOService(deps SSOServiceDeps) *SSOService {
 	if deps.UserRepo == nil {
 		missing = append(missing, "UserRepo")
 	}
-	if deps.TeamRepo == nil {
-		missing = append(missing, "TeamRepo")
-	}
-	if deps.EmailInviteRepo == nil {
-		missing = append(missing, "EmailInviteRepo")
+	if deps.Accounts == nil {
+		missing = append(missing, "Accounts")
 	}
 	if deps.Config == nil {
 		missing = append(missing, "Config")
@@ -141,14 +146,13 @@ func NewSSOService(deps SSOServiceDeps) *SSOService {
 	}
 
 	s := &SSOService{
-		ssoConfigRepo:   deps.SSOConfigRepo,
-		userRepo:        deps.UserRepo,
-		teamRepo:        deps.TeamRepo,
-		emailInviteRepo: deps.EmailInviteRepo,
-		config:          deps.Config,
-		tokens:          deps.Tokens,
-		settings:        deps.Settings,
-		states:          make(map[string]*ssoState),
+		ssoConfigRepo: deps.SSOConfigRepo,
+		userRepo:      deps.UserRepo,
+		accounts:      deps.Accounts,
+		config:        deps.Config,
+		tokens:        deps.Tokens,
+		settings:      deps.Settings,
+		states:        make(map[string]*ssoState),
 	}
 
 	// Start state cleanup goroutine
@@ -159,10 +163,13 @@ func NewSSOService(deps SSOServiceDeps) *SSOService {
 
 // GetPublicConfig returns the SSO configuration for the login page (no secrets)
 func (s *SSOService) GetPublicConfig() (*SSOPublicConfig, error) {
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
+	cfg, err := readSignInSettings(s.ssoConfigRepo)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// No config row yet - return disabled
 		return &SSOPublicConfig{Enabled: false}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	return &SSOPublicConfig{
@@ -170,79 +177,95 @@ func (s *SSOService) GetPublicConfig() (*SSOPublicConfig, error) {
 		ProviderName:   cfg.ProviderName,
 		ForceSSO:       cfg.ForceSSO,
 		AllowedDomains: cfg.AllowedDomains,
+
+		ProxyJWTEnabled: cfg.JWTEnabled,
 	}, nil
 }
 
-// GetConfig returns the full SSO configuration for admin display
+// GetConfig returns the stored settings. Their JSON has only the OIDC ones.
 func (s *SSOService) GetConfig() (*models.SSOConfig, error) {
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
-		return nil, fmt.Errorf("SSO configuration not found")
-	}
-
-	return cfg, nil
+	return readSignInSettings(s.ssoConfigRepo)
 }
 
-// UpdateConfig updates the SSO configuration (encrypts client secret)
+// UpdateConfig saves the OIDC settings and returns them as saved. A wrong value
+// gives an *InvalidSettingError; any other error is for the log only.
 func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, error) {
-	// Validate base URL is set and uses HTTPS (required for SSO callback)
-	baseURL := s.settings.GetBaseURL()
-	if baseURL == "" {
-		return nil, fmt.Errorf("SSO requires a base URL to be configured in System Settings")
+	enabled := input.Enabled == nil || *input.Enabled
+	if enabled {
+		// The identity provider sends people back to the base URL.
+		baseURL := s.settings.GetBaseURL()
+		if baseURL == "" {
+			return nil, invalidSetting("SSO requires a base URL to be configured in System Settings")
+		}
+		if !strings.HasPrefix(baseURL, "https://") {
+			return nil, invalidSetting("SSO requires an HTTPS base URL (current: %s). Update in System Settings", baseURL)
+		}
 	}
-	if !strings.HasPrefix(baseURL, "https://") {
-		return nil, fmt.Errorf("SSO requires an HTTPS base URL (current: %s). Update in System Settings", baseURL)
+	input.IssuerURL = strings.TrimSpace(input.IssuerURL)
+	if input.IssuerURL == "" {
+		return nil, invalidSetting("issuerUrl is required")
+	}
+	// The lengths are those of the columns in migration 000017.
+	for _, field := range []struct {
+		name, value string
+		maxLength   int
+	}{
+		{"providerName", input.ProviderName, 255},
+		{"issuerUrl", input.IssuerURL, 500},
+		{"clientId", input.ClientID, 255},
+	} {
+		if err := checkText(field.name, field.value, field.maxLength); err != nil {
+			return nil, err
+		}
+	}
+	for i, scope := range input.Scopes {
+		if err := checkVisible(fmt.Sprintf("scopes[%d]", i), scope); err != nil {
+			return nil, err
+		}
+	}
+	// Other hidden characters could be part of a secret.
+	if strings.ContainsRune(input.ClientSecret, 0) {
+		return nil, invalidSetting("clientSecret must not have a NUL character")
 	}
 
-	// Encrypt the client secret
-	encryptedSecret, err := crypto.Encrypt(input.ClientSecret, s.config.EncryptionKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt client secret: %w", err)
+	cfg := &models.SSOConfig{
+		Enabled:      enabled,
+		ProviderName: input.ProviderName,
+		IssuerURL:    input.IssuerURL,
+		ClientID:     input.ClientID,
+		Scopes:       input.Scopes,
 	}
-
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
-		return nil, fmt.Errorf("SSO configuration not found")
-	}
-
-	cfg.ProviderName = input.ProviderName
-	cfg.IssuerURL = input.IssuerURL
-	cfg.ClientID = input.ClientID
-	cfg.ClientSecretEncrypted = encryptedSecret
-	cfg.AutoRegister = input.AutoRegister
-	cfg.ForceSSO = input.ForceSSO
-	cfg.Enabled = true
-
-	if len(input.Scopes) > 0 {
-		cfg.Scopes = input.Scopes
-	} else {
+	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = []string{"openid", "email", "profile"}
 	}
-
-	if input.AllowedDomains != nil {
-		cfg.AllowedDomains = input.AllowedDomains
+	// Without a new one, the secret stays empty and the stored one is kept.
+	if input.ChangesClientSecret() {
+		encrypted, err := crypto.Encrypt(input.ClientSecret, s.config.EncryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt the client secret: %w", err)
+		}
+		cfg.ClientSecretEncrypted = encrypted
 	}
 
-	if input.AllowedEmails != nil {
-		cfg.AllowedEmails = input.AllowedEmails
+	saved, err := s.ssoConfigRepo.UpdateOIDC(cfg, mustEndForcedSessions)
+	if errors.Is(err, repository.ErrNoClientSecret) {
+		return nil, invalidSetting("clientSecret is required")
 	}
-
-	if err := s.ssoConfigRepo.Update(cfg); err != nil {
-		return nil, fmt.Errorf("failed to save SSO configuration: %w", err)
+	if errors.Is(err, repository.ErrIssuerNeedsSecret) {
+		return nil, invalidSetting("clientSecret is required when issuerUrl changes")
 	}
-
-	return cfg, nil
+	if err != nil {
+		return nil, fmt.Errorf("save the OIDC settings: %w", err)
+	}
+	return saved, nil
 }
 
-// DisableSSO sets the SSO configuration to disabled
+// DisableSSO turns OIDC off and keeps its settings.
 func (s *SSOService) DisableSSO() error {
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
-		return fmt.Errorf("SSO configuration not found")
+	if err := s.ssoConfigRepo.DisableOIDC(mustEndForcedSessions); err != nil {
+		return fmt.Errorf("turn OIDC off: %w", err)
 	}
-
-	cfg.Enabled = false
-	return s.ssoConfigRepo.Update(cfg)
+	return nil
 }
 
 // GetAuthorizeURL builds the OIDC authorization URL for redirecting the user
@@ -282,6 +305,10 @@ func (s *SSOService) GetAuthorizeURL(callbackURL string) (string, error) {
 
 	return oauth2Config.AuthCodeURL(state), nil
 }
+
+// errSignInUnavailable is for a failure on our side. The login page shows the
+// error, so the cause goes only to the log.
+var errSignInUnavailable = errors.New("can't sign you in right now, try again")
 
 // HandleCallback handles the OIDC callback after the user authenticates
 func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackURL string) (*SSOCallbackResult, error) {
@@ -339,7 +366,6 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		Sub           string `json:"sub"`
 		Email         string `json:"email"`
 		EmailVerified any    `json:"email_verified"`
-		Name          string `json:"name"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("failed to parse ID token claims: %w", err)
@@ -349,61 +375,50 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		return nil, errors.New("email claim is required but not present in ID token")
 	}
 
+	// Accounts are also found by sub, so everyone without one would share an
+	// account.
+	if claims.Sub == "" {
+		return nil, errors.New("sub claim is required but not present in ID token")
+	}
+
 	// Accounts are linked by email, so an unverified one could take over
 	// another person's account.
 	if emailExplicitlyUnverified(claims.EmailVerified) {
 		return nil, errors.New("the identity provider has not verified this email address")
 	}
 
-	// Check allowed domains
-	if len(cfg.AllowedDomains) > 0 {
-		emailDomain := emailDomain(claims.Email)
-		allowed := false
-		for _, domain := range cfg.AllowedDomains {
-			if strings.EqualFold(emailDomain, domain) {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return nil, fmt.Errorf("email domain %q is not allowed", emailDomain)
-		}
-	}
-
-	// Check allowed emails (AND logic with domain check)
-	if len(cfg.AllowedEmails) > 0 {
-		allowed := false
-		for _, email := range cfg.AllowedEmails {
-			if strings.EqualFold(claims.Email, email) {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return nil, fmt.Errorf("email %q is not in the allowed list", claims.Email)
-		}
-	}
-
-	// Find or create user
-	user, isNew, err := s.findOrCreateUser(cfg, claims.Sub, claims.Email, claims.Name)
-	if err != nil {
+	if err := checkSignInPolicy(cfg, claims.Email); err != nil {
 		return nil, err
 	}
 
-	if !user.IsActive {
-		return nil, errors.New("user account is disabled")
+	user, isNew, err := s.findOrCreateUser(cfg, claims.Sub, claims.Email)
+	if err != nil {
+		var denied *SignInDeniedError
+		if errors.As(err, &denied) {
+			return nil, denied
+		}
+		log.Printf("OIDC sign-in failed: %v", err)
+		return nil, errSignInUnavailable
 	}
 
 	// Generate tokens.
 	accessToken, refreshToken, err := s.tokens.GenerateTokensForUser(user)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate tokens: %w", err)
+		log.Printf("OIDC sign-in failed: generate tokens: %v", err)
+		if isNew {
+			// A failed sign-in has no audit entry, so this is the only trace of
+			// the new account.
+			log.Printf("An OIDC sign-in created user %s, but then failed", user.ID)
+		}
+		return nil, errSignInUnavailable
 	}
 
 	return &SSOCallbackResult{
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		IsNewUser:    isNew,
+		User:         user,
+		ProviderName: cfg.ProviderName,
 	}, nil
 }
 
@@ -420,70 +435,46 @@ func emailExplicitlyUnverified(claim any) bool {
 	return false
 }
 
-// findOrCreateUser finds an existing user or creates a new one based on OIDC claims.
-// Priority: 1) by provider_subject, 2) by email (link accounts), 3) create new
-func (s *SSOService) findOrCreateUser(cfg *models.SSOConfig, sub, email, name string) (*models.User, bool, error) {
-	// 1. Try to find by provider subject
+// findOrCreateUser returns the account to sign in, and whether it is new. It
+// looks for the provider subject, then for the email, and then creates an
+// account if the policy allows it. An account found by email is linked to the
+// subject. A *SignInDeniedError means the person may not sign in.
+func (s *SSOService) findOrCreateUser(cfg *models.SSOConfig, sub, email string) (*models.User, bool, error) {
 	user, err := s.userRepo.GetByProviderSubject(sub)
-	if err == nil {
-		// Found by provider subject - update email/name if changed
-		return user, false, nil
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, fmt.Errorf("find the account by provider subject: %w", err)
+	}
+	linked := err == nil
+
+	created := false
+	if !linked {
+		user, err = s.accounts.Find(email)
+		if err != nil {
+			return nil, false, err
+		}
+		if user == nil {
+			if !cfg.AutoRegister {
+				return nil, false, errNoAccount
+			}
+			user, created, err = s.accounts.Register(email, "oidc", &sub)
+			if err != nil {
+				return nil, false, err
+			}
+		}
 	}
 
-	// 2. Try to find by email (link existing local account to SSO)
-	user, err = s.userRepo.GetByEmail(email)
-	if err == nil {
-		// Link existing account to SSO provider
+	if !user.IsActive {
+		return nil, false, errAccountDisabled
+	}
+
+	if !linked && !created {
 		user.AuthProvider = "oidc"
 		user.ProviderSubject = &sub
 		if err := s.userRepo.Update(user); err != nil {
-			return nil, false, fmt.Errorf("failed to link SSO to existing account: %w", err)
+			return nil, false, fmt.Errorf("link the account to OIDC: %w", err)
 		}
-		return user, false, nil
 	}
-
-	// 3. Create new user if auto-register is enabled
-	if !cfg.AutoRegister {
-		return nil, false, errors.New("account not found and auto-registration is disabled")
-	}
-
-	// Generate a unique username from email prefix
-	username := generateUsernameFromEmail(email)
-
-	newUser := &models.User{
-		ID:              uuid.New(),
-		Username:        username,
-		Email:           email,
-		Role:            models.UserRoleUser,
-		IsActive:        true,
-		AuthProvider:    "oidc",
-		ProviderSubject: &sub,
-	}
-
-	if err := s.userRepo.Create(newUser); err != nil {
-		return nil, false, fmt.Errorf("failed to create SSO user: %w", err)
-	}
-
-	// Process pending email invites for the new user
-	s.processEmailInvites(newUser)
-
-	return newUser, true, nil
-}
-
-// processEmailInvites checks for pending team email invites and adds the user to those teams
-func (s *SSOService) processEmailInvites(user *models.User) {
-	invites, err := s.emailInviteRepo.GetByEmail(user.Email)
-	if err != nil || len(invites) == 0 {
-		return
-	}
-
-	for _, invite := range invites {
-		// Add user to the team
-		_ = s.teamRepo.AddMember(invite.TeamID, user.ID)
-	}
-
-	// Delete all processed invites for this email
-	_ = s.emailInviteRepo.DeleteByEmail(user.Email)
+	return user, created, nil
 }
 
 // ForceSSOPolicy answers "must this user authenticate through SSO?" from the
@@ -524,7 +515,8 @@ func (s *SSOService) ShouldForceSSO(email string, role models.UserRole) bool {
 }
 
 // shouldForceSSO is the single implementation behind both ShouldForceSSO
-// methods.
+// methods. When the settings can't be read, it returns true for everyone but
+// owners: a database failure must not open password sign-in.
 func shouldForceSSO(ssoConfigRepo repository.SSOConfigRepositoryInterface, email string, role models.UserRole) bool {
 	// Owners are always exempt
 	if role == models.UserRoleOwner {
@@ -532,23 +524,19 @@ func shouldForceSSO(ssoConfigRepo repository.SSOConfigRepositoryInterface, email
 	}
 
 	cfg, err := ssoConfigRepo.Get()
-	if err != nil || !cfg.Enabled || !cfg.ForceSSO {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false
+	}
+	if err != nil {
+		log.Printf("Password sign-in refused: failed to read the Force SSO setting: %v", err)
+		return true
+	}
+	if !forceSSOActive(cfg) {
 		return false
 	}
 
-	// If allowed domains are configured, only force SSO for matching domains
-	if len(cfg.AllowedDomains) > 0 {
-		domain := emailDomain(email)
-		for _, allowed := range cfg.AllowedDomains {
-			if strings.EqualFold(domain, allowed) {
-				return true
-			}
-		}
-		return false
-	}
-
-	// No domain restrictions - force SSO for all non-owner users
-	return true
+	// Without allowed domains, it covers every non-owner.
+	return len(cfg.AllowedDomains) == 0 || inDomains(email, cfg.AllowedDomains)
 }
 
 // generateState creates a cryptographically random state parameter and stores it
@@ -602,15 +590,6 @@ func (s *SSOService) cleanupStates() {
 		}
 		s.statesMu.Unlock()
 	}
-}
-
-// emailDomain extracts the domain part from an email address
-func emailDomain(email string) string {
-	parts := strings.SplitN(email, "@", 2)
-	if len(parts) != 2 {
-		return ""
-	}
-	return parts[1]
 }
 
 // generateUsernameFromEmail creates a username from an email address.

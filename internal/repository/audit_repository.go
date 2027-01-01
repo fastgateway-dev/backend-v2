@@ -23,12 +23,21 @@ func (r *AuditLogRepository) Create(log *models.AuditLog) error {
 	return r.db.Create(log).Error
 }
 
-// ListByProjectID lists audit logs for a project with pagination and filters
-func (r *AuditLogRepository) ListByProjectID(projectID uuid.UUID, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
-	var logs []models.AuditLog
-	var total int64
+// auditScope selects which entries a query reads. Every query takes exactly one,
+// and a project scope holds a project ID by value, so a missing ID matches
+// nothing rather than every project.
+type auditScope func(*gorm.DB) *gorm.DB
 
-	query := r.db.Model(&models.AuditLog{}).Where("project_id = ?", projectID)
+func inProject(projectID uuid.UUID) auditScope {
+	return func(db *gorm.DB) *gorm.DB { return db.Where("project_id = ?", projectID) }
+}
+
+// withoutProject selects the system audit log: entries that never had a project,
+// such as sign-ins, and those of deleted projects.
+func withoutProject(db *gorm.DB) *gorm.DB { return db.Where("project_id IS NULL") }
+
+func (r *AuditLogRepository) filtered(scope auditScope, resourceType, action string, userID *uuid.UUID) *gorm.DB {
+	query := scope(r.db.Model(&models.AuditLog{}))
 
 	if resourceType != "" {
 		query = query.Where("resource_type = ?", resourceType)
@@ -41,6 +50,15 @@ func (r *AuditLogRepository) ListByProjectID(projectID uuid.UUID, page, limit in
 	if userID != nil {
 		query = query.Where("user_id = ?", *userID)
 	}
+
+	return query
+}
+
+func (r *AuditLogRepository) list(scope auditScope, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
+	var logs []models.AuditLog
+	var total int64
+
+	query := r.filtered(scope, resourceType, action, userID)
 
 	err := query.Count(&total).Error
 	if err != nil {
@@ -56,25 +74,10 @@ func (r *AuditLogRepository) ListByProjectID(projectID uuid.UUID, page, limit in
 	return logs, total, nil
 }
 
-// ExportByProjectID returns all matching audit logs for a project (no pagination)
-func (r *AuditLogRepository) ExportByProjectID(projectID uuid.UUID, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
+func (r *AuditLogRepository) export(scope auditScope, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
 	var logs []models.AuditLog
 
-	query := r.db.Model(&models.AuditLog{}).Where("project_id = ?", projectID)
-
-	if resourceType != "" {
-		query = query.Where("resource_type = ?", resourceType)
-	}
-
-	if action != "" {
-		query = query.Where("action = ?", action)
-	}
-
-	if userID != nil {
-		query = query.Where("user_id = ?", *userID)
-	}
-
-	err := query.Order("created_at DESC").Find(&logs).Error
+	err := r.filtered(scope, resourceType, action, userID).Order("created_at DESC").Find(&logs).Error
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +85,44 @@ func (r *AuditLogRepository) ExportByProjectID(projectID uuid.UUID, resourceType
 	return logs, nil
 }
 
+// ListByProjectID lists audit logs for a project with pagination and filters
+func (r *AuditLogRepository) ListByProjectID(projectID uuid.UUID, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
+	return r.list(inProject(projectID), page, limit, resourceType, action, userID)
+}
+
+// ListSystem lists the audit logs that have no project, with pagination and filters
+func (r *AuditLogRepository) ListSystem(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
+	return r.list(withoutProject, page, limit, resourceType, action, userID)
+}
+
+// ExportByProjectID returns all matching audit logs for a project (no pagination)
+func (r *AuditLogRepository) ExportByProjectID(projectID uuid.UUID, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
+	return r.export(inProject(projectID), resourceType, action, userID)
+}
+
+// ExportSystem returns all matching audit logs that have no project (no pagination)
+func (r *AuditLogRepository) ExportSystem(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
+	return r.export(withoutProject, resourceType, action, userID)
+}
+
+// olderThan is the SQL condition for entries past the given age.
+func olderThan(days int) string {
+	return fmt.Sprintf("created_at < NOW() - INTERVAL '%d days'", days)
+}
+
 // DeleteOlderThan deletes audit logs older than the specified number of days for a project
 func (r *AuditLogRepository) DeleteOlderThan(projectID uuid.UUID, days int) (int64, error) {
-	result := r.db.Where("project_id = ? AND created_at < NOW() - INTERVAL '"+fmt.Sprintf("%d", days)+" days'", projectID).Delete(&models.AuditLog{})
+	result := r.db.Where("project_id = ? AND "+olderThan(days), projectID).Delete(&models.AuditLog{})
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
+}
+
+// DeleteSystemOlderThan deletes audit logs older than the specified number of
+// days that have no project. It never deletes an entry of a project.
+func (r *AuditLogRepository) DeleteSystemOlderThan(days int) (int64, error) {
+	result := r.db.Where("project_id IS NULL AND " + olderThan(days)).Delete(&models.AuditLog{})
 	if result.Error != nil {
 		return 0, result.Error
 	}

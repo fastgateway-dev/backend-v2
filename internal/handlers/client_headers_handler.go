@@ -90,7 +90,8 @@ func (h *ClientHandler) AddHeader(c *gin.Context) {
 		"client",
 		&clientID,
 		client.Name,
-		map[string]interface{}{"headerName": input.Name, "values": input.Values},
+		// The values are left out: one may be a shared secret.
+		map[string]interface{}{"headerName": input.Name, "valueCount": len(input.Values)},
 		c.ClientIP(),
 		c.Request.UserAgent(),
 	)

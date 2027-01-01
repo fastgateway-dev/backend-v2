@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/ai"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/google/uuid"
@@ -42,19 +44,22 @@ type AuditServiceInterface interface {
 	ListByProjectID(projectID uuid.UUID, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
 	ExportByProjectID(projectID uuid.UUID, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
 	CleanupOlderThan(projectID uuid.UUID, days int) (int64, error)
+	ListSystem(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
+	ExportSystem(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
+	CleanupSystemOlderThan(days int) (int64, error)
 }
 
 // AuthServiceInterface defines the public methods of AuthService
 type AuthServiceInterface interface {
 	Login(username, password string) (*services.LoginResponse, error)
-	RefreshToken(refreshToken string) (*services.LoginResponse, error)
+	RefreshToken(ctx context.Context, refreshToken string, h http.Header) (*services.LoginResponse, error)
 	ValidateToken(tokenString string) (*models.User, error)
 	ValidateAPIToken(tokenString string) (*models.User, error)
 	CreateAPIToken(userID uuid.UUID, name string, expiresAt *time.Time) (*models.APIToken, string, error)
 	ListAPITokens(userID uuid.UUID) ([]models.APIToken, error)
 	CountAPITokens(userID uuid.UUID) (int64, error)
 	RevokeAPIToken(tokenID, userID uuid.UUID) error
-	ChangePassword(userID uuid.UUID, currentPassword, newPassword string) (*services.LoginResponse, error)
+	ChangePassword(ctx context.Context, userID uuid.UUID, currentPassword, newPassword, refreshToken string, h http.Header) (*services.LoginResponse, error)
 	RevokeSessions(userID uuid.UUID) error
 	GenerateTokensForUser(user *models.User) (accessToken, refreshToken string, err error)
 }
@@ -360,6 +365,21 @@ type RouteVersionServiceInterface interface {
 	Rollback(routeID uuid.UUID, targetVersion int, submittedBy uuid.UUID) (*models.Route, error)
 }
 
+// ProxyJWTServiceInterface defines the public methods of ProxyJWTService
+type ProxyJWTServiceInterface interface {
+	SignIn(ctx context.Context, h http.Header) (*services.ProxySignIn, error)
+}
+
+// SignInSettingsServiceInterface defines the public methods of
+// SignInSettingsService
+type SignInSettingsServiceInterface interface {
+	GetPolicy() (*services.SignInPolicyView, error)
+	UpdatePolicy(in services.SignInPolicyInput) (*services.SignInPolicyView, error)
+	GetJWT() (*services.JWTSettings, error)
+	UpdateJWT(in services.JWTSettingsInput) (*services.JWTSettings, error)
+	TestJWT(ctx context.Context, h http.Header, p services.JWTProviderInput) (*proxyjwt.ProbeResult, error)
+}
+
 // SSOServiceInterface defines the public methods of SSOService
 type SSOServiceInterface interface {
 	GetPublicConfig() (*services.SSOPublicConfig, error)
@@ -455,6 +475,7 @@ var _ ProjectServiceInterface = (*services.ProjectService)(nil)
 var _ RouteHandlerService = (*services.RouteService)(nil)
 var _ RouteApprovalReader = (*services.RouteService)(nil)
 var _ RouteVersionServiceInterface = (*services.RouteVersionService)(nil)
+var _ ProxyJWTServiceInterface = (*services.ProxyJWTService)(nil)
 var _ SSOServiceInterface = (*services.SSOService)(nil)
 var _ SystemSettingsServiceInterface = (*services.SystemSettingsService)(nil)
 var _ TeamEmailInviteServiceInterface = (*services.TeamEmailInviteService)(nil)

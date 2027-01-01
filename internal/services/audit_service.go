@@ -1,6 +1,8 @@
 package services
 
 import (
+	"strings"
+
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/google/uuid"
@@ -13,12 +15,17 @@ type AuditService struct {
 
 // NewAuditService creates a new audit service
 func NewAuditService(auditRepo repository.AuditLogRepositoryInterface) *AuditService {
+	if auditRepo == nil {
+		panic("services.NewAuditService: missing required dependency: AuditLogRepository")
+	}
 	return &AuditService{
 		auditRepo: auditRepo,
 	}
 }
 
-// LogAction logs an action
+// LogAction logs an action. Postgres refuses text that is not UTF-8, so the
+// User-Agent, which the client chooses, is repaired: a strange one must not keep
+// an action out of the log.
 func (s *AuditService) LogAction(
 	projectID *uuid.UUID,
 	user *models.User,
@@ -48,7 +55,7 @@ func (s *AuditService) LogAction(
 		ResourceName: resourceName,
 		Details:      details,
 		IPAddress:    ipAddress,
-		UserAgent:    userAgent,
+		UserAgent:    strings.ToValidUTF8(userAgent, "\uFFFD"),
 	}
 
 	return s.auditRepo.Create(log)
@@ -76,4 +83,27 @@ func (s *AuditService) ExportByProjectID(
 // CleanupOlderThan deletes audit logs older than the specified number of days
 func (s *AuditService) CleanupOlderThan(projectID uuid.UUID, days int) (int64, error) {
 	return s.auditRepo.DeleteOlderThan(projectID, days)
+}
+
+// ListSystem lists the audit logs that have no project
+func (s *AuditService) ListSystem(
+	page, limit int,
+	resourceType, action string,
+	userID *uuid.UUID,
+) ([]models.AuditLog, int64, error) {
+	return s.auditRepo.ListSystem(page, limit, resourceType, action, userID)
+}
+
+// ExportSystem returns all matching audit logs that have no project (no pagination)
+func (s *AuditService) ExportSystem(
+	resourceType, action string,
+	userID *uuid.UUID,
+) ([]models.AuditLog, error) {
+	return s.auditRepo.ExportSystem(resourceType, action, userID)
+}
+
+// CleanupSystemOlderThan deletes audit logs without a project that are older than
+// the specified number of days
+func (s *AuditService) CleanupSystemOlderThan(days int) (int64, error) {
+	return s.auditRepo.DeleteSystemOlderThan(days)
 }

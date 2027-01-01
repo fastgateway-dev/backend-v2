@@ -126,6 +126,8 @@ func TestAuditHandler_Cleanup_Success(t *testing.T) {
 
 	projectID := uuid.New()
 	mockAudit.On("CleanupOlderThan", projectID, 30).Return(int64(15), nil)
+	mockAudit.On("LogAction", &projectID, (*models.User)(nil), "delete", "audit_log", (*uuid.UUID)(nil), "",
+		mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 	body, _ := json.Marshal(map[string]int{"days": 30})
 	w := httptest.NewRecorder()

@@ -10,6 +10,12 @@ sso-public-config:
           application/json:
             schema:
               $ref: '../schemas/sso.yaml#/SSOPublicConfig'
+      '500':
+        description: The settings could not be read; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
 
 sso-authorize:
   get:
@@ -78,9 +84,23 @@ sso-settings:
               $ref: '../schemas/sso.yaml#/SSOConfig'
       '401':
         $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be read; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
   put:
     tags: [SSO]
     summary: Update SSO configuration (Owner only)
+    description: |
+      Saves the OIDC settings only. A body with `allowedDomains`,
+      `allowedEmails`, `autoRegister` or `forceSSO` is refused, because these
+      have moved to `PUT /settings/sign-in/policy`. Turning OIDC on while Force
+      SSO is set signs out everyone it covers. A new `issuerUrl` needs the
+      `clientSecret` again, because the stored one was given for the old issuer.
     operationId: updateSSOConfig
     security:
       - bearerAuth: []
@@ -101,6 +121,14 @@ sso-settings:
         $ref: '../components/responses.yaml#/BadRequest'
       '401':
         $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be saved; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
   delete:
     tags: [SSO]
     summary: Disable SSO (Owner only)
@@ -120,3 +148,169 @@ sso-settings:
                   example: SSO disabled
       '401':
         $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be saved; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+
+sign-in-policy:
+  get:
+    tags: [SSO]
+    summary: Get the sign-in policy (Owner only)
+    operationId: getSignInPolicy
+    security:
+      - bearerAuth: []
+    responses:
+      '200':
+        description: The sign-in policy
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sso.yaml#/SignInPolicy'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be read; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+  put:
+    tags: [SSO]
+    summary: Save the sign-in policy (Owner only)
+    description: |
+      Replaces the whole policy. A missing field is an error, because reading a
+      missing allowlist as empty would let everyone in. Entries are trimmed and
+      blank ones dropped; a list with only blank entries is an error. So is an
+      entry that is not a domain or not one plain email address, or that has
+      control or invisible characters. Such errors name the entry, counted from
+      0, such as `allowedDomains[2] must be a domain such as example.com`. When
+      Force SSO becomes active, or its domains change while it is, everyone it
+      covers is signed out.
+    operationId: updateSignInPolicy
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/sso.yaml#/SignInPolicyInput'
+    responses:
+      '200':
+        description: The policy as saved
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sso.yaml#/SignInPolicy'
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be saved; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+
+sign-in-jwt:
+  get:
+    tags: [SSO]
+    summary: Get the JWT sign-in settings (Owner only)
+    operationId: getSignInJWT
+    security:
+      - bearerAuth: []
+    responses:
+      '200':
+        description: The JWT sign-in settings
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sso.yaml#/JWTSettings'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be read; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+  put:
+    tags: [SSO]
+    summary: Save the JWT sign-in settings (Owner only)
+    description: |
+      Replaces the switch and the whole provider list, so both fields are
+      required; an empty list is valid only when `enabled` is false. Errors name
+      the entry, counted from 0, such as `providers[2].issuer is required`.
+      Turning JWT sign-in on while Force SSO is set signs out everyone it
+      covers.
+    operationId: updateSignInJWT
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/sso.yaml#/JWTSettings'
+    responses:
+      '200':
+        description: The settings as saved, with defaults filled in
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sso.yaml#/JWTSettings'
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '500':
+        description: The settings could not be saved; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+
+sign-in-jwt-test:
+  post:
+    tags: [SSO]
+    summary: Test a JWT provider (Owner only)
+    description: |
+      Fetches the provider's keys afresh and checks the JWT on this request
+      with them. The provider need not be saved, and nothing is saved. A check
+      that fails is a 200 with its name. The JWT is never returned.
+    operationId: testSignInJWT
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/sso.yaml#/JWTProvider'
+    responses:
+      '200':
+        description: How the provider's settings work out on this request
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/sso.yaml#/JWTProbeResult'
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'

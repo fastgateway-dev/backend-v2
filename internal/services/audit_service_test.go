@@ -37,6 +37,19 @@ func TestAuditService_LogAction_WithUser(t *testing.T) {
 	assert.Equal(t, "route", log.ResourceType)
 }
 
+// Postgres refuses text that is not UTF-8. Without a repair, a person could
+// keep their actions out of the audit log with a strange User-Agent.
+func TestAuditService_LogAction_RepairsTheUserAgent(t *testing.T) {
+	repo := mocks.NewMockAuditLogRepository(t)
+	repo.On("Create", mock.MatchedBy(func(entry *models.AuditLog) bool {
+		return entry.UserAgent == "bad\uFFFD agent"
+	})).Return(nil).Once()
+
+	err := services.NewAuditService(repo).LogAction(nil, nil, "sign_in", "user", nil, "", nil, "", "bad\xff agent")
+
+	assert.NoError(t, err)
+}
+
 func TestAuditService_LogAction_NilUser(t *testing.T) {
 	mockRepo := new(mocks.MockAuditLogRepository)
 	svc := services.NewAuditService(mockRepo)

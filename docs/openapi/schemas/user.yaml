@@ -16,7 +16,7 @@ User:
       type: boolean
     authProvider:
       type: string
-      description: How the user authenticates (e.g., local, sso)
+      description: How the user authenticates (local, oidc, jwt)
     providerSubject:
       type: string
       nullable: true

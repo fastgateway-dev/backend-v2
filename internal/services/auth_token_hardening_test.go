@@ -1,6 +1,7 @@
 package services_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func TestAuthService_AccessTokenCannotRefresh(t *testing.T) {
 	require.NoError(t, err)
 	repo.On("GetByID", user.ID).Return(user, nil).Maybe()
 
-	resp, err := svc.RefreshToken(access)
+	resp, err := svc.RefreshToken(context.Background(), access, nil)
 
 	assert.Nil(t, resp)
 	assert.EqualError(t, err, "invalid refresh token")
@@ -74,7 +75,7 @@ func TestAuthService_LegacyTokenWithoutTypeIsRejected(t *testing.T) {
 	_, err := svc.ValidateToken(legacy)
 	assert.EqualError(t, err, "invalid token")
 
-	_, err = svc.RefreshToken(legacy)
+	_, err = svc.RefreshToken(context.Background(), legacy, nil)
 	assert.EqualError(t, err, "invalid refresh token")
 }
 
@@ -110,7 +111,7 @@ func TestAuthService_RevokedVersionEndsAccessAndRefresh(t *testing.T) {
 	_, err = svc.ValidateToken(access)
 	assert.EqualError(t, err, "token revoked")
 
-	resp, err := svc.RefreshToken(refresh)
+	resp, err := svc.RefreshToken(context.Background(), refresh, nil)
 	assert.Nil(t, resp)
 	assert.EqualError(t, err, "token revoked")
 }
@@ -126,7 +127,7 @@ func TestAuthService_CurrentVersionStillWorks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, user.ID, got.ID)
 
-	resp, err := svc.RefreshToken(refresh)
+	resp, err := svc.RefreshToken(context.Background(), refresh, nil)
 	require.NoError(t, err)
 	assert.NotEmpty(t, resp.AccessToken)
 	assert.NotEmpty(t, resp.RefreshToken)
@@ -147,20 +148,15 @@ func TestAuthService_ChangePasswordRevokesOldTokensAndIssuesNew(t *testing.T) {
 	hash, _ := services.HashPassword("old-password")
 	user := activeUser(2)
 	user.PasswordHash = &hash
-	oldAccess, _, err := svc.GenerateTokensForUser(user)
+	oldAccess, oldRefresh, err := svc.GenerateTokensForUser(user)
 	require.NoError(t, err)
 
-	var order []string
 	repo.On("GetByID", user.ID).Return(user, nil).Once()
-	repo.On("Update", mock.AnythingOfType("*models.User")).
-		Run(func(mock.Arguments) { order = append(order, "update") }).Return(nil).Once()
-	repo.On("BumpTokenVersion", user.ID).
-		Run(func(mock.Arguments) { order = append(order, "bump") }).Return(3, nil).Once()
+	repo.On("ChangePassword", user, mock.Anything).Return(3, nil).Once()
 
-	resp, err := svc.ChangePassword(user.ID, "old-password", "new-password-123")
+	resp, err := svc.ChangePassword(context.Background(), user.ID, "old-password", "new-password-123", oldRefresh, nil)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"update", "bump"}, order)
 	require.NotNil(t, resp)
 
 	// New tokens carry the new version; the old access token does not.
@@ -170,7 +166,7 @@ func TestAuthService_ChangePasswordRevokesOldTokensAndIssuesNew(t *testing.T) {
 
 	_, err = svc.ValidateToken(resp.AccessToken)
 	assert.NoError(t, err)
-	_, err = svc.RefreshToken(resp.RefreshToken)
+	_, err = svc.RefreshToken(context.Background(), resp.RefreshToken, nil)
 	assert.NoError(t, err)
 	_, err = svc.ValidateToken(oldAccess)
 	assert.EqualError(t, err, "token revoked")

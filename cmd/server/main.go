@@ -17,6 +17,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/leaderlock"
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
@@ -112,21 +113,28 @@ func main() {
 	// be a construction cycle. It needs only the SSO config repository, so it
 	// can be built before either service and both dependencies stay required.
 	ssoForcePolicy := services.NewForceSSOPolicy(ssoConfigRepo)
+	// One verifier for the whole process: it caches the proxies' keys and
+	// limits how often they are fetched.
+	proxyVerifier := proxyjwt.NewVerifier()
+	proxyAuthenticator := services.NewProxyJWTAuthenticator(ssoConfigRepo, proxyVerifier)
 	authService := services.NewAuthService(services.AuthServiceDeps{
-		UserRepo:     userRepo,
-		APITokenRepo: apiTokenRepo,
-		Config:       cfg,
-		SSO:          ssoForcePolicy,
-		Settings:     systemSettingsService,
+		UserRepo:      userRepo,
+		APITokenRepo:  apiTokenRepo,
+		Config:        cfg,
+		SSO:           ssoForcePolicy,
+		Settings:      systemSettingsService,
+		ProxySessions: proxyAuthenticator,
 	})
+	signInAccounts := services.NewSignInAccounts(userRepo, teamRepo, emailInviteRepo)
+	proxyJWTService := services.NewProxyJWTService(proxyAuthenticator, signInAccounts, authService)
+	signInSettingsService := services.NewSignInSettingsService(ssoConfigRepo, userRepo, proxyVerifier)
 	ssoService := services.NewSSOService(services.SSOServiceDeps{
-		SSOConfigRepo:   ssoConfigRepo,
-		UserRepo:        userRepo,
-		TeamRepo:        teamRepo,
-		EmailInviteRepo: emailInviteRepo,
-		Config:          cfg,
-		Tokens:          authService,
-		Settings:        systemSettingsService,
+		SSOConfigRepo: ssoConfigRepo,
+		UserRepo:      userRepo,
+		Accounts:      signInAccounts,
+		Config:        cfg,
+		Tokens:        authService,
+		Settings:      systemSettingsService,
 	})
 	userService := services.NewUserService(userRepo)
 
@@ -294,7 +302,8 @@ func main() {
 	permChecker := middleware.NewPermissionChecker(projectRepo, teamRepo)
 
 	// Initialize handlers
-	authHandler := handlers.NewAuthHandler(authService)
+	authHandler := handlers.NewAuthHandler(authService, auditService)
+	signInHandler := handlers.NewSignInHandler(proxyJWTService, signInSettingsService, auditService)
 	userHandler := handlers.NewUserHandler(userService, auditService)
 	projectHandler := handlers.NewProjectHandler(projectService, auditService, k8sService, capabilityService)
 	metricsService := services.NewMetricsService(projectRepo, routeRepo, domainRepo, cfg)
@@ -489,7 +498,7 @@ func main() {
 	if len(cfg.CORSAllowedOrigins) > 0 {
 		frontendURL = cfg.CORSAllowedOrigins[0]
 	}
-	ssoHandler := handlers.NewSSOHandler(ssoService, systemSettingsService, frontendURL)
+	ssoHandler := handlers.NewSSOHandler(ssoService, systemSettingsService, auditService, frontendURL)
 
 	// Initialize AI handler
 	aiHandler := handlers.NewAIHandler(aiService, approvalService, domainService)
@@ -508,6 +517,7 @@ func main() {
 		AuthMiddleware:            authMiddleware,
 		PermChecker:               permChecker,
 		AuthHandler:               authHandler,
+		SignInHandler:             signInHandler,
 		SSOHandler:                ssoHandler,
 		DocsHandler:               docsHandler,
 		UserHandler:               userHandler,
@@ -583,6 +593,7 @@ type RouterDeps struct {
 	PermChecker    *middleware.PermissionChecker
 
 	AuthHandler               *handlers.AuthHandler
+	SignInHandler             *handlers.SignInHandler
 	SSOHandler                *handlers.SSOHandler
 	DocsHandler               *handlers.DocsHandler
 	UserHandler               *handlers.UserHandler
@@ -642,6 +653,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 		auth := v1.Group("/auth")
 		{
 			auth.POST("/login", deps.AuthHandler.Login)
+			auth.POST("/proxy-jwt", deps.SignInHandler.ProxyJWT)
 			auth.POST("/refresh", deps.AuthHandler.RefreshToken)
 
 			// SSO routes (public - no auth required)
@@ -699,6 +711,27 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 				ssoSettings.GET("", deps.SSOHandler.GetConfig)
 				ssoSettings.PUT("", deps.SSOHandler.UpdateConfig)
 				ssoSettings.DELETE("", deps.SSOHandler.DisableSSO)
+			}
+
+			// Sign-in policy and JWT sign-in settings (Owner only)
+			signInSettings := protected.Group("/settings/sign-in")
+			signInSettings.Use(deps.AuthMiddleware.RequireRole("owner"))
+			{
+				signInSettings.GET("/policy", deps.SignInHandler.GetPolicy)
+				signInSettings.PUT("/policy", deps.SignInHandler.UpdatePolicy)
+				signInSettings.GET("/jwt", deps.SignInHandler.GetJWT)
+				signInSettings.PUT("/jwt", deps.SignInHandler.UpdateJWT)
+				signInSettings.POST("/jwt/test", deps.SignInHandler.TestJWT)
+			}
+
+			// System audit log: the entries without a project, such as
+			// sign-ins and those of deleted projects (Owner only)
+			systemAudit := protected.Group("/settings/audit")
+			systemAudit.Use(deps.AuthMiddleware.RequireRole("owner"))
+			{
+				systemAudit.GET("", deps.AuditHandler.ListSystem)
+				systemAudit.GET("/export", deps.AuditHandler.ExportSystem)
+				systemAudit.DELETE("/cleanup", deps.AuditHandler.CleanupSystem)
 			}
 
 			// System settings (Owner only)

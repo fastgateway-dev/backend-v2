@@ -40,6 +40,8 @@ type projectRouteFixture struct {
 	projectRepo    *mocks.MockProjectRepository
 	teamRepo       *mocks.MockTeamRepository
 	projectService *mocks.MockProjectService
+	user           *models.User
+	auditHandler   *handlers.AuditHandler
 }
 
 func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
@@ -49,11 +51,12 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	userRepo := new(mocks.MockUserRepository)
 	userRepo.On("GetByID", user.ID).Return(user, nil).Maybe()
 	authService := services.NewAuthService(services.AuthServiceDeps{
-		UserRepo:     userRepo,
-		APITokenRepo: new(mocks.MockAPITokenRepository),
-		Config:       &config.Config{JWTSecret: "project-route-authz-test-secret"},
-		SSO:          noForcedSSO{},
-		Settings:     fixedTokenExpiry{},
+		UserRepo:      userRepo,
+		APITokenRepo:  new(mocks.MockAPITokenRepository),
+		Config:        &config.Config{JWTSecret: "project-route-authz-test-secret"},
+		SSO:           noForcedSSO{},
+		Settings:      fixedTokenExpiry{},
+		ProxySessions: new(mocks.MockProxySessionChecker),
 	})
 	token, _, err := authService.GenerateTokensForUser(user)
 	require.NoError(t, err)
@@ -69,6 +72,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		AuthMiddleware:            middleware.NewAuthMiddleware(authService),
 		PermChecker:               middleware.NewPermissionChecker(projectRepo, teamRepo),
 		AuthHandler:               &handlers.AuthHandler{},
+		SignInHandler:             &handlers.SignInHandler{},
 		SSOHandler:                &handlers.SSOHandler{},
 		DocsHandler:               &handlers.DocsHandler{},
 		UserHandler:               &handlers.UserHandler{},
@@ -105,6 +109,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	return &projectRouteFixture{
 		router: setupRouter(deps), token: token, projectID: uuid.New(),
 		projectRepo: projectRepo, teamRepo: teamRepo, projectService: projectService,
+		user: user, auditHandler: deps.AuditHandler,
 	}
 }
 

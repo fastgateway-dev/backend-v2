@@ -6,10 +6,12 @@ package mocks
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/ai"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/fastgateway-dev/backend-v2/internal/services/clients"
@@ -3522,6 +3524,66 @@ func (_c *MockAuditService_CleanupOlderThan_Call) RunAndReturn(run func(projectI
 	return _c
 }
 
+// CleanupSystemOlderThan provides a mock function for the type MockAuditService
+func (_mock *MockAuditService) CleanupSystemOlderThan(days int) (int64, error) {
+	ret := _mock.Called(days)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CleanupSystemOlderThan")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int) (int64, error)); ok {
+		return returnFunc(days)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int) int64); ok {
+		r0 = returnFunc(days)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(int) error); ok {
+		r1 = returnFunc(days)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAuditService_CleanupSystemOlderThan_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CleanupSystemOlderThan'
+type MockAuditService_CleanupSystemOlderThan_Call struct {
+	*mock.Call
+}
+
+// CleanupSystemOlderThan is a helper method to define mock.On call
+//   - days int
+func (_e *MockAuditService_Expecter) CleanupSystemOlderThan(days any) *MockAuditService_CleanupSystemOlderThan_Call {
+	return &MockAuditService_CleanupSystemOlderThan_Call{Call: _e.mock.On("CleanupSystemOlderThan", days)}
+}
+
+func (_c *MockAuditService_CleanupSystemOlderThan_Call) Run(run func(days int)) *MockAuditService_CleanupSystemOlderThan_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int
+		if args[0] != nil {
+			arg0 = args[0].(int)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuditService_CleanupSystemOlderThan_Call) Return(n int64, err error) *MockAuditService_CleanupSystemOlderThan_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockAuditService_CleanupSystemOlderThan_Call) RunAndReturn(run func(days int) (int64, error)) *MockAuditService_CleanupSystemOlderThan_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ExportByProjectID provides a mock function for the type MockAuditService
 func (_mock *MockAuditService) ExportByProjectID(projectID uuid.UUID, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
 	ret := _mock.Called(projectID, resourceType, action, userID)
@@ -3598,6 +3660,80 @@ func (_c *MockAuditService_ExportByProjectID_Call) Return(auditLogs []models.Aud
 }
 
 func (_c *MockAuditService_ExportByProjectID_Call) RunAndReturn(run func(projectID uuid.UUID, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error)) *MockAuditService_ExportByProjectID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ExportSystem provides a mock function for the type MockAuditService
+func (_mock *MockAuditService) ExportSystem(resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
+	ret := _mock.Called(resourceType, action, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ExportSystem")
+	}
+
+	var r0 []models.AuditLog
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, *uuid.UUID) ([]models.AuditLog, error)); ok {
+		return returnFunc(resourceType, action, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string, string, *uuid.UUID) []models.AuditLog); ok {
+		r0 = returnFunc(resourceType, action, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.AuditLog)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string, string, *uuid.UUID) error); ok {
+		r1 = returnFunc(resourceType, action, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAuditService_ExportSystem_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ExportSystem'
+type MockAuditService_ExportSystem_Call struct {
+	*mock.Call
+}
+
+// ExportSystem is a helper method to define mock.On call
+//   - resourceType string
+//   - action string
+//   - userID *uuid.UUID
+func (_e *MockAuditService_Expecter) ExportSystem(resourceType any, action any, userID any) *MockAuditService_ExportSystem_Call {
+	return &MockAuditService_ExportSystem_Call{Call: _e.mock.On("ExportSystem", resourceType, action, userID)}
+}
+
+func (_c *MockAuditService_ExportSystem_Call) Run(run func(resourceType string, action string, userID *uuid.UUID)) *MockAuditService_ExportSystem_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 *uuid.UUID
+		if args[2] != nil {
+			arg2 = args[2].(*uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuditService_ExportSystem_Call) Return(auditLogs []models.AuditLog, err error) *MockAuditService_ExportSystem_Call {
+	_c.Call.Return(auditLogs, err)
+	return _c
+}
+
+func (_c *MockAuditService_ExportSystem_Call) RunAndReturn(run func(resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, error)) *MockAuditService_ExportSystem_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3696,6 +3832,98 @@ func (_c *MockAuditService_ListByProjectID_Call) Return(auditLogs []models.Audit
 }
 
 func (_c *MockAuditService_ListByProjectID_Call) RunAndReturn(run func(projectID uuid.UUID, page int, limit int, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)) *MockAuditService_ListByProjectID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ListSystem provides a mock function for the type MockAuditService
+func (_mock *MockAuditService) ListSystem(page int, limit int, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
+	ret := _mock.Called(page, limit, resourceType, action, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListSystem")
+	}
+
+	var r0 []models.AuditLog
+	var r1 int64
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(int, int, string, string, *uuid.UUID) ([]models.AuditLog, int64, error)); ok {
+		return returnFunc(page, limit, resourceType, action, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int, int, string, string, *uuid.UUID) []models.AuditLog); ok {
+		r0 = returnFunc(page, limit, resourceType, action, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.AuditLog)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int, int, string, string, *uuid.UUID) int64); ok {
+		r1 = returnFunc(page, limit, resourceType, action, userID)
+	} else {
+		r1 = ret.Get(1).(int64)
+	}
+	if returnFunc, ok := ret.Get(2).(func(int, int, string, string, *uuid.UUID) error); ok {
+		r2 = returnFunc(page, limit, resourceType, action, userID)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockAuditService_ListSystem_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListSystem'
+type MockAuditService_ListSystem_Call struct {
+	*mock.Call
+}
+
+// ListSystem is a helper method to define mock.On call
+//   - page int
+//   - limit int
+//   - resourceType string
+//   - action string
+//   - userID *uuid.UUID
+func (_e *MockAuditService_Expecter) ListSystem(page any, limit any, resourceType any, action any, userID any) *MockAuditService_ListSystem_Call {
+	return &MockAuditService_ListSystem_Call{Call: _e.mock.On("ListSystem", page, limit, resourceType, action, userID)}
+}
+
+func (_c *MockAuditService_ListSystem_Call) Run(run func(page int, limit int, resourceType string, action string, userID *uuid.UUID)) *MockAuditService_ListSystem_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int
+		if args[0] != nil {
+			arg0 = args[0].(int)
+		}
+		var arg1 int
+		if args[1] != nil {
+			arg1 = args[1].(int)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 *uuid.UUID
+		if args[4] != nil {
+			arg4 = args[4].(*uuid.UUID)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuditService_ListSystem_Call) Return(auditLogs []models.AuditLog, n int64, err error) *MockAuditService_ListSystem_Call {
+	_c.Call.Return(auditLogs, n, err)
+	return _c
+}
+
+func (_c *MockAuditService_ListSystem_Call) RunAndReturn(run func(page int, limit int, resourceType string, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)) *MockAuditService_ListSystem_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3827,8 +4055,8 @@ func (_m *MockAuthService) EXPECT() *MockAuthService_Expecter {
 }
 
 // ChangePassword provides a mock function for the type MockAuthService
-func (_mock *MockAuthService) ChangePassword(userID uuid.UUID, currentPassword string, newPassword string) (*services.LoginResponse, error) {
-	ret := _mock.Called(userID, currentPassword, newPassword)
+func (_mock *MockAuthService) ChangePassword(ctx context.Context, userID uuid.UUID, currentPassword string, newPassword string, refreshToken string, h http.Header) (*services.LoginResponse, error) {
+	ret := _mock.Called(ctx, userID, currentPassword, newPassword, refreshToken, h)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ChangePassword")
@@ -3836,18 +4064,18 @@ func (_mock *MockAuthService) ChangePassword(userID uuid.UUID, currentPassword s
 
 	var r0 *services.LoginResponse
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string) (*services.LoginResponse, error)); ok {
-		return returnFunc(userID, currentPassword, newPassword)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string, string, string, http.Header) (*services.LoginResponse, error)); ok {
+		return returnFunc(ctx, userID, currentPassword, newPassword, refreshToken, h)
 	}
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string) *services.LoginResponse); ok {
-		r0 = returnFunc(userID, currentPassword, newPassword)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string, string, string, http.Header) *services.LoginResponse); ok {
+		r0 = returnFunc(ctx, userID, currentPassword, newPassword, refreshToken, h)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*services.LoginResponse)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(uuid.UUID, string, string) error); ok {
-		r1 = returnFunc(userID, currentPassword, newPassword)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, string, string, string, http.Header) error); ok {
+		r1 = returnFunc(ctx, userID, currentPassword, newPassword, refreshToken, h)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -3860,31 +4088,49 @@ type MockAuthService_ChangePassword_Call struct {
 }
 
 // ChangePassword is a helper method to define mock.On call
+//   - ctx context.Context
 //   - userID uuid.UUID
 //   - currentPassword string
 //   - newPassword string
-func (_e *MockAuthService_Expecter) ChangePassword(userID any, currentPassword any, newPassword any) *MockAuthService_ChangePassword_Call {
-	return &MockAuthService_ChangePassword_Call{Call: _e.mock.On("ChangePassword", userID, currentPassword, newPassword)}
+//   - refreshToken string
+//   - h http.Header
+func (_e *MockAuthService_Expecter) ChangePassword(ctx any, userID any, currentPassword any, newPassword any, refreshToken any, h any) *MockAuthService_ChangePassword_Call {
+	return &MockAuthService_ChangePassword_Call{Call: _e.mock.On("ChangePassword", ctx, userID, currentPassword, newPassword, refreshToken, h)}
 }
 
-func (_c *MockAuthService_ChangePassword_Call) Run(run func(userID uuid.UUID, currentPassword string, newPassword string)) *MockAuthService_ChangePassword_Call {
+func (_c *MockAuthService_ChangePassword_Call) Run(run func(ctx context.Context, userID uuid.UUID, currentPassword string, newPassword string, refreshToken string, h http.Header)) *MockAuthService_ChangePassword_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 uuid.UUID
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(uuid.UUID)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 uuid.UUID
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(uuid.UUID)
 		}
 		var arg2 string
 		if args[2] != nil {
 			arg2 = args[2].(string)
 		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		var arg5 http.Header
+		if args[5] != nil {
+			arg5 = args[5].(http.Header)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
+			arg4,
+			arg5,
 		)
 	})
 	return _c
@@ -3895,7 +4141,7 @@ func (_c *MockAuthService_ChangePassword_Call) Return(loginResponse *services.Lo
 	return _c
 }
 
-func (_c *MockAuthService_ChangePassword_Call) RunAndReturn(run func(userID uuid.UUID, currentPassword string, newPassword string) (*services.LoginResponse, error)) *MockAuthService_ChangePassword_Call {
+func (_c *MockAuthService_ChangePassword_Call) RunAndReturn(run func(ctx context.Context, userID uuid.UUID, currentPassword string, newPassword string, refreshToken string, h http.Header) (*services.LoginResponse, error)) *MockAuthService_ChangePassword_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4237,8 +4483,8 @@ func (_c *MockAuthService_Login_Call) RunAndReturn(run func(username string, pas
 }
 
 // RefreshToken provides a mock function for the type MockAuthService
-func (_mock *MockAuthService) RefreshToken(refreshToken string) (*services.LoginResponse, error) {
-	ret := _mock.Called(refreshToken)
+func (_mock *MockAuthService) RefreshToken(ctx context.Context, refreshToken string, h http.Header) (*services.LoginResponse, error) {
+	ret := _mock.Called(ctx, refreshToken, h)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RefreshToken")
@@ -4246,18 +4492,18 @@ func (_mock *MockAuthService) RefreshToken(refreshToken string) (*services.Login
 
 	var r0 *services.LoginResponse
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) (*services.LoginResponse, error)); ok {
-		return returnFunc(refreshToken)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, http.Header) (*services.LoginResponse, error)); ok {
+		return returnFunc(ctx, refreshToken, h)
 	}
-	if returnFunc, ok := ret.Get(0).(func(string) *services.LoginResponse); ok {
-		r0 = returnFunc(refreshToken)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, http.Header) *services.LoginResponse); ok {
+		r0 = returnFunc(ctx, refreshToken, h)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*services.LoginResponse)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(refreshToken)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, http.Header) error); ok {
+		r1 = returnFunc(ctx, refreshToken, h)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -4270,19 +4516,31 @@ type MockAuthService_RefreshToken_Call struct {
 }
 
 // RefreshToken is a helper method to define mock.On call
+//   - ctx context.Context
 //   - refreshToken string
-func (_e *MockAuthService_Expecter) RefreshToken(refreshToken any) *MockAuthService_RefreshToken_Call {
-	return &MockAuthService_RefreshToken_Call{Call: _e.mock.On("RefreshToken", refreshToken)}
+//   - h http.Header
+func (_e *MockAuthService_Expecter) RefreshToken(ctx any, refreshToken any, h any) *MockAuthService_RefreshToken_Call {
+	return &MockAuthService_RefreshToken_Call{Call: _e.mock.On("RefreshToken", ctx, refreshToken, h)}
 }
 
-func (_c *MockAuthService_RefreshToken_Call) Run(run func(refreshToken string)) *MockAuthService_RefreshToken_Call {
+func (_c *MockAuthService_RefreshToken_Call) Run(run func(ctx context.Context, refreshToken string, h http.Header)) *MockAuthService_RefreshToken_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(string)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 http.Header
+		if args[2] != nil {
+			arg2 = args[2].(http.Header)
 		}
 		run(
 			arg0,
+			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -4293,7 +4551,7 @@ func (_c *MockAuthService_RefreshToken_Call) Return(loginResponse *services.Logi
 	return _c
 }
 
-func (_c *MockAuthService_RefreshToken_Call) RunAndReturn(run func(refreshToken string) (*services.LoginResponse, error)) *MockAuthService_RefreshToken_Call {
+func (_c *MockAuthService_RefreshToken_Call) RunAndReturn(run func(ctx context.Context, refreshToken string, h http.Header) (*services.LoginResponse, error)) *MockAuthService_RefreshToken_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16629,6 +16887,436 @@ func (_c *MockRouteVersionService_Rollback_Call) Return(route *models.Route, err
 }
 
 func (_c *MockRouteVersionService_Rollback_Call) RunAndReturn(run func(routeID uuid.UUID, targetVersion int, submittedBy uuid.UUID) (*models.Route, error)) *MockRouteVersionService_Rollback_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockProxyJWTService creates a new instance of MockProxyJWTService. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockProxyJWTService(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockProxyJWTService {
+	mock := &MockProxyJWTService{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() { mock.AssertExpectations(t) })
+
+	return mock
+}
+
+// MockProxyJWTService is an autogenerated mock type for the ProxyJWTServiceInterface type
+type MockProxyJWTService struct {
+	mock.Mock
+}
+
+type MockProxyJWTService_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockProxyJWTService) EXPECT() *MockProxyJWTService_Expecter {
+	return &MockProxyJWTService_Expecter{mock: &_m.Mock}
+}
+
+// SignIn provides a mock function for the type MockProxyJWTService
+func (_mock *MockProxyJWTService) SignIn(ctx context.Context, h http.Header) (*services.ProxySignIn, error) {
+	ret := _mock.Called(ctx, h)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SignIn")
+	}
+
+	var r0 *services.ProxySignIn
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, http.Header) (*services.ProxySignIn, error)); ok {
+		return returnFunc(ctx, h)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, http.Header) *services.ProxySignIn); ok {
+		r0 = returnFunc(ctx, h)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*services.ProxySignIn)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, http.Header) error); ok {
+		r1 = returnFunc(ctx, h)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockProxyJWTService_SignIn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SignIn'
+type MockProxyJWTService_SignIn_Call struct {
+	*mock.Call
+}
+
+// SignIn is a helper method to define mock.On call
+//   - ctx context.Context
+//   - h http.Header
+func (_e *MockProxyJWTService_Expecter) SignIn(ctx any, h any) *MockProxyJWTService_SignIn_Call {
+	return &MockProxyJWTService_SignIn_Call{Call: _e.mock.On("SignIn", ctx, h)}
+}
+
+func (_c *MockProxyJWTService_SignIn_Call) Run(run func(ctx context.Context, h http.Header)) *MockProxyJWTService_SignIn_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 http.Header
+		if args[1] != nil {
+			arg1 = args[1].(http.Header)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockProxyJWTService_SignIn_Call) Return(proxySignIn *services.ProxySignIn, err error) *MockProxyJWTService_SignIn_Call {
+	_c.Call.Return(proxySignIn, err)
+	return _c
+}
+
+func (_c *MockProxyJWTService_SignIn_Call) RunAndReturn(run func(ctx context.Context, h http.Header) (*services.ProxySignIn, error)) *MockProxyJWTService_SignIn_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// NewMockSignInSettingsService creates a new instance of MockSignInSettingsService. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockSignInSettingsService(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockSignInSettingsService {
+	mock := &MockSignInSettingsService{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() { mock.AssertExpectations(t) })
+
+	return mock
+}
+
+// MockSignInSettingsService is an autogenerated mock type for the SignInSettingsServiceInterface type
+type MockSignInSettingsService struct {
+	mock.Mock
+}
+
+type MockSignInSettingsService_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockSignInSettingsService) EXPECT() *MockSignInSettingsService_Expecter {
+	return &MockSignInSettingsService_Expecter{mock: &_m.Mock}
+}
+
+// GetJWT provides a mock function for the type MockSignInSettingsService
+func (_mock *MockSignInSettingsService) GetJWT() (*services.JWTSettings, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetJWT")
+	}
+
+	var r0 *services.JWTSettings
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (*services.JWTSettings, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() *services.JWTSettings); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*services.JWTSettings)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSignInSettingsService_GetJWT_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetJWT'
+type MockSignInSettingsService_GetJWT_Call struct {
+	*mock.Call
+}
+
+// GetJWT is a helper method to define mock.On call
+func (_e *MockSignInSettingsService_Expecter) GetJWT() *MockSignInSettingsService_GetJWT_Call {
+	return &MockSignInSettingsService_GetJWT_Call{Call: _e.mock.On("GetJWT")}
+}
+
+func (_c *MockSignInSettingsService_GetJWT_Call) Run(run func()) *MockSignInSettingsService_GetJWT_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockSignInSettingsService_GetJWT_Call) Return(jWTSettings *services.JWTSettings, err error) *MockSignInSettingsService_GetJWT_Call {
+	_c.Call.Return(jWTSettings, err)
+	return _c
+}
+
+func (_c *MockSignInSettingsService_GetJWT_Call) RunAndReturn(run func() (*services.JWTSettings, error)) *MockSignInSettingsService_GetJWT_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetPolicy provides a mock function for the type MockSignInSettingsService
+func (_mock *MockSignInSettingsService) GetPolicy() (*services.SignInPolicyView, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPolicy")
+	}
+
+	var r0 *services.SignInPolicyView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (*services.SignInPolicyView, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() *services.SignInPolicyView); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*services.SignInPolicyView)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSignInSettingsService_GetPolicy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPolicy'
+type MockSignInSettingsService_GetPolicy_Call struct {
+	*mock.Call
+}
+
+// GetPolicy is a helper method to define mock.On call
+func (_e *MockSignInSettingsService_Expecter) GetPolicy() *MockSignInSettingsService_GetPolicy_Call {
+	return &MockSignInSettingsService_GetPolicy_Call{Call: _e.mock.On("GetPolicy")}
+}
+
+func (_c *MockSignInSettingsService_GetPolicy_Call) Run(run func()) *MockSignInSettingsService_GetPolicy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockSignInSettingsService_GetPolicy_Call) Return(signInPolicyView *services.SignInPolicyView, err error) *MockSignInSettingsService_GetPolicy_Call {
+	_c.Call.Return(signInPolicyView, err)
+	return _c
+}
+
+func (_c *MockSignInSettingsService_GetPolicy_Call) RunAndReturn(run func() (*services.SignInPolicyView, error)) *MockSignInSettingsService_GetPolicy_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// TestJWT provides a mock function for the type MockSignInSettingsService
+func (_mock *MockSignInSettingsService) TestJWT(ctx context.Context, h http.Header, p services.JWTProviderInput) (*proxyjwt.ProbeResult, error) {
+	ret := _mock.Called(ctx, h, p)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TestJWT")
+	}
+
+	var r0 *proxyjwt.ProbeResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, http.Header, services.JWTProviderInput) (*proxyjwt.ProbeResult, error)); ok {
+		return returnFunc(ctx, h, p)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, http.Header, services.JWTProviderInput) *proxyjwt.ProbeResult); ok {
+		r0 = returnFunc(ctx, h, p)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*proxyjwt.ProbeResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, http.Header, services.JWTProviderInput) error); ok {
+		r1 = returnFunc(ctx, h, p)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSignInSettingsService_TestJWT_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TestJWT'
+type MockSignInSettingsService_TestJWT_Call struct {
+	*mock.Call
+}
+
+// TestJWT is a helper method to define mock.On call
+//   - ctx context.Context
+//   - h http.Header
+//   - p services.JWTProviderInput
+func (_e *MockSignInSettingsService_Expecter) TestJWT(ctx any, h any, p any) *MockSignInSettingsService_TestJWT_Call {
+	return &MockSignInSettingsService_TestJWT_Call{Call: _e.mock.On("TestJWT", ctx, h, p)}
+}
+
+func (_c *MockSignInSettingsService_TestJWT_Call) Run(run func(ctx context.Context, h http.Header, p services.JWTProviderInput)) *MockSignInSettingsService_TestJWT_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 http.Header
+		if args[1] != nil {
+			arg1 = args[1].(http.Header)
+		}
+		var arg2 services.JWTProviderInput
+		if args[2] != nil {
+			arg2 = args[2].(services.JWTProviderInput)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSignInSettingsService_TestJWT_Call) Return(probeResult *proxyjwt.ProbeResult, err error) *MockSignInSettingsService_TestJWT_Call {
+	_c.Call.Return(probeResult, err)
+	return _c
+}
+
+func (_c *MockSignInSettingsService_TestJWT_Call) RunAndReturn(run func(ctx context.Context, h http.Header, p services.JWTProviderInput) (*proxyjwt.ProbeResult, error)) *MockSignInSettingsService_TestJWT_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateJWT provides a mock function for the type MockSignInSettingsService
+func (_mock *MockSignInSettingsService) UpdateJWT(in services.JWTSettingsInput) (*services.JWTSettings, error) {
+	ret := _mock.Called(in)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateJWT")
+	}
+
+	var r0 *services.JWTSettings
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(services.JWTSettingsInput) (*services.JWTSettings, error)); ok {
+		return returnFunc(in)
+	}
+	if returnFunc, ok := ret.Get(0).(func(services.JWTSettingsInput) *services.JWTSettings); ok {
+		r0 = returnFunc(in)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*services.JWTSettings)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(services.JWTSettingsInput) error); ok {
+		r1 = returnFunc(in)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSignInSettingsService_UpdateJWT_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateJWT'
+type MockSignInSettingsService_UpdateJWT_Call struct {
+	*mock.Call
+}
+
+// UpdateJWT is a helper method to define mock.On call
+//   - in services.JWTSettingsInput
+func (_e *MockSignInSettingsService_Expecter) UpdateJWT(in any) *MockSignInSettingsService_UpdateJWT_Call {
+	return &MockSignInSettingsService_UpdateJWT_Call{Call: _e.mock.On("UpdateJWT", in)}
+}
+
+func (_c *MockSignInSettingsService_UpdateJWT_Call) Run(run func(in services.JWTSettingsInput)) *MockSignInSettingsService_UpdateJWT_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 services.JWTSettingsInput
+		if args[0] != nil {
+			arg0 = args[0].(services.JWTSettingsInput)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSignInSettingsService_UpdateJWT_Call) Return(jWTSettings *services.JWTSettings, err error) *MockSignInSettingsService_UpdateJWT_Call {
+	_c.Call.Return(jWTSettings, err)
+	return _c
+}
+
+func (_c *MockSignInSettingsService_UpdateJWT_Call) RunAndReturn(run func(in services.JWTSettingsInput) (*services.JWTSettings, error)) *MockSignInSettingsService_UpdateJWT_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdatePolicy provides a mock function for the type MockSignInSettingsService
+func (_mock *MockSignInSettingsService) UpdatePolicy(in services.SignInPolicyInput) (*services.SignInPolicyView, error) {
+	ret := _mock.Called(in)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdatePolicy")
+	}
+
+	var r0 *services.SignInPolicyView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(services.SignInPolicyInput) (*services.SignInPolicyView, error)); ok {
+		return returnFunc(in)
+	}
+	if returnFunc, ok := ret.Get(0).(func(services.SignInPolicyInput) *services.SignInPolicyView); ok {
+		r0 = returnFunc(in)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*services.SignInPolicyView)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(services.SignInPolicyInput) error); ok {
+		r1 = returnFunc(in)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSignInSettingsService_UpdatePolicy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdatePolicy'
+type MockSignInSettingsService_UpdatePolicy_Call struct {
+	*mock.Call
+}
+
+// UpdatePolicy is a helper method to define mock.On call
+//   - in services.SignInPolicyInput
+func (_e *MockSignInSettingsService_Expecter) UpdatePolicy(in any) *MockSignInSettingsService_UpdatePolicy_Call {
+	return &MockSignInSettingsService_UpdatePolicy_Call{Call: _e.mock.On("UpdatePolicy", in)}
+}
+
+func (_c *MockSignInSettingsService_UpdatePolicy_Call) Run(run func(in services.SignInPolicyInput)) *MockSignInSettingsService_UpdatePolicy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 services.SignInPolicyInput
+		if args[0] != nil {
+			arg0 = args[0].(services.SignInPolicyInput)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSignInSettingsService_UpdatePolicy_Call) Return(signInPolicyView *services.SignInPolicyView, err error) *MockSignInSettingsService_UpdatePolicy_Call {
+	_c.Call.Return(signInPolicyView, err)
+	return _c
+}
+
+func (_c *MockSignInSettingsService_UpdatePolicy_Call) RunAndReturn(run func(in services.SignInPolicyInput) (*services.SignInPolicyView, error)) *MockSignInSettingsService_UpdatePolicy_Call {
 	_c.Call.Return(run)
 	return _c
 }

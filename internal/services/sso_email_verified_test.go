@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/crypto"
+	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/golang-jwt/jwt/v5"
@@ -93,12 +94,28 @@ func newFakeIdentityProvider(t *testing.T, clientID string, claims jwt.MapClaims
 	return server
 }
 
-func TestHandleCallback_EmailVerified(t *testing.T) {
-	const (
-		clientID    = "client-id"
-		callbackURL = "https://fastgateway.example.com/auth/sso/callback"
-	)
+// signInWithOIDC takes svc through a whole OIDC sign-in, with an identity
+// provider that returns claims. cfg needs only the sign-in policy.
+func signInWithOIDC(t *testing.T, svc *services.SSOService, ssoRepo *mocks.MockSSOConfigRepository, cfg models.SSOConfig, claims jwt.MapClaims) (*services.SSOCallbackResult, error) {
+	t.Helper()
+	const callbackURL = "https://fastgateway.example.com/auth/sso/callback"
 
+	secret, err := crypto.Encrypt("client-secret", "test-encryption-key-1234567890ab")
+	require.NoError(t, err)
+	cfg.Enabled = true
+	cfg.ClientID = "client-id"
+	cfg.ClientSecretEncrypted = secret
+	cfg.IssuerURL = newFakeIdentityProvider(t, cfg.ClientID, claims).URL
+	ssoRepo.On("Get").Return(&cfg, nil)
+
+	authorizeURL, err := svc.GetAuthorizeURL(callbackURL)
+	require.NoError(t, err)
+	parsed, err := url.Parse(authorizeURL)
+	require.NoError(t, err)
+	return svc.HandleCallback(context.Background(), "code", parsed.Query().Get("state"), callbackURL)
+}
+
+func TestHandleCallback_EmailVerified(t *testing.T) {
 	cases := []struct {
 		name    string
 		claims  jwt.MapClaims
@@ -116,34 +133,19 @@ func TestHandleCallback_EmailVerified(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.claims["sub"] = "subject-1"
 			tc.claims["email"] = "user@example.com"
-			idp := newFakeIdentityProvider(t, clientID, tc.claims)
-
 			svc, ssoRepo, userRepo, _, _ := newTestSSOService()
-			secret, err := crypto.Encrypt("client-secret", "test-encryption-key-1234567890ab")
-			require.NoError(t, err)
-			ssoRepo.On("Get").Return(&models.SSOConfig{
-				Enabled:               true,
-				IssuerURL:             idp.URL,
-				ClientID:              clientID,
-				ClientSecretEncrypted: secret,
-			}, nil)
 			if tc.wantErr == "" {
 				userRepo.On("GetByProviderSubject", "subject-1").
 					Return(&models.User{ID: uuid.New(), IsActive: true}, nil)
 			}
 
-			authorizeURL, err := svc.GetAuthorizeURL(callbackURL)
-			require.NoError(t, err)
-			parsed, err := url.Parse(authorizeURL)
-			require.NoError(t, err)
-
-			result, err := svc.HandleCallback(context.Background(), "code", parsed.Query().Get("state"), callbackURL)
+			result, err := signInWithOIDC(t, svc, ssoRepo, models.SSOConfig{}, tc.claims)
 
 			if tc.wantErr != "" {
 				assert.EqualError(t, err, tc.wantErr)
 				assert.Nil(t, result)
 				userRepo.AssertNotCalled(t, "GetByProviderSubject", mock.Anything)
-				userRepo.AssertNotCalled(t, "GetByEmail", mock.Anything)
+				userRepo.AssertNotCalled(t, "FindByEmailFold", mock.Anything)
 				return
 			}
 			require.NoError(t, err)

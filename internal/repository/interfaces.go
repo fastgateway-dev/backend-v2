@@ -53,6 +53,9 @@ type AuditLogRepositoryInterface interface {
 	ListByProjectID(projectID uuid.UUID, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
 	ExportByProjectID(projectID uuid.UUID, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
 	DeleteOlderThan(projectID uuid.UUID, days int) (int64, error)
+	ListSystem(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
+	ExportSystem(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
+	DeleteSystemOlderThan(days int) (int64, error)
 }
 
 // BackendTrafficPolicyRepositoryInterface defines the interface for backend traffic policy repository operations
@@ -321,7 +324,11 @@ type SecurityPolicyRepositoryInterface interface {
 // SSOConfigRepositoryInterface defines the interface for SSO config repository operations
 type SSOConfigRepositoryInterface interface {
 	Get() (*models.SSOConfig, error)
-	Update(config *models.SSOConfig) error
+	UpdateOIDC(cfg *models.SSOConfig, endForced func(before, after *models.SSOConfig) bool) (*models.SSOConfig, error)
+	DisableOIDC(endForced func(before, after *models.SSOConfig) bool) error
+	UpdatePolicy(p models.SignInPolicy, endForced func(before, after *models.SSOConfig) bool) error
+	ListJWTProviders() ([]models.SignInJWTProvider, error)
+	UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced func(before, after *models.SSOConfig) bool) error
 }
 
 // SystemSettingsRepositoryInterface defines the interface for system settings repository operations
@@ -336,7 +343,6 @@ type TeamEmailInviteRepositoryInterface interface {
 	GetByEmail(email string) ([]models.TeamEmailInvite, error)
 	ListByTeam(teamID uuid.UUID) ([]models.TeamEmailInvite, error)
 	Delete(id uuid.UUID) error
-	DeleteByEmail(email string) error
 	ListAll() ([]models.TeamEmailInvite, error)
 }
 
@@ -377,6 +383,9 @@ type UserRepositoryInterface interface {
 	GetByProviderSubject(subject string) (*models.User, error)
 	Count() (int, error)
 	BumpTokenVersion(id uuid.UUID) (int, error)
+	ChangePassword(user *models.User, newHash string) (int, error)
+	FindByEmailFold(email string) ([]models.User, error)
+	CountPasswordOwners() (int, error)
 }
 
 // WafPolicyRepositoryInterface defines the interface for WAF policy repository operations

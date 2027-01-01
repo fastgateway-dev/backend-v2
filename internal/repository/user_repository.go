@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"errors"
+
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -49,6 +51,14 @@ func (r *UserRepository) GetByEmail(email string) (*models.User, error) {
 		return nil, err
 	}
 	return &user, nil
+}
+
+// FindByEmailFold finds the users with an email, ignoring case. Emails are
+// unique only with their case, so there can be several.
+func (r *UserRepository) FindByEmailFold(email string) ([]models.User, error) {
+	var users []models.User
+	err := r.db.Where("lower(email) = lower(?)", email).Order("created_at, id").Find(&users).Error
+	return users, err
 }
 
 // List lists users with pagination
@@ -100,6 +110,32 @@ func (r *UserRepository) BumpTokenVersion(id uuid.UUID) (int, error) {
 	return version, nil
 }
 
+// ErrUserChanged means that a user is no longer as the caller read it, or is
+// inactive or gone.
+var ErrUserChanged = errors.New("the user has changed")
+
+// ChangePassword sets a user's password hash, revokes every token issued
+// before, and returns the new token version. It does so only while the account
+// is active and its password, token version and email are still those of user,
+// and returns ErrUserChanged otherwise. One statement does it all, so a change
+// that someone else makes at the same time is never overwritten.
+func (r *UserRepository) ChangePassword(user *models.User, newHash string) (int, error) {
+	var version int
+	res := r.db.Raw(`
+		UPDATE users SET password_hash = ?, token_version = token_version + 1, updated_at = now()
+		WHERE id = ? AND password_hash = ? AND token_version = ? AND email = ? AND is_active
+		RETURNING token_version`,
+		newHash, user.ID, user.PasswordHash, user.TokenVersion, user.Email,
+	).Scan(&version)
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return 0, ErrUserChanged
+	}
+	return version, nil
+}
+
 // Delete deletes a user
 func (r *UserRepository) Delete(id uuid.UUID) error {
 	return r.db.Delete(&models.User{}, "id = ?", id).Error
@@ -122,4 +158,14 @@ func (r *UserRepository) Count() (int, error) {
 		return 0, err
 	}
 	return int(count), nil
+}
+
+// CountPasswordOwners counts the owners who can sign in with a password: the
+// account is active, has a password and is not linked to OIDC.
+func (r *UserRepository) CountPasswordOwners() (int, error) {
+	var count int64
+	err := r.db.Model(&models.User{}).
+		Where("role = ? AND is_active AND password_hash <> '' AND auth_provider <> 'oidc'", models.UserRoleOwner).
+		Count(&count).Error
+	return int(count), err
 }
