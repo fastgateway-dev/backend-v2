@@ -27,6 +27,12 @@ login:
               $ref: '../schemas/auth.yaml#/LoginResponse'
       '401':
         $ref: '../components/responses.yaml#/Unauthorized'
+      '503':
+        description: The sign-in could not be checked, for example because the database is unavailable; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
 
 proxy-jwt:
   post:

@@ -135,6 +135,31 @@ func TestRefresh_FailureClearsCookie(t *testing.T) {
 	assert.Less(t, ck.MaxAge, 0)
 }
 
+func TestLogin_UnavailableIsNotAWrongPassword(t *testing.T) {
+	var logged bytes.Buffer
+	before := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(before)
+	mockAuth := new(mocks.MockAuthService)
+	// Without any set-up the audit mock panics: a failed check is no sign-in.
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
+	mockAuth.On("Login", "admin", "pass123").
+		Return(nil, fmt.Errorf("%w: find the user: %w", services.ErrSessionCheckUnavailable, errors.New("connection refused")))
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"pass123"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.Login(c)
+
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.JSONEq(t, `{"error":"can't check your sign-in right now, try again"}`, w.Body.String())
+	assert.Empty(t, w.Header().Values("Set-Cookie"))
+	assert.Contains(t, logged.String(), "Password sign-in check failed: ")
+	assert.Contains(t, logged.String(), "connection refused")
+	assert.NotContains(t, logged.String(), "pass123")
+}
+
 func TestRefresh_UnavailableKeepsCookie(t *testing.T) {
 	var logged bytes.Buffer
 	before := log.Writer()

@@ -141,6 +141,12 @@ paths:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: The sign-in could not be checked, for example because the database is unavailable; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/proxy-jwt:
     post:
       tags:
