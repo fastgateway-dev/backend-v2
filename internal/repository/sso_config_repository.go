@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"gorm.io/gorm"
@@ -11,6 +12,10 @@ import (
 // ErrNoClientSecret means that OIDC was saved without a client secret while
 // none is stored.
 var ErrNoClientSecret = errors.New("no client secret is stored")
+
+// ErrIssuerNeedsSecret means that OIDC was saved with another issuer but
+// without a client secret.
+var ErrIssuerNeedsSecret = errors.New("the client secret is for another issuer")
 
 // ssoConfigID is the id of the only sso_config row, inserted by migration
 // 000017.
@@ -39,7 +44,9 @@ func (r *SSOConfigRepository) Get() (*models.SSOConfig, error) {
 // UpdateOIDC saves the OIDC settings of cfg, ignores its other fields, and
 // returns the whole row as saved. An empty client secret keeps the stored one,
 // also when another save is changing it; with none stored, the error is
-// ErrNoClientSecret. For endForced, see save.
+// ErrNoClientSecret. A stored secret was given for the stored issuer, so an
+// empty one together with another issuer is ErrIssuerNeedsSecret. For endForced,
+// see save.
 func (r *SSOConfigRepository) UpdateOIDC(cfg *models.SSOConfig, endForced func(before, after *models.SSOConfig) bool) (*models.SSOConfig, error) {
 	columns := map[string]any{
 		"enabled":       cfg.Enabled,
@@ -51,9 +58,13 @@ func (r *SSOConfigRepository) UpdateOIDC(cfg *models.SSOConfig, endForced func(b
 	if cfg.ClientSecretEncrypted != "" {
 		columns["client_secret_encrypted"] = cfg.ClientSecretEncrypted
 	}
-	return r.save(columns, endForced, func(_ *gorm.DB, after *models.SSOConfig) error {
+	return r.save(columns, endForced, func(_ *gorm.DB, before, after *models.SSOConfig) error {
 		if after.ClientSecretEncrypted == "" {
 			return ErrNoClientSecret
+		}
+		// Older releases kept the space around the URL.
+		if cfg.ClientSecretEncrypted == "" && strings.TrimSpace(before.IssuerURL) != cfg.IssuerURL {
+			return ErrIssuerNeedsSecret
 		}
 		return nil
 	})
@@ -87,7 +98,7 @@ func (r *SSOConfigRepository) ListJWTProviders() ([]models.SignInJWTProvider, er
 // The order of ps sets the positions; its Position fields are ignored. For
 // endForced, see save.
 func (r *SSOConfigRepository) UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced func(before, after *models.SSOConfig) bool) error {
-	_, err := r.save(map[string]any{"jwt_enabled": enabled}, endForced, func(tx *gorm.DB, _ *models.SSOConfig) error {
+	_, err := r.save(map[string]any{"jwt_enabled": enabled}, endForced, func(tx *gorm.DB, _, _ *models.SSOConfig) error {
 		if err := tx.Where("1 = 1").Delete(&models.SignInJWTProvider{}).Error; err != nil {
 			return err
 		}
@@ -104,15 +115,16 @@ func (r *SSOConfigRepository) UpdateJWT(enabled bool, ps []models.SignInJWTProvi
 	return err
 }
 
-// save writes the given sso_config columns, runs also (if any) with the row as
-// saved, and returns that row. When endForced says so, it also ends the sessions
-// of the users Force SSO covers. All of it is one transaction.
+// save writes the given sso_config columns, runs also (if any), and returns the
+// row as saved. An error from also undoes the save. When endForced says so, it
+// also ends the sessions of the users Force SSO covers. All of it is one
+// transaction.
 //
-// endForced gets the row before and after the save. The row is locked before it
-// is read, so overlapping saves wait for each other and each sees what the one
-// before it saved. Deciding from an earlier read could miss that two saves
+// Both functions get the row before and after the save. The row is locked before
+// it is read, so overlapping saves wait for each other and each sees what the
+// one before it saved. Deciding from an earlier read could miss that two saves
 // together turn Force SSO on.
-func (r *SSOConfigRepository) save(columns map[string]any, endForced func(before, after *models.SSOConfig) bool, also func(tx *gorm.DB, after *models.SSOConfig) error) (*models.SSOConfig, error) {
+func (r *SSOConfigRepository) save(columns map[string]any, endForced func(before, after *models.SSOConfig) bool, also func(tx *gorm.DB, before, after *models.SSOConfig) error) (*models.SSOConfig, error) {
 	if endForced == nil {
 		panic("repository.SSOConfigRepository: a save needs a rule for ending sessions")
 	}
@@ -130,7 +142,7 @@ func (r *SSOConfigRepository) save(columns map[string]any, endForced func(before
 			return err
 		}
 		if also != nil {
-			if err := also(tx, &after); err != nil {
+			if err := also(tx, &before, &after); err != nil {
 				return err
 			}
 		}
@@ -147,7 +159,8 @@ func (r *SSOConfigRepository) save(columns map[string]any, endForced func(before
 
 // endForcedSessions ends every session of the users Force SSO covers, by
 // raising their token_version: everyone in the stored allowed domains, or
-// everyone when there are none. Owners are exempt.
+// everyone when there are none. Owners are exempt. With the collation "C",
+// lower changes ASCII letters only, like the rest of the sign-in policy.
 func endForcedSessions(tx *gorm.DB) error {
 	return tx.Exec(`
 		UPDATE users SET token_version = token_version + 1, updated_at = now()
@@ -155,7 +168,7 @@ func endForcedSessions(tx *gorm.DB) error {
 		WHERE c.id = ?
 		  AND users.role <> ?
 		  AND (COALESCE(cardinality(c.allowed_domains), 0) = 0
-		       OR lower(substring(users.email FROM '[^@]*$')) IN
-		          (SELECT lower(d) FROM unnest(c.allowed_domains) AS d))`,
+		       OR lower(substring(users.email FROM '[^@]*$') COLLATE "C") IN
+		          (SELECT lower(d COLLATE "C") FROM unnest(c.allowed_domains) AS d))`,
 		ssoConfigID, models.UserRoleOwner).Error
 }

@@ -88,7 +88,7 @@ func (a *ProxyJWTAuthenticator) CheckSession(ctx context.Context, h http.Header,
 	if err != nil {
 		return err
 	}
-	if !sameEmail(identity.Email, email) {
+	if !equalFoldASCII(identity.Email, email) {
 		return errAnotherPerson
 	}
 	return nil

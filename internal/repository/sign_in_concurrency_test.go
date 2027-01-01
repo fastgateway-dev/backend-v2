@@ -157,3 +157,27 @@ func TestSSOConfigRepository_OverlappingSaves_KeepTheNewSecret(t *testing.T) {
 		assert.False(t, got.Enabled)
 	})
 }
+
+// Each save alone would be allowed: the first has a secret, and the second
+// names the issuer that was stored when its owner opened the page. Together
+// they would send the first one's secret to the second one's issuer.
+func TestSSOConfigRepository_OverlappingSaves_NewSecretStaysWithItsIssuer(t *testing.T) {
+	const oldIssuer, newIssuer = "https://old.example.com", "https://new.example.com"
+	db := connection(t)
+	committedSignIn(t, db, models.SSOConfig{IssuerURL: oldIssuer, ClientSecretEncrypted: "old-secret"})
+	save := func(issuer, secret string) signInSave {
+		return func(r *repository.SSOConfigRepository, rule endForcedRule) error {
+			_, err := r.UpdateOIDC(&models.SSOConfig{Enabled: true, IssuerURL: issuer, ClientSecretEncrypted: secret, Scopes: pq.StringArray{"openid"}}, rule)
+			return err
+		}
+	}
+
+	overlap(t, never, save(newIssuer, "new-secret"), func(r *repository.SSOConfigRepository, rule endForcedRule) error {
+		assert.ErrorIs(t, save(oldIssuer, "")(r, rule), repository.ErrIssuerNeedsSecret)
+		return nil
+	})
+
+	got := storedSSOConfig(t, db)
+	assert.Equal(t, newIssuer, got.IssuerURL)
+	assert.Equal(t, "new-secret", got.ClientSecretEncrypted)
+}

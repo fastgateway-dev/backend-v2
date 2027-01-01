@@ -172,10 +172,11 @@ func TestSSOConfigRepository_EachSaveWritesOnlyItsOwnColumns(t *testing.T) {
 		repo := repository.NewSSOConfigRepository(db)
 		want := seedSSOConfig(t, db)
 
-		// An empty secret is the exception: it keeps the stored one.
-		_, err := repo.UpdateOIDC(&models.SSOConfig{Scopes: pq.StringArray{}}, never)
+		// An empty secret is the exception: it keeps the stored one, and another
+		// issuer needs one. See TestSSOConfigRepository_UpdateOIDC_NewIssuerNeedsASecret.
+		_, err := repo.UpdateOIDC(&models.SSOConfig{ClientSecretEncrypted: "secret", Scopes: pq.StringArray{}}, never)
 		require.NoError(t, err)
-		want.Enabled = false
+		want.Enabled, want.ClientSecretEncrypted = false, "secret"
 		want.ProviderName, want.IssuerURL, want.ClientID = "", "", ""
 		want.Scopes = pq.StringArray{}
 		assertStored(t, db, want)
@@ -343,6 +344,78 @@ func TestSSOConfigRepository_UpdatePolicy_EndForcedUsesTheNewDomains(t *testing.
 
 	assert.Equal(t, 0, tokenVersion(t, db, before))
 	assert.Equal(t, 1, tokenVersion(t, db, after))
+}
+
+// inDomains in services ignores the case of ASCII letters only, and this must
+// end the sessions of the same people. For many databases, the lower case of
+// the Kelvin sign (U+212A) is a k.
+func TestSSOConfigRepository_EndForced_LookAlikeDomains(t *testing.T) {
+	for _, tc := range []struct {
+		name, domain      string
+		inPlain, inKelvin int
+	}{
+		{"plain k", "KELVIN.example.com", 1, 0},
+		{"Kelvin sign", "\u212AELVIN.example.com", 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := signInTx(t)
+			var lower string
+			require.NoError(t, db.Raw(`SELECT lower(?)`, "\u212A").Scan(&lower).Error)
+			require.Equal(t, "k", lower, "the test database must have a Unicode locale")
+			plainUser, kelvinUser := signInUser(t, db, "Ana@Kelvin.example.com", nil), signInUser(t, db, "ana@\u212Aelvin.example.com", nil)
+
+			require.NoError(t, repository.NewSSOConfigRepository(db).UpdatePolicy(
+				models.SignInPolicy{AllowedDomains: pq.StringArray{tc.domain}}, always))
+
+			assert.Equal(t, tc.inPlain, tokenVersion(t, db, plainUser))
+			assert.Equal(t, tc.inKelvin, tokenVersion(t, db, kelvinUser))
+		})
+	}
+}
+
+// Otherwise an owner's session would be enough to have the stored secret sent
+// to another server.
+func TestSSOConfigRepository_UpdateOIDC_NewIssuerNeedsASecret(t *testing.T) {
+	const seeded, other = "https://seed.example.com", "https://other.example.com"
+	for _, tc := range []struct {
+		name, stored, issuer, secret string
+		want                         error
+	}{
+		{"new issuer without a secret", seeded, other, "", repository.ErrIssuerNeedsSecret},
+		{"new issuer with a secret", seeded, other, "new-secret", nil},
+		{"same issuer without a secret", seeded, seeded, "", nil},
+		{"another path", seeded, seeded + "/", "", repository.ErrIssuerNeedsSecret},
+		{"another case", seeded, "https://SEED.example.com", "", repository.ErrIssuerNeedsSecret},
+		// An older release kept the space around it.
+		{"same issuer, stored with space", " " + seeded + "\t", seeded, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := signInTx(t)
+			repo := repository.NewSSOConfigRepository(db)
+			seedSSOConfig(t, db)
+			require.NoError(t, db.Exec(`UPDATE sso_config SET issuer_url = ?`, tc.stored).Error)
+			before := storedSSOConfig(t, db)
+			user := signInUser(t, db, "ana@seed.example.com", nil)
+
+			saved, err := repo.UpdateOIDC(&models.SSOConfig{IssuerURL: tc.issuer, ClientSecretEncrypted: tc.secret,
+				Scopes: pq.StringArray{"openid"}}, always)
+
+			if tc.want != nil {
+				assert.ErrorIs(t, err, tc.want)
+				assert.Nil(t, saved)
+				assert.Equal(t, before, storedSSOConfig(t, db))
+				assert.Equal(t, 0, tokenVersion(t, db, user))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.issuer, saved.IssuerURL)
+			wantSecret := tc.secret
+			if wantSecret == "" {
+				wantSecret = "seed-secret"
+			}
+			assert.Equal(t, wantSecret, saved.ClientSecretEncrypted)
+		})
+	}
 }
 
 func TestSSOConfigRepository_UpdateOIDC_NeedsASecret(t *testing.T) {

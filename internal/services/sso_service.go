@@ -38,7 +38,7 @@ type SSOConfigInput struct {
 	ProviderName string   `json:"providerName" binding:"required"`
 	IssuerURL    string   `json:"issuerUrl" binding:"required"`
 	ClientID     string   `json:"clientId" binding:"required"`
-	ClientSecret string   `json:"clientSecret"` // blank keeps the stored one
+	ClientSecret string   `json:"clientSecret"` // blank keeps the stored one, for the same issuer only
 	Scopes       []string `json:"scopes"`
 }
 
@@ -198,6 +198,10 @@ func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, erro
 			return nil, invalidSetting("SSO requires an HTTPS base URL (current: %s). Update in System Settings", baseURL)
 		}
 	}
+	input.IssuerURL = strings.TrimSpace(input.IssuerURL)
+	if input.IssuerURL == "" {
+		return nil, invalidSetting("issuerUrl is required")
+	}
 	// The lengths are those of the columns in migration 000017.
 	for _, field := range []struct {
 		name, value string
@@ -208,6 +212,11 @@ func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, erro
 		{"clientId", input.ClientID, 255},
 	} {
 		if err := checkText(field.name, field.value, field.maxLength); err != nil {
+			return nil, err
+		}
+	}
+	for i, scope := range input.Scopes {
+		if err := checkVisible(fmt.Sprintf("scopes[%d]", i), scope); err != nil {
 			return nil, err
 		}
 	}
@@ -238,6 +247,9 @@ func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, erro
 	saved, err := s.ssoConfigRepo.UpdateOIDC(cfg, mustEndForcedSessions)
 	if errors.Is(err, repository.ErrNoClientSecret) {
 		return nil, invalidSetting("clientSecret is required")
+	}
+	if errors.Is(err, repository.ErrIssuerNeedsSecret) {
+		return nil, invalidSetting("clientSecret is required when issuerUrl changes")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("save the OIDC settings: %w", err)

@@ -33,7 +33,7 @@ func checkSignInPolicy(cfg *models.SSOConfig, email string) error {
 		return &SignInDeniedError{Reason: fmt.Sprintf("email domain %q is not allowed", emailDomain(email))}
 	}
 	if len(cfg.AllowedEmails) > 0 && !slices.ContainsFunc(cfg.AllowedEmails, func(allowed string) bool {
-		return sameEmail(email, allowed)
+		return equalFoldASCII(email, allowed)
 	}) {
 		return &SignInDeniedError{Reason: fmt.Sprintf("email %q is not in the allowed list", email)}
 	}
@@ -54,21 +54,22 @@ func mustEndForcedSessions(before, after *models.SSOConfig) bool {
 		(!forceSSOActive(before) || !slices.Equal(domainSet(before), domainSet(after)))
 }
 
-// domainSet returns the allowed domains in lower case, sorted and without
-// duplicates.
+// domainSet returns the allowed domains with ASCII letters in lower case,
+// sorted and without duplicates.
 func domainSet(cfg *models.SSOConfig) []string {
 	set := make([]string, len(cfg.AllowedDomains))
 	for i, domain := range cfg.AllowedDomains {
-		set[i] = strings.ToLower(domain)
+		set[i] = lowerASCII(domain)
 	}
 	slices.Sort(set)
 	return slices.Compact(set)
 }
 
-// inDomains reports whether an email is in one of the domains, ignoring case.
+// inDomains reports whether an email is in one of the domains, ignoring ASCII
+// case. The SQL that ends forced sessions follows the same rule.
 func inDomains(email string, domains []string) bool {
 	domain := emailDomain(email)
-	return slices.ContainsFunc(domains, func(d string) bool { return strings.EqualFold(domain, d) })
+	return slices.ContainsFunc(domains, func(d string) bool { return equalFoldASCII(domain, d) })
 }
 
 // emailDomain returns what follows the last @, as the SQL that ends forced
@@ -81,28 +82,24 @@ func emailDomain(email string) string {
 	return email[at+1:]
 }
 
-// sameEmail compares two emails, ignoring the case of ASCII letters only. Every
-// other character must be identical. Unicode case folding, as in
-// strings.EqualFold, also makes different characters equal, such as the Kelvin
-// sign (U+212A) and "k", and that would let the owner of one address into the
-// account of another.
-func sameEmail(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range len(a) {
-		if lowerASCII(a[i]) != lowerASCII(b[i]) {
-			return false
-		}
-	}
-	return true
+// equalFoldASCII compares two emails or domains, ignoring the case of ASCII
+// letters only. Every other character must be identical. Unicode case folding,
+// as in strings.EqualFold, also makes different characters equal, such as the
+// Kelvin sign (U+212A) and "k", and that would let the owner of one address into
+// the account of another.
+func equalFoldASCII(a, b string) bool {
+	return lowerASCII(a) == lowerASCII(b)
 }
 
-func lowerASCII(c byte) byte {
-	if 'A' <= c && c <= 'Z' {
-		return c + 'a' - 'A'
+// lowerASCII puts ASCII letters in lower case and leaves every other byte alone.
+func lowerASCII(s string) string {
+	lower := []byte(s)
+	for i, c := range lower {
+		if 'A' <= c && c <= 'Z' {
+			lower[i] = c + 'a' - 'A'
+		}
 	}
-	return c
+	return string(lower)
 }
 
 // SignInAccounts finds and creates the accounts of people who sign in with
@@ -148,7 +145,7 @@ func (a *SignInAccounts) Find(email string) (*models.User, error) {
 		if users[i].Email == email {
 			return &users[i], nil
 		}
-		if sameEmail(users[i].Email, email) {
+		if equalFoldASCII(users[i].Email, email) {
 			matches = append(matches, &users[i])
 		}
 	}
@@ -206,7 +203,7 @@ func (a *SignInAccounts) applyInvites(user *models.User) {
 	// only once.
 	joined := map[uuid.UUID]bool{}
 	for _, invite := range invites {
-		if !sameEmail(invite.Email, user.Email) {
+		if !equalFoldASCII(invite.Email, user.Email) {
 			continue
 		}
 		if !joined[invite.TeamID] {

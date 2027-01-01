@@ -274,11 +274,14 @@ func TestSSOService_UpdateConfig(t *testing.T) {
 			models.SSOConfig{Scopes: pq.StringArray{"openid", "email", "profile"}}},
 		"scopes as sent": {func(in *services.SSOConfigInput) { in.Scopes = []string{"openid", "groups"} },
 			models.SSOConfig{Enabled: true, Scopes: pq.StringArray{"openid", "groups"}}},
+		"space around the issuer URL": {func(in *services.SSOConfigInput) { in.IssuerURL = " \thttps://okta.example.com\n" },
+			models.SSOConfig{Enabled: true, Scopes: pq.StringArray{"openid", "email", "profile"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc, repo := newTestOIDCSettings(t, testBaseURL)
 			repo.On("UpdateOIDC", mock.MatchedBy(func(cfg *models.SSOConfig) bool {
-				return cfg.Enabled == tc.want.Enabled && slices.Equal(cfg.Scopes, tc.want.Scopes)
+				return cfg.Enabled == tc.want.Enabled && slices.Equal(cfg.Scopes, tc.want.Scopes) &&
+					cfg.IssuerURL == "https://okta.example.com"
 			}), theRule).Return(&models.SSOConfig{}, nil).Once()
 			in := oktaInput()
 			tc.change(&in)
@@ -309,6 +312,13 @@ func TestSSOService_UpdateConfig_BlankSecret(t *testing.T) {
 			_, err := svc.UpdateConfig(in)
 			assertInvalid(t, err, "clientSecret is required")
 		})
+
+		t.Run(fmt.Sprintf("%q when the issuer URL changes", blank), func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			repo.On("UpdateOIDC", withoutSecret, theRule).Return(nil, repository.ErrIssuerNeedsSecret).Once()
+			_, err := svc.UpdateConfig(in)
+			assertInvalid(t, err, "clientSecret is required when issuerUrl changes")
+		})
 	}
 }
 
@@ -334,6 +344,11 @@ func TestSSOService_UpdateConfig_Invalid(t *testing.T) {
 			"issuerUrl must not have control or invisible characters"},
 		{"client ID with a line break", testBaseURL, func(in *services.SSOConfigInput) { in.ClientID += "\n" },
 			"clientId must not have control or invisible characters"},
+		{"blank issuer URL", testBaseURL, func(in *services.SSOConfigInput) { in.IssuerURL = " \t" }, "issuerUrl is required"},
+		{"scope with a zero-width space", testBaseURL, func(in *services.SSOConfigInput) { in.Scopes = []string{"openid", "email\u200b"} },
+			"scopes[1] must not have control or invisible characters"},
+		{"scope with a NUL", testBaseURL, func(in *services.SSOConfigInput) { in.Scopes = []string{"open\x00id"} },
+			"scopes[0] must not have control or invisible characters"},
 		// The exact text also shows that the secret is not in it.
 		{"client secret with a NUL", testBaseURL, func(in *services.SSOConfigInput) { in.ClientSecret = "sec\x00ret" },
 			"clientSecret must not have a NUL character"},

@@ -102,6 +102,34 @@ func TestSignInPolicy_LookAlikeEmails(t *testing.T) {
 	}
 }
 
+// kelvinDomain starts with the Kelvin sign, which strings.EqualFold and
+// strings.ToLower take for a k.
+const kelvinDomain = "\u212Aelvin.example.com"
+
+// The allowlist, Force SSO and the comparison of two lists use one rule.
+func TestDomains_LookAlikes(t *testing.T) {
+	for _, pair := range []struct{ name, allowed, other string }{
+		{"Kelvin sign in the email", "kelvin.example.com", kelvinDomain},
+		{"Kelvin sign in the list", kelvinDomain, "kelvin.example.com"},
+	} {
+		t.Run(pair.name, func(t *testing.T) {
+			cfg := &models.SSOConfig{Enabled: true, ForceSSO: true, AllowedDomains: []string{pair.allowed}}
+			repo := mocks.NewMockSSOConfigRepository(t)
+			repo.On("Get").Return(cfg, nil)
+			forced := services.NewForceSSOPolicy(repo).ShouldForceSSO
+
+			assert.Error(t, services.CheckSignInPolicyForTest(cfg, "ana@"+pair.other))
+			assert.NoError(t, services.CheckSignInPolicyForTest(cfg, "ana@"+pair.allowed))
+			assert.False(t, forced("ana@"+pair.other, models.UserRoleUser))
+			assert.True(t, forced("ana@"+pair.allowed, models.UserRoleUser))
+
+			replaced := *cfg
+			replaced.AllowedDomains = []string{pair.other}
+			assert.True(t, services.MustEndForcedSessionsForTest(cfg, &replaced))
+		})
+	}
+}
+
 func TestNewSignInAccounts_RequiresEveryDependency(t *testing.T) {
 	users, teams, invites := new(mocks.MockUserRepository), new(mocks.MockTeamRepository), new(mocks.MockTeamEmailInviteRepository)
 	const message = "services.NewSignInAccounts: missing required dependency: "

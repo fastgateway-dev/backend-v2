@@ -93,7 +93,8 @@ sso-settings:
       Saves the OIDC settings only. A body with `allowedDomains`,
       `allowedEmails`, `autoRegister` or `forceSSO` is refused, because these
       have moved to `PUT /settings/sign-in/policy`. Turning OIDC on while Force
-      SSO is set signs out everyone it covers.
+      SSO is set signs out everyone it covers. A new `issuerUrl` needs the
+      `clientSecret` again, because the stored one was given for the old issuer.
     operationId: updateSSOConfig
     security:
       - bearerAuth: []
@@ -180,10 +181,12 @@ sign-in-policy:
     description: |
       Replaces the whole policy. A missing field is an error, because reading a
       missing allowlist as empty would let everyone in. Entries are trimmed and
-      blank ones dropped; a list with only blank entries is an error, and so is
-      an entry with control or invisible characters. When Force SSO becomes
-      active, or its domains change while it is, everyone it covers is signed
-      out.
+      blank ones dropped; a list with only blank entries is an error. So is an
+      entry that is not a domain or not one plain email address, or that has
+      control or invisible characters. Such errors name the entry, counted from
+      0, such as `allowedDomains[2] must be a domain such as example.com`. When
+      Force SSO becomes active, or its domains change while it is, everyone it
+      covers is signed out.
     operationId: updateSignInPolicy
     security:
       - bearerAuth: []

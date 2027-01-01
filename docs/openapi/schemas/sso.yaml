@@ -56,14 +56,14 @@ SSOConfigInput:
     issuerUrl:
       type: string
       maxLength: 500
-      description: OIDC issuer URL
+      description: OIDC issuer URL. Space around it is removed.
     clientId:
       type: string
       maxLength: 255
       description: OAuth2 client ID
     clientSecret:
       type: string
-      description: OAuth2 client secret. When missing or blank, the stored one is kept; required when none is stored.
+      description: OAuth2 client secret. When missing or blank, the stored one is kept; required when none is stored or issuerUrl changes.
     scopes:
       type: array
       items:
@@ -79,7 +79,7 @@ SignInPolicyInput:
       type: array
       items:
         type: string
-      description: Only emails in these domains may sign in; empty allows all. When allowedEmails is set too, both must match.
+      description: Only emails in these domains may sign in; empty allows all. Subdomains are not included, and `*.example.com` is refused. When allowedEmails is set too, both must match.
     allowedEmails:
       type: array
       items:

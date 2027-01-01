@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -124,7 +125,8 @@ func (s *SignInSettingsService) GetPolicy() (*SignInPolicyView, error) {
 
 // UpdatePolicy saves the sign-in policy and returns it as saved. Entries of the
 // lists are trimmed, and blank ones are dropped. An empty list allows everyone;
-// one with only blank entries is refused, and so are hidden characters.
+// one with only blank entries is refused, and so is an entry that can match
+// nobody. Errors name the entry, counted from 0: "allowedDomains[2] must be...".
 func (s *SignInSettingsService) UpdatePolicy(in SignInPolicyInput) (*SignInPolicyView, error) {
 	switch {
 	case in.AllowedDomains == nil:
@@ -137,11 +139,11 @@ func (s *SignInSettingsService) UpdatePolicy(in SignInPolicyInput) (*SignInPolic
 		return nil, invalidSetting("forceSSO is required")
 	}
 
-	domains, err := allowlist("allowedDomains", *in.AllowedDomains)
+	domains, err := allowlist("allowedDomains", *in.AllowedDomains, domainProblem)
 	if err != nil {
 		return nil, err
 	}
-	emails, err := allowlist("allowedEmails", *in.AllowedEmails)
+	emails, err := allowlist("allowedEmails", *in.AllowedEmails, emailProblem)
 	if err != nil {
 		return nil, err
 	}
@@ -271,17 +273,21 @@ func policyView(p models.SignInPolicy, hasPasswordOwner bool) *SignInPolicyView 
 // allowlist returns the entries without surrounding space, and without those
 // that are blank. It is never nil. A list with only blank entries is refused:
 // dropping them all would let everyone in. So is an entry with a hidden
-// character: it looks right but matches nobody, and Force SSO would then not
-// cover the domain.
-func allowlist(field string, list []string) ([]string, error) {
+// character, or one that problem has words for: it matches nobody, and Force SSO
+// would then not cover the domain.
+func allowlist(field string, list []string, problem func(entry string) string) ([]string, error) {
 	kept := []string{}
-	for _, entry := range list {
+	for i, entry := range list {
 		entry = strings.TrimSpace(entry)
 		if entry == "" {
 			continue
 		}
-		if strings.ContainsFunc(entry, proxyjwt.IsInvisible) {
-			return nil, invalidSetting("%s must not contain hidden characters", field)
+		name := fmt.Sprintf("%s[%d]", field, i)
+		if err := checkVisible(name, entry); err != nil {
+			return nil, err
+		}
+		if problem := problem(entry); problem != "" {
+			return nil, invalidSetting("%s %s", name, problem)
 		}
 		kept = append(kept, entry)
 	}
@@ -289,6 +295,33 @@ func allowlist(field string, list []string) ([]string, error) {
 		return nil, invalidSetting("%s must not contain only blank entries", field)
 	}
 	return kept, nil
+}
+
+// domainProblem says what is wrong with an allowed domain, or returns "". The
+// domain of an email must equal the entry, so "*.example.com" would match no
+// subdomain.
+func domainProblem(entry string) string {
+	for label := range strings.SplitSeq(entry, ".") {
+		if label == "" || strings.ContainsFunc(label, func(r rune) bool { return !isDomainChar(r) }) {
+			return "must be a domain such as example.com"
+		}
+	}
+	return ""
+}
+
+// isDomainChar reports whether r may be in a part of a domain name. Letters of
+// every language are allowed, because an email can have them.
+func isDomainChar(r rune) bool {
+	return r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r)
+}
+
+// emailProblem says what is wrong with an allowed email, or returns "". An
+// address may have a *, but as an entry it is a pattern, which matches nobody.
+func emailProblem(entry string) string {
+	if !proxyjwt.IsPlainEmail(entry) || strings.Contains(entry, "*") || domainProblem(emailDomain(entry)) != "" {
+		return "must be one plain email address"
+	}
+	return ""
 }
 
 // validateJWTProviders returns the providers as they will be stored.
@@ -356,13 +389,18 @@ func validateJWTProvider(p JWTProviderInput, prefix string, number int) (JWTProv
 	return p, nil
 }
 
-// checkText refuses a value that is too long for its column, or that has
-// characters nobody can see. Postgres can't store a NUL, and the values are
-// written to logs. It counts characters, as Postgres does.
+// checkText refuses a value that is too long for its column, or that
+// checkVisible refuses. It counts characters, as Postgres does.
 func checkText(field, value string, most int) error {
 	if utf8.RuneCountInString(value) > most {
 		return invalidSetting("%s can have at most %d characters", field, most)
 	}
+	return checkVisible(field, value)
+}
+
+// checkVisible refuses a value with characters nobody can see. Postgres can't
+// store a NUL, and the values are written to logs.
+func checkVisible(field, value string) error {
 	if strings.ContainsFunc(value, proxyjwt.IsInvisible) {
 		return invalidSetting("%s must not have control or invisible characters", field)
 	}

@@ -105,15 +105,17 @@ func TestSignInSettings_GetPolicy(t *testing.T) {
 	})
 
 	// Saved before such entries were refused. An owner must see them to fix them.
-	t.Run("an entry with a hidden character", func(t *testing.T) {
+	t.Run("entries that can't be saved any more", func(t *testing.T) {
 		s := newSignInSettings(t)
-		s.repo.On("Get").Return(&models.SSOConfig{AllowedDomains: pq.StringArray{"example.com\u200b"}}, nil)
+		s.repo.On("Get").Return(&models.SSOConfig{
+			AllowedDomains: pq.StringArray{"example.com\u200b", "@example.com"}, AllowedEmails: pq.StringArray{"example.com"}}, nil)
 		s.users.On("CountPasswordOwners").Return(1, nil)
 
 		view, err := s.service.GetPolicy()
 
 		require.NoError(t, err)
-		assert.Equal(t, []string{"example.com\u200b"}, view.AllowedDomains)
+		assert.Equal(t, []string{"example.com\u200b", "@example.com"}, view.AllowedDomains)
+		assert.Equal(t, []string{"example.com"}, view.AllowedEmails)
 	})
 }
 
@@ -235,19 +237,62 @@ func TestSignInSettings_UpdatePolicy_HiddenCharacters(t *testing.T) {
 		"NUL":                                          "example.com\x00",
 		"line break":                                   "example.com\nexample.org",
 	} {
-		list := []string{"example.org", hidden}
 		for field, in := range map[string]services.SignInPolicyInput{
-			"allowedDomains": policyInput(list, nil, true, true),
-			"allowedEmails":  policyInput(nil, list, true, true),
+			"allowedDomains": policyInput([]string{"example.org", hidden}, nil, true, true),
+			"allowedEmails":  policyInput(nil, []string{"ana@example.org", hidden}, true, true),
 		} {
 			t.Run(field+": "+name, func(t *testing.T) {
 				s := newSignInSettings(t)
 				view, err := s.service.UpdatePolicy(in)
 				assert.Nil(t, view)
-				assertInvalid(t, err, field+" must not contain hidden characters")
+				assertInvalid(t, err, field+"[1] must not have control or invisible characters")
 			})
 		}
 	}
+}
+
+// These entries match nobody either. The position counts every entry that was
+// sent, from 0, also the blank ones.
+func TestSignInSettings_UpdatePolicy_NotADomain(t *testing.T) {
+	for _, entry := range []string{
+		"@example.com", "ana@example.com", "exam ple.com", "example.com example.org", "example.com,example.org",
+		"https://example.com", "example.com/", "example.com/path", "example.com:443", "*.example.com", "*",
+		".example.com", "example.com.", "example..com", ".", "<example.com>", "[192.0.2.1]",
+	} {
+		t.Run(entry, func(t *testing.T) {
+			s := newSignInSettings(t)
+			view, err := s.service.UpdatePolicy(policyInput([]string{"example.org", " ", entry}, nil, true, true))
+			assert.Nil(t, view)
+			assertInvalid(t, err, "allowedDomains[2] must be a domain such as example.com")
+		})
+	}
+}
+
+func TestSignInSettings_UpdatePolicy_NotAnEmail(t *testing.T) {
+	for _, entry := range []string{
+		"example.com", "@example.com", "ana", "ana@", "ana @example.com", "ana@example.com ben@example.com",
+		"ana@example.com,ben@example.com", "Ana <ana@example.com>", "<ana@example.com>", "ana@@example.com",
+		"mailto:ana@example.com", "ana@[192.0.2.1]", "*@example.com", "ana@*.example.com", "ana@example.com/",
+	} {
+		t.Run(entry, func(t *testing.T) {
+			s := newSignInSettings(t)
+			view, err := s.service.UpdatePolicy(policyInput(nil, []string{"ben@example.com", "", entry}, true, true))
+			assert.Nil(t, view)
+			assertInvalid(t, err, "allowedEmails[2] must be one plain email address")
+		})
+	}
+}
+
+func TestSignInSettings_UpdatePolicy_UnusualEntries(t *testing.T) {
+	domains := []string{"localhost", "a-b.example.com", "xn--mnchen-3ya.example", "m\u00fcnchen.example", "1.example.com", "a_b.example.com"}
+	emails := []string{"ana+fastgateway@example.com", "ana.o'neil@example.com", "an\u00e1@m\u00fcnchen.example", "ana@localhost"}
+	s := newSignInSettings(t)
+	s.users.On("CountPasswordOwners").Return(1, nil)
+	s.repo.On("UpdatePolicy", models.SignInPolicy{AllowedDomains: domains, AllowedEmails: emails}, theRule).Return(nil).Once()
+
+	_, err := s.service.UpdatePolicy(policyInput(domains, emails, false, false))
+
+	assert.NoError(t, err)
 }
 
 func TestSignInSettings_UpdatePolicy(t *testing.T) {

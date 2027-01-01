@@ -253,24 +253,29 @@ func unverifiedClaims(raw string) (issuer string, audience []string, err error) 
 	return claims.Issuer, claims.Audience, nil
 }
 
-// emailFrom returns the claim when it is a plain email address at a domain
-// name, and every character of it can be seen.
+// emailFrom returns the claim when it is a plain email address.
 func emailFrom(token *oidc.IDToken, claim string) (string, bool) {
 	var claims map[string]any
 	if err := token.Claims(&claims); err != nil {
 		return "", false
 	}
 	email, ok := claims[claim].(string)
-	if !ok || strings.Count(email, "@") != 1 || strings.Contains(email, "@[") || strings.ContainsFunc(email, IsInvisible) {
-		return "", false
-	}
-	// ParseAddress also reads forms such as "Ana <ana@example.com>", and then
-	// returns something other than what it was given.
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email {
+	if !ok || !IsPlainEmail(email) {
 		return "", false
 	}
 	return email, true
+}
+
+// IsPlainEmail reports whether s is one email address at a domain name, with
+// nothing around it, and every character of it can be seen.
+func IsPlainEmail(s string) bool {
+	if strings.Count(s, "@") != 1 || strings.Contains(s, "@[") || strings.ContainsFunc(s, IsInvisible) {
+		return false
+	}
+	// ParseAddress also reads forms such as "Ana <ana@example.com>", and then
+	// returns something other than what it was given.
+	address, err := mail.ParseAddress(s)
+	return err == nil && address.Address == s
 }
 
 // IsInvisible reports whether r shows nothing, or changes how the text around
