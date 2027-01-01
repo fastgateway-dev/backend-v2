@@ -136,18 +136,17 @@
 - Modify: `.github/workflows/e2e-certificate.yml` (cert-manager `v1.16.2` → `v1.22.0`; replace `--set installCRDs=true` with `--set crds.enabled=true`; add `--set featureGates=MLDSAPrivateKeys=true --set webhook.featureGates=MLDSAPrivateKeys=true`)
 - Modify: `e2e/suites/certificate/server_managed_cert_test.go` (`createSelfSignedCAIssuer` gains an algorithm/size variant)
 - Create: `e2e/suites/certificate/mldsa_test.go`
-- Modify: `e2e/tools/http3probe/main.go` (add `-insecure`-style leaf reporting: a `leafKeyAlgorithm` field in the JSON line from `ConnectionState().PeerCertificates[0].PublicKeyAlgorithm.String()`)
 
 - [ ] **Step 1: Workflow.** Before changing it, check cert-manager v1.22.0's supported Kubernetes versions include 1.35 (the kind node). If not, stop and report. Keep the readiness waits.
 - [ ] **Step 2: Tests** (`//go:build e2e`):
   - `TestMLDSACertificateRejectedBelowEG110`: skip at EG ≥ 1.10; creating an `MLDSA` managed certificate returns 400 with the gate message.
   - `TestMLDSAServerCertificate` (`harness.SkipIfBelowEG110`): ML-DSA-65 self-signed CA issuer → ML-DSA-65 server certificate → attach to the seeded domain → a Go 1.27 `crypto/tls` client that trusts only that CA completes a TLS 1.3 handshake and sees `PeerCertificates[0].PublicKeyAlgorithm == x509.MLDSA65`. Reuse the polling used by `TestServerManagedCertServedByGateway` for issuance, distribution and the listener picking up the Secret.
   - `TestMLDSAClientCertificateMTLS` (`SkipIfBelowEG110`): ML-DSA-65 CA issuer → ML-DSA-65 client certificate (managed key, exported) → domain mTLS on with that CA and `acceptMLDSAClientCertificates: true` → request with the client certificate gets 200; flag off → the handshake or request fails; a classical (ECDSA) client certificate from a second CA also trusted by the domain gets 200 with the flag on. Reuse the helpers in `client_managed_cert_test.go` and restore the domain settings in cleanup.
-  - `TestMLDSAServerCertificateHTTP3` (`SkipIfBelowEG110`): with HTTP/3 on and the ML-DSA server certificate attached, run the HTTP/3 probe; log `HTTP3_MLDSA_RESULT connected=<bool> leaf=<alg>` and write it to `$GITHUB_STEP_SUMMARY`. The test passes either way (it records the fact for the docs and the frontend warning); it fails only on setup errors. Build the probe as `http3_curves_test.go` does.
+  - `TestMLDSAServerCertificateHTTP3Refused` (`SkipIfBelowEG110`): enabling HTTP/3 with the ML-DSA server certificate attached, and attaching it with HTTP/3 on, both return 400 `HTTP/3 doesn't support ML-DSA server certificates: Envoy's QUIC listener accepts only RSA and ECDSA certificates.` The control plane refuses the combination wherever the domain would serve an ML-DSA managed certificate (attached, or named by its `cert-<id>` TLS secret); only a BYO TLS secret that isn't a FastGateway managed certificate's goes unchecked.
 - [ ] **Step 3:** `go build -tags e2e ./...`, `go vet -tags e2e ./e2e/...`, `(cd e2e/tools/http3probe && go vet ./...)`. The tests run only in CI.
 - [ ] **Step 4: Commit** `test(e2e): ML-DSA certificates on cert-manager 1.22`.
 
 ### Task 7: Verify gate and stop before the PR
 
 - [ ] **Step 1:** The `fastgateway-backend-verify` gate in full. Confirm `git diff origin/main -- internal/**/testdata/golden` shows only added files.
-- [ ] **Step 2:** Stop and ask the user before pushing or opening the PR. The PR description must ask for a manual `e2e-compatibility` run (the PR's CI runs only EG 1.10.1) and call out the `HTTP3_MLDSA_RESULT` line.
+- [ ] **Step 2:** Stop and ask the user before pushing or opening the PR. The PR description must ask for a manual `e2e-compatibility` run (the PR's CI runs only EG 1.10.1).
