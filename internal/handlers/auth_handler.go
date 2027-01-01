@@ -19,8 +19,12 @@ type AuthHandler struct {
 	auditService AuditServiceInterface
 }
 
-// NewAuthHandler creates a new auth handler
+// NewAuthHandler creates a new auth handler. It panics without an audit
+// service.
 func NewAuthHandler(authService AuthServiceInterface, auditService AuditServiceInterface) *AuthHandler {
+	if auditService == nil {
+		panic("handlers.NewAuthHandler: missing required dependency: AuditService")
+	}
 	return &AuthHandler{
 		authService:  authService,
 		auditService: auditService,
@@ -77,7 +81,7 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 	response, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, c.Request.Header)
 	if errors.Is(err, services.ErrSessionCheckUnavailable) {
-		respondSessionUnavailable(c, err)
+		respondCheckUnavailable(c, "Session check", err)
 		return
 	}
 	if err != nil {
@@ -89,11 +93,11 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-// respondSessionUnavailable answers a request whose session could not be
-// checked. The session may still be good, so the cookie stays. The cause goes
-// only to the log.
-func respondSessionUnavailable(c *gin.Context, err error) {
-	log.Printf("Session check failed: %v", err)
+// respondCheckUnavailable answers a request whose session or sign-in could not
+// be checked. The session may still be good, so the cookie stays. The cause goes
+// only to the log, where check says what failed.
+func respondCheckUnavailable(c *gin.Context, check string, err error) {
+	log.Printf("%s failed: %v", check, err)
 	c.JSON(http.StatusServiceUnavailable, gin.H{"error": services.ErrSessionCheckUnavailable.Error()})
 }
 
@@ -240,7 +244,7 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	response, err := h.authService.ChangePassword(c.Request.Context(), user.ID, req.CurrentPassword, req.NewPassword, refreshToken, c.Request.Header)
 	switch {
 	case errors.Is(err, services.ErrSessionCheckUnavailable):
-		respondSessionUnavailable(c, err)
+		respondCheckUnavailable(c, "Session check", err)
 		return
 	case errors.Is(err, services.ErrProxySessionEnded), errors.Is(err, services.ErrAccountChanged):
 		respondSessionEnded(c, err)

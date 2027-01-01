@@ -50,6 +50,15 @@ func TestNewSignInHandler_RequiresEveryDependency(t *testing.T) {
 	assert.PanicsWithValue(t, message+"AuditService", func() { handlers.NewSignInHandler(new(mocks.MockProxyJWTService), nil) })
 }
 
+func TestHandlersThatAuditSignIns_RequireTheAuditService(t *testing.T) {
+	assert.PanicsWithValue(t, "handlers.NewAuthHandler: missing required dependency: AuditService",
+		func() { handlers.NewAuthHandler(new(mocks.MockAuthService), nil) })
+	assert.PanicsWithValue(t, "handlers.NewSSOHandler: missing required dependency: AuditService",
+		func() {
+			handlers.NewSSOHandler(new(mocks.MockSSOService), new(mocks.MockSystemSettingsService), nil, "")
+		})
+}
+
 func TestProxyJWT_Success(t *testing.T) {
 	login := loginResponse()
 
@@ -121,6 +130,7 @@ func TestProxyJWT_Failures(t *testing.T) {
 			if tc.log == "" {
 				assert.Empty(t, logged.String())
 			} else {
+				assert.Contains(t, logged.String(), "Proxy JWT sign-in check failed: ")
 				assert.Contains(t, logged.String(), tc.log)
 			}
 		})

@@ -177,10 +177,11 @@ func TestProxyJWTService_SignIn_Denied(t *testing.T) {
 			got, err := s.service.SignIn(context.Background(), nil)
 
 			assert.Nil(t, got)
-			assertDenied(t, err, tc.reason)
+			var denied *services.SignInDeniedError
+			require.ErrorAs(t, err, &denied)
+			assert.Equal(t, tc.reason, denied.Reason)
 			assert.Zero(t, s.issuer.calls, "no token is issued")
-			assert.Contains(t, logged.String(), "Refused a proxy JWT sign-in")
-			assert.Contains(t, logged.String(), tc.reason)
+			assert.Contains(t, logged.String(), `Refused a proxy JWT sign-in: Teleport: "ana@example.com": `+tc.reason)
 		})
 	}
 }
@@ -230,6 +231,7 @@ func TestProxyJWTService_SignIn_Unavailable(t *testing.T) {
 	}
 
 	t.Run("tokens", func(t *testing.T) {
+		logged := captureLog(t)
 		s := newProxySignIn(t)
 		s.issuer.err = errors.New("signing failed")
 		signedInAs(s.settings, s.verifier, models.SSOConfig{}, "ana@example.com")
@@ -240,6 +242,24 @@ func TestProxyJWTService_SignIn_Unavailable(t *testing.T) {
 
 		assert.Nil(t, got)
 		assert.ErrorIs(t, err, s.issuer.err)
+		assert.Empty(t, logged.String(), "the handler logs the cause")
+	})
+
+	// The sign-in fails, so no audit entry names the account that it created.
+	t.Run("tokens of a new account", func(t *testing.T) {
+		logged := captureLog(t)
+		s := newProxySignIn(t)
+		s.issuer.err = errors.New("signing failed")
+		signedInAs(s.settings, s.verifier, models.SSOConfig{AutoRegister: true}, "ana@example.com")
+		s.users.On("FindByEmailFold", "ana@example.com").Return(nil, nil)
+		var id uuid.UUID
+		s.users.On("Create", mock.Anything).Run(func(args mock.Arguments) { id = args.Get(0).(*models.User).ID }).Return(nil)
+		s.invites.On("GetByEmail", "ana@example.com").Return(nil, nil)
+
+		_, err := s.service.SignIn(context.Background(), nil)
+
+		assert.ErrorIs(t, err, s.issuer.err)
+		assert.Contains(t, logged.String(), "created user "+id.String())
 	})
 }
 

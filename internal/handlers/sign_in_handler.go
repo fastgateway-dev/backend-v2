@@ -47,7 +47,7 @@ func (h *SignInHandler) ProxyJWT(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": denied.Reason})
 		return
 	case err != nil:
-		respondSessionUnavailable(c, err)
+		respondCheckUnavailable(c, "Proxy JWT sign-in check", err)
 		return
 	}
 

@@ -1,6 +1,8 @@
 package services
 
 import (
+	"strings"
+
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/google/uuid"
@@ -18,7 +20,9 @@ func NewAuditService(auditRepo repository.AuditLogRepositoryInterface) *AuditSer
 	}
 }
 
-// LogAction logs an action
+// LogAction logs an action. Postgres refuses text that is not UTF-8, so the
+// User-Agent, which the client chooses, is repaired: a strange one must not keep
+// an action out of the log.
 func (s *AuditService) LogAction(
 	projectID *uuid.UUID,
 	user *models.User,
@@ -48,7 +52,7 @@ func (s *AuditService) LogAction(
 		ResourceName: resourceName,
 		Details:      details,
 		IPAddress:    ipAddress,
-		UserAgent:    userAgent,
+		UserAgent:    strings.ToValidUTF8(userAgent, "\uFFFD"),
 	}
 
 	return s.auditRepo.Create(log)

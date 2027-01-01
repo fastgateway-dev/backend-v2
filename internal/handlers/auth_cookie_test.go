@@ -154,6 +154,7 @@ func TestRefresh_UnavailableKeepsCookie(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 	assert.JSONEq(t, `{"error":"can't check your sign-in right now, try again"}`, w.Body.String())
 	assert.Empty(t, w.Header().Values("Set-Cookie"))
+	assert.Contains(t, logged.String(), "Session check failed: ")
 	assert.Contains(t, logged.String(), "connection refused")
 	assert.NotContains(t, logged.String(), "refresh-1")
 }
@@ -285,6 +286,7 @@ func TestChangePassword_UnavailableKeepsCookie(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 	assert.JSONEq(t, `{"error":"can't check your sign-in right now, try again"}`, w.Body.String())
 	assert.Empty(t, w.Header().Values("Set-Cookie"))
+	assert.Contains(t, logged.String(), "Session check failed: ")
 	assert.Contains(t, logged.String(), "connection refused")
 }
 

@@ -53,9 +53,10 @@ func NewProxyJWTAuthenticator(repo repository.SSOConfigRepositoryInterface, v Pr
 
 // Identify returns the person the request's proxy JWT names, who passed the
 // sign-in policy, and the settings it used. The error is
-// proxyjwt.ErrNoValidToken when there is no valid JWT or JWT sign-in is off,
-// and a *SignInDeniedError when the policy refuses the person. Any other error
-// means that it could not be checked, and says nothing about the person.
+// proxyjwt.ErrNoValidToken when there is no valid JWT or JWT sign-in is off. It
+// wraps a *SignInDeniedError when the policy refuses the person; its text then
+// also names the provider and the email, for the log. Any other error means
+// that it could not be checked, and says nothing about the person.
 func (a *ProxyJWTAuthenticator) Identify(ctx context.Context, h http.Header) (*proxyjwt.Identity, *models.SSOConfig, error) {
 	cfg, err := a.repo.Get()
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -74,7 +75,8 @@ func (a *ProxyJWTAuthenticator) Identify(ctx context.Context, h http.Header) (*p
 		return nil, nil, err
 	}
 	if err := checkSignInPolicy(cfg, identity.Email); err != nil {
-		return nil, nil, err
+		// %q, because the email comes from the token.
+		return nil, nil, fmt.Errorf("%s: %q: %w", identity.Provider, identity.Email, err)
 	}
 	return identity, cfg, nil
 }

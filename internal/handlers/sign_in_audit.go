@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"log"
-	"strings"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/gin-gonic/gin"
@@ -21,10 +20,7 @@ type signInEvent struct {
 // does not stop the sign-in.
 func auditSignIn(c *gin.Context, audit AuditServiceInterface, e signInEvent) {
 	record := func(action string, details models.AuditDetails) {
-		// Postgres refuses text that is not UTF-8, so a strange User-Agent
-		// could otherwise keep a sign-in out of the audit log.
-		userAgent := strings.ToValidUTF8(c.Request.UserAgent(), "\uFFFD")
-		err := audit.LogAction(nil, e.User, action, "user", &e.User.ID, e.User.Username, details, c.ClientIP(), userAgent)
+		err := audit.LogAction(nil, e.User, action, "user", &e.User.ID, e.User.Username, details, c.ClientIP(), c.Request.UserAgent())
 		if err != nil {
 			log.Printf("Failed to write the %s audit entry of user %s: %v", action, e.User.ID, err)
 		}

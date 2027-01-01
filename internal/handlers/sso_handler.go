@@ -18,8 +18,11 @@ type SSOHandler struct {
 	frontendURL     string // fallback if settings service unavailable
 }
 
-// NewSSOHandler creates a new SSO handler
+// NewSSOHandler creates a new SSO handler. It panics without an audit service.
 func NewSSOHandler(ssoService SSOServiceInterface, settingsService SystemSettingsServiceInterface, auditService AuditServiceInterface, frontendURL string) *SSOHandler {
+	if auditService == nil {
+		panic("handlers.NewSSOHandler: missing required dependency: AuditService")
+	}
 	return &SSOHandler{
 		ssoService:      ssoService,
 		settingsService: settingsService,

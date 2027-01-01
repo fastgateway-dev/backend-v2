@@ -76,6 +76,11 @@ func (s *ProxyJWTService) SignIn(ctx context.Context, h http.Header) (*ProxySign
 
 	login, err := s.tokens.IssueProxyJWTTokens(user)
 	if err != nil {
+		if created {
+			// A failed sign-in has no audit entry, so this is the only trace of
+			// the new account.
+			log.Printf("A proxy JWT sign-in created user %s, but then failed", user.ID)
+		}
 		return nil, err
 	}
 	return &ProxySignIn{Login: login, Provider: identity.Provider, Created: created}, nil
@@ -107,7 +112,8 @@ func (s *ProxyJWTService) findOrRegister(cfg *models.SSOConfig, email string) (u
 // logProxyRefusal logs why Identify refused a JWT. A request that has none, or
 // that arrives while JWT sign-in is off, is a plain visit and would only fill
 // the log. Errors that are not refusals are left to the caller. The text of a
-// refusal has nothing from the token, except for an email that is quoted.
+// refusal names the provider, and has nothing from the token except for an email
+// that is quoted.
 func logProxyRefusal(err error) {
 	if errors.Is(err, proxyjwt.ErrNoToken) || errors.Is(err, errProxyJWTOff) {
 		return

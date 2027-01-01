@@ -133,16 +133,3 @@ func TestSignInAudit_FailureChangesNothing(t *testing.T) {
 		})
 	}
 }
-
-// Postgres refuses text that is not UTF-8. Without a repair, a person could
-// keep their sign-in out of the audit log with a strange User-Agent.
-func TestSignInAudit_RepairsTheUserAgent(t *testing.T) {
-	audit := anyAudit(nil)
-
-	signInMethods[0].signIn(audit, &models.User{ID: uuid.New()}, false, func(r *http.Request) {
-		r.Header["User-Agent"] = []string{"bad\xff agent"}
-	})
-
-	require.Len(t, audit.Calls, 1)
-	assert.Equal(t, "bad\uFFFD agent", audit.Calls[0].Arguments.Get(8))
-}

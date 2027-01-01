@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -32,6 +33,16 @@ func signedInAs(repo *mocks.MockSSOConfigRepository, verifier *mocks.MockProxyTo
 	repo.On("ListJWTProviders").Return([]models.SignInJWTProvider{{Position: 1, Label: "Teleport"}}, nil)
 	verifier.On("Verify", mock.Anything, mock.Anything, mock.Anything).
 		Return(&proxyjwt.Identity{Email: email, Provider: "Teleport"}, nil)
+}
+
+// assertDeniedBy checks that the error shows reason to the person, and names
+// the provider and the email for the log.
+func assertDeniedBy(t *testing.T, err error, provider, email, reason string) {
+	t.Helper()
+	var denied *services.SignInDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, reason, denied.Reason)
+	assert.EqualError(t, err, fmt.Sprintf("%s: %q: %s", provider, email, reason))
 }
 
 func TestNewProxyJWTAuthenticator_RequiresEveryDependency(t *testing.T) {
@@ -77,7 +88,7 @@ func TestProxyJWTAuthenticator_Identify(t *testing.T) {
 
 		assert.Nil(t, identity)
 		assert.Nil(t, cfg)
-		assertDenied(t, err, `email domain "example.com" is not allowed`)
+		assertDeniedBy(t, err, "Teleport", "ana@example.com", `email domain "example.com" is not allowed`)
 	})
 
 	enabled := &models.SSOConfig{JWTEnabled: true}
@@ -146,6 +157,7 @@ func TestProxyJWTAuthenticator_CheckSession(t *testing.T) {
 	t.Run("an email no longer allowed", func(t *testing.T) {
 		auth, repo, verifier := newTestProxyAuthenticator(t)
 		signedInAs(repo, verifier, models.SSOConfig{AllowedEmails: []string{"ben@example.com"}}, "ana@example.com")
-		assertDenied(t, auth.CheckSession(context.Background(), nil, "ana@example.com"), `email "ana@example.com" is not in the allowed list`)
+		assertDeniedBy(t, auth.CheckSession(context.Background(), nil, "ana@example.com"),
+			"Teleport", "ana@example.com", `email "ana@example.com" is not in the allowed list`)
 	})
 }
