@@ -261,6 +261,8 @@ domain-certificate:
       Clears the domain's managed certificate and re-applies its Gateway listener,
       which reverts to any legacy BYO TLS secret configured on the domain. Requires
       Owner, Project Admin, or domain-manage permission.
+      Refused with 400 while HTTP/3 is on and that secret is an ML-DSA managed
+      certificate's.
     operationId: detachDomainCertificate
     security:
       - bearerAuth: []
@@ -274,6 +276,8 @@ domain-certificate:
           application/json:
             schema:
               $ref: '../schemas/domain.yaml#/Domain'
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
       '403':
         $ref: '../components/responses.yaml#/Forbidden'
       '404':

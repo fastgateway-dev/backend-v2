@@ -428,7 +428,8 @@ HTTP3Config:
       description: |
         Enable HTTP/3. Refused with 400 while the domain's managed certificate
         is ML-DSA (Envoy's QUIC listener accepts only RSA and ECDSA
-        certificates); a BYO TLS secret can't be checked.
+        certificates). Only a BYO TLS secret that isn't a FastGateway managed
+        certificate's goes unchecked.
 
 TLSSettingsConfig:
   type: object

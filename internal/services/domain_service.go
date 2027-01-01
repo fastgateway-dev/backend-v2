@@ -597,14 +597,8 @@ func (s *DomainService) Update(id uuid.UUID, input *UpdateDomainInput) (*models.
 		// selecting a managed certificate's secret attaches it; switching to a
 		// BYO secret detaches it.
 		domain.ManagedCertificateID = s.inferManagedCert(domain.ProjectID, input.TLSSecretName)
-		if domain.ManagedCertificateID != nil {
-			cert, err := s.managedCertLookup.GetByID(*domain.ManagedCertificateID)
-			if err != nil {
-				return nil, fmt.Errorf("get certificate: %w", err)
-			}
-			if err := s.checkAttachHTTP3WithMLDSA(domain.ID, cert); err != nil {
-				return nil, err
-			}
+		if err := s.checkServedCertHTTP3(domain); err != nil {
+			return nil, err
 		}
 	}
 
@@ -698,12 +692,8 @@ func (s *DomainService) applyGateway(domain *models.Domain) error {
 // TLS at create/update transparently become a first-class attachment (so the
 // certificate's in-use delete guard applies) without a separate attach step.
 func (s *DomainService) inferManagedCert(projectID uuid.UUID, tlsSecretName string) *uuid.UUID {
-	const prefix = "cert-"
-	if !strings.HasPrefix(tlsSecretName, prefix) {
-		return nil
-	}
-	certID, err := uuid.Parse(strings.TrimPrefix(tlsSecretName, prefix))
-	if err != nil {
+	certID, ok := managedCertIDFromSecretName(tlsSecretName)
+	if !ok {
 		return nil
 	}
 	cert, err := s.managedCertLookup.GetByID(certID)
@@ -716,6 +706,17 @@ func (s *DomainService) inferManagedCert(projectID uuid.UUID, tlsSecretName stri
 		return nil
 	}
 	return &certID
+}
+
+// managedCertIDFromSecretName parses a managed certificate's secret name,
+// "cert-<certID>".
+func managedCertIDFromSecretName(name string) (uuid.UUID, bool) {
+	rest, ok := strings.CutPrefix(name, "cert-")
+	if !ok {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(rest)
+	return id, err == nil
 }
 
 // AttachCertificate points domain at a managed certificate and re-applies
@@ -747,7 +748,7 @@ func (s *DomainService) AttachCertificate(domainID, certID, projectID uuid.UUID)
 	if cert.Status != models.ManagedCertStatusReady {
 		return nil, ErrCertificateNotReady
 	}
-	if err := s.checkAttachHTTP3WithMLDSA(domain.ID, cert); err != nil {
+	if err := s.checkStoredHTTP3WithCert(domain.ID, cert); err != nil {
 		return nil, err
 	}
 
@@ -763,9 +764,48 @@ func (s *DomainService) AttachCertificate(domainID, certID, projectID uuid.UUID)
 	return domain, nil
 }
 
-// checkAttachHTTP3WithMLDSA rejects attaching an ML-DSA certificate to a domain
-// whose stored settings have HTTP/3 on.
-func (s *DomainService) checkAttachHTTP3WithMLDSA(domainID uuid.UUID, cert *models.ManagedCertificate) error {
+// servedManagedCert returns the managed certificate domain's Gateway serves:
+// the attached one, otherwise the one whose secret TLSSecretName names, in the
+// same project and whatever its status (its old secret can outlive a failed
+// renewal). It returns nil for a BYO secret.
+func (s *DomainService) servedManagedCert(domain *models.Domain) (*models.ManagedCertificate, error) {
+	attached := domain.ManagedCertificateID != nil
+	var certID uuid.UUID
+	if attached {
+		certID = *domain.ManagedCertificateID
+	} else {
+		id, ok := managedCertIDFromSecretName(domain.TLSSecretName)
+		if !ok {
+			return nil, nil
+		}
+		certID = id
+	}
+	cert, err := s.managedCertLookup.GetByID(certID)
+	if !attached && errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load certificate for domain %s: %w", domain.ID, err)
+	}
+	if !attached && cert.ProjectID != domain.ProjectID {
+		return nil, nil
+	}
+	return cert, nil
+}
+
+// checkServedCertHTTP3 rejects a change that would make domain serve an ML-DSA
+// certificate while its stored settings have HTTP/3 on.
+func (s *DomainService) checkServedCertHTTP3(domain *models.Domain) error {
+	cert, err := s.servedManagedCert(domain)
+	if err != nil || cert == nil {
+		return err
+	}
+	return s.checkStoredHTTP3WithCert(domain.ID, cert)
+}
+
+// checkStoredHTTP3WithCert rejects serving cert on a domain whose stored
+// settings have HTTP/3 on, if cert is ML-DSA.
+func (s *DomainService) checkStoredHTTP3WithCert(domainID uuid.UUID, cert *models.ManagedCertificate) error {
 	if cert.Config.KeyAlgorithm != keyAlgorithmMLDSA {
 		return nil
 	}
@@ -793,6 +833,14 @@ func (s *DomainService) DetachCertificate(domainID, projectID uuid.UUID) (*model
 	}
 	if domain.ProjectID != projectID {
 		return nil, ErrDomainNotFound
+	}
+
+	// The listener falls back to TLSSecretName, which may name another
+	// managed certificate's secret.
+	fallback := *domain
+	fallback.ManagedCertificateID = nil
+	if err := s.checkServedCertHTTP3(&fallback); err != nil {
+		return nil, err
 	}
 
 	domain.ManagedCertificateID = nil

@@ -3701,6 +3701,8 @@ paths:
         Clears the domain's managed certificate and re-applies its Gateway listener,
         which reverts to any legacy BYO TLS secret configured on the domain. Requires
         Owner, Project Admin, or domain-manage permission.
+        Refused with 400 while HTTP/3 is on and that secret is an ML-DSA managed
+        certificate's.
       operationId: detachDomainCertificate
       security:
         - bearerAuth: []
@@ -3714,6 +3716,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Domain'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -8695,7 +8699,8 @@ components:
           description: |
             Enable HTTP/3. Refused with 400 while the domain's managed certificate
             is ML-DSA (Envoy's QUIC listener accepts only RSA and ECDSA
-            certificates); a BYO TLS secret can't be checked.
+            certificates). Only a BYO TLS secret that isn't a FastGateway managed
+            certificate's goes unchecked.
     TLSSettingsConfig:
       type: object
       description: TLS settings configuration

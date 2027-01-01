@@ -371,6 +371,8 @@ func (h *DomainHandler) DetachCertificate(c *gin.Context) {
 		switch {
 		case errors.Is(err, services.ErrDomainNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": "Domain not found"})
+		case errors.Is(err, services.ErrHTTP3WithMLDSA):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}

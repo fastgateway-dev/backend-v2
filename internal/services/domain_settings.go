@@ -230,17 +230,17 @@ func http3WithMTLSSupported(ctx context.Context, caps l4VersionResolver, project
 }
 
 // checkHTTP3WithMLDSACertificate rejects any save with HTTP/3 on while the
-// domain serves an ML-DSA managed certificate. A BYO TLS secret can't be
-// checked.
+// domain serves an ML-DSA managed certificate. A BYO secret that isn't a
+// managed certificate's can't be checked.
 func (s *DomainService) checkHTTP3WithMLDSACertificate(domain *models.Domain, http3 *models.HTTP3Config) error {
-	if http3 == nil || !http3.Enabled || domain.ManagedCertificateID == nil {
+	if http3 == nil || !http3.Enabled {
 		return nil
 	}
-	cert, err := s.managedCertLookup.GetByID(*domain.ManagedCertificateID)
+	cert, err := s.servedManagedCert(domain)
 	if err != nil {
-		return fmt.Errorf("load certificate for domain %s: %w", domain.ID, err)
+		return err
 	}
-	if cert.Config.KeyAlgorithm == keyAlgorithmMLDSA {
+	if cert != nil && cert.Config.KeyAlgorithm == keyAlgorithmMLDSA {
 		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, ErrHTTP3WithMLDSA)
 	}
 	return nil

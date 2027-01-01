@@ -607,5 +607,7 @@ func TestBuildClientTrafficPolicyConfig_MLDSAClientCertificates(t *testing.T) {
 		got := build(true, &models.TLSSettingsConfig{SignatureAlgorithms: []string{"ed25519"}})
 		require.NotNil(t, got.TLS)
 		assert.Equal(t, []string{"ed25519"}, got.TLS.SignatureAlgorithms)
+		require.NotNil(t, got.Headers.XForwardedClientCert)
+		assert.Equal(t, []string{"Subject", "Cert", "DNS", "URI"}, got.Headers.XForwardedClientCert.CertDetailsToAdd)
 	})
 }
