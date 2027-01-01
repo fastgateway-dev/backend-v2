@@ -39,7 +39,7 @@ This repository contains the **backend** (Go REST API). The frontend lives in [`
 
 ## 📦 Prerequisites
 
-- Go 1.25+
+- Go 1.27+
 - PostgreSQL (a running instance reachable from the backend)
 - A Kubernetes cluster with Gateway API CRDs installed
 - [Envoy Gateway](https://gateway.envoyproxy.io/) installed in your cluster (used as the gateway controller)

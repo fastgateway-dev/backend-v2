@@ -6,7 +6,7 @@ This repository contains the **backend** only. For frontend contributions, see [
 
 ## Prerequisites
 
-- Go 1.25+
+- Go 1.27+
 - PostgreSQL (for running the server and repository-layer tests)
 - [`golangci-lint`](https://golangci-lint.run/) (for linting)
 - A Kubernetes cluster with [Envoy Gateway](https://gateway.envoyproxy.io/) installed (only required for the e2e suite)

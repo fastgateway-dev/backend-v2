@@ -8773,7 +8773,8 @@ components:
             `signatureAlgorithms` list that adds ML-DSA to the classical
             algorithms. Newly turning it on needs `enabled` and Envoy Gateway 1.10
             or later. Can't be combined with a custom `tls.signatureAlgorithms`.
-            Has no effect while mTLS is off.
+            Has no effect while mTLS is off, or when `tls.maxVersion` is TLS1.2
+            (ML-DSA signatures are TLS 1.3 only).
     MTLSCACert:
       type: object
       description: mTLS CA certificate reference
@@ -14031,10 +14032,10 @@ components:
           description: Required when usage is client.
         keyAlgorithm:
           type: string
-          description: 'Leaf key algorithm: RSA, ECDSA or MLDSA. Defaults to RSA. Not validated when keyMode is csr.'
+          description: 'Leaf key algorithm: RSA, ECDSA or MLDSA. Defaults to RSA. MLDSA needs a self-signed CA issuer and Envoy Gateway 1.10 or later. Ignored when keyMode is csr: it is derived from the CSR, which may hold an RSA, ECDSA, MLDSA or Ed25519 key (others are rejected). An ML-DSA CSR needs Envoy Gateway 1.10 or later.'
         keySize:
           type: integer
-          description: 'Leaf key size. RSA: 2048, 3072 or 4096 (default 2048). ECDSA: 256, 384 or 521 (default 256). MLDSA: 44, 65 or 87 (default 65). Not validated when keyMode is csr.'
+          description: 'Leaf key size. RSA: 2048, 3072 or 4096 (default 2048). ECDSA: 256, 384 or 521 (default 256). MLDSA: 44, 65 or 87 (default 65). Ignored when keyMode is csr: it is derived from the CSR.'
         durationDays:
           type: integer
           description: Defaults to 90.

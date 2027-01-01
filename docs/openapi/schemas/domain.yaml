@@ -489,7 +489,8 @@ DomainMTLSConfig:
         `signatureAlgorithms` list that adds ML-DSA to the classical
         algorithms. Newly turning it on needs `enabled` and Envoy Gateway 1.10
         or later. Can't be combined with a custom `tls.signatureAlgorithms`.
-        Has no effect while mTLS is off.
+        Has no effect while mTLS is off, or when `tls.maxVersion` is TLS1.2
+        (ML-DSA signatures are TLS 1.3 only).
 
 MTLSCACert:
   type: object

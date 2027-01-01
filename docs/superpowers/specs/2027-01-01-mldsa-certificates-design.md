@@ -38,10 +38,10 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 
 ## 1. Issuing ML-DSA certificates
 
-- **Where:** self-signed CA issuers (root CA key) and managed certificates (leaf key, server and client). Not ACME issuers.
+- **Where:** self-signed CA issuers (root CA key) and managed certificates (leaf key, server and client). Not ACME issuers: creating an ML-DSA certificate against an issuer that isn't a self-signed CA returns 400 `ML-DSA certificates need a self-signed CA issuer`.
 - **What FastGateway sends:** `privateKey.algorithm: MLDSA` and `size` 44, 65 or 87 from a new "Parameter set" choice, default **65** (FastGateway never relies on cert-manager's default of 44). No `encoding` or `signatureAlgorithm`. In CSR key mode (client certificates only) the backend accepts an ML-DSA CSR.
-- **Backend checks (all algorithms):** `keyAlgorithm` is one of `RSA`, `ECDSA`, `MLDSA`; anything else is a 400. Sizes: RSA 2048/3072/4096 (default 2048 for leaf certificates, 4096 for CAs, as today), ECDSA 256/384/521 (default 256), MLDSA 44/65/87 (default 65, for CAs too). This also fixes an existing bug: an ECDSA leaf sent without a size was given 2048. Managed certificates and issuers have no update path, so the checks run at create only.
-- **CSR mode:** the backend reads the key type from the uploaded CSR. An ML-DSA CSR gets the same EG 1.10 check (section 2) and is stored with `keyAlgorithm: MLDSA`.
+- **Backend checks (all algorithms):** `keyAlgorithm` is one of `RSA`, `ECDSA`, `MLDSA`; anything else is a 400 (except in CSR mode, where an Ed25519 CSR is also accepted). Sizes: RSA 2048/3072/4096 (default 2048 for leaf certificates, 4096 for CAs, as today), ECDSA 256/384/521 (default 256), MLDSA 44/65/87 (default 65, for CAs too). This also fixes an existing bug: an ECDSA leaf sent without a size was given 2048. Managed certificates and issuers have no update path, so the checks run at create only.
+- **CSR mode:** the backend reads the key type from the uploaded CSR. An ML-DSA CSR gets the same EG 1.10 check (section 2) and is stored with `keyAlgorithm: MLDSA`. An Ed25519 CSR is accepted without a version check and stored with `keyAlgorithm: Ed25519` and no size; other key types are a 400.
 - **Go 1.27:** the backend moves from Go 1.26 to Go 1.27 in all five places (`go.mod`, the Dockerfile builder image `golang:1.27-alpine`, `setup-go` in `main.yml`, `e2e.yml`, `e2e-certificate.yml`) so its own parsing (CSR check, expiry, CA uploads) handles ML-DSA. The Alpine runtime image is unchanged.
 - **Export:** allowed. The export dialog says *"ML-DSA keys are exported in the seed-only PKCS#8 form."*
 - **cert-manager not ready:** FastGateway can't read cert-manager's feature gates. With the gate off or cert-manager older than 1.22, the webhook rejects the Certificate, and FastGateway shows the certificate as failed with cert-manager's message, as it does for any failed issuance. Help text on the form: *"Needs cert-manager 1.22 or later with the MLDSAPrivateKeys feature gate on."*
@@ -49,7 +49,7 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 ## 2. Where ML-DSA can be used, and the version check
 
 - **Capability:** `mldsaCertificates`, on for EG ≥ 1.10, exposed to the frontend, off when the version is unknown.
-- **Managed certificates (project level):** creating one with `MLDSA` on a project whose cluster lacks the capability returns 400 `ML-DSA certificates need Envoy Gateway 1.10 or later.` It uses the shared gate check from the EG 1.10 work: only a new or changed value is rejected (in practice only at create, since certificates can't be edited). The check runs when the request is submitted, not again on approval. The UI greys ML-DSA out with the usual version note.
+- **Managed certificates (project level):** creating one with `MLDSA` on a project whose cluster lacks the capability returns 400 `ML-DSA certificates requires Envoy Gateway 1.10 or later`. It uses the shared gate check from the EG 1.10 work: only a new or changed value is rejected (in practice only at create, since certificates can't be edited). The check runs when the request is submitted, not again on approval. The UI greys ML-DSA out with the usual version note.
 - **Self-signed CA issuers (admin level):** no version check, since issuers belong to no single project. An ML-DSA issuer shows *"Only projects on Envoy Gateway 1.10 or later can use certificates from this CA."* Granting it to a project on an older version works, with the same warning.
 - **Serving and trusting:** server certificates are distributed and attached to the Gateway listener as today. The domain mTLS CA upload and client attachments accept an ML-DSA CA certificate once the backend is on Go 1.27.
 - **Classical leaf under an ML-DSA CA on EG 1.7–1.9:** not blocked, not tested, documented as unsupported. Cost if wrong: the domain fails to load the certificate and Envoy Gateway's status reports it.
@@ -59,13 +59,14 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 
 - **Setting:** `mtls.acceptMLDSAClientCertificates` (bool) in domain settings. FastGateway owns the resulting list.
 - **Rendering:** when on, the ClientTrafficPolicy builder writes `tls.signatureAlgorithms`:
-  `mldsa65, mldsa44, mldsa87, ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha512`.
-  That is ML-DSA followed by BoringSSL's default classical verify list (without SHA-1). When off, nothing is written and Envoy keeps its defaults; existing domains render byte for byte as before.
+  `mldsa65, mldsa44, mldsa87, ed25519, ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, ecdsa_secp521r1_sha512, rsa_pss_rsae_sha512, rsa_pkcs1_sha512`.
+  That is ML-DSA first, then BoringSSL's default classical signing order without its SHA-1 fallbacks. When off, nothing is written and Envoy keeps its defaults; existing domains render byte for byte as before.
 - **Checks:**
   - newly set to true while mTLS is off: 400 `ML-DSA client certificates need mutual TLS to be on.` A stored `true` with mTLS off saves; the builder renders the list only when mTLS is on. The page sends `false` when mTLS is turned off, and shows the switch only while mTLS is on.
-  - capability `mldsaCertificates`, same new-or-changed rule as section 2;
+  - capability `mldsaCertificates`, same new-or-changed rule as section 2: 400 `ML-DSA client certificates requires Envoy Gateway 1.10 or later`;
   - with a stored custom `tls.signatureAlgorithms`: 400 `Remove the custom signature algorithms to use ML-DSA client certificates: they would replace them.`
 - **Settings page:** a switch in the mTLS section under Enable mTLS, `Accept ML-DSA client certificates (experimental)`, help text *"Lets clients authenticate with ML-DSA certificates, in addition to RSA and ECDSA. The CA that signs them must be one of this domain's client CAs. Needs Envoy Gateway 1.10 or later."* Greyed out with the version note below EG 1.10 or when unknown. Disabled with `This domain sets its own signature algorithms.` when a custom list is stored; the page keeps the stored list. The domain detail page shows the setting when on.
+- **TLS version:** the switch has no effect when `tls.maxVersion` is TLS1.2, because ML-DSA signatures are TLS 1.3 only.
 - **Effect on signing:** the same list sets what Envoy signs with. RSA or ECDSA server certificates sign as before; an ML-DSA server certificate signs with ML-DSA when the client offers it.
 
 ## 4. Testing and docs

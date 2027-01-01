@@ -19,7 +19,7 @@
 - Certificate gate error: the existing `checkGates` error with field `ML-DSA certificates` (reads `ML-DSA certificates requires Envoy Gateway 1.10 or later`) returned as a 400.
 - Domain flag: `mtls.acceptMLDSAClientCertificates` (`AcceptMLDSAClientCertificates bool`, JSON `acceptMLDSAClientCertificates,omitempty`).
 - Flag errors, verbatim, wrapped in `ErrInvalidDomainSettings`: `ML-DSA client certificates need mutual TLS to be on.` and `Remove the custom signature algorithms to use ML-DSA client certificates: they would replace them.`
-- Rendered list, exact order: `mldsa65, mldsa44, mldsa87, ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha512`.
+- Rendered list, exact order: `mldsa65, mldsa44, mldsa87, ed25519, ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, ecdsa_secp521r1_sha512, rsa_pss_rsae_sha512, rsa_pkcs1_sha512`.
 - Existing golden files must not change (byte-identical rendered-Gateway invariant).
 - No inline `if dep != nil` guards on wired deps (`TestNoWiringNilGuardsRemain`).
 - Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Nothing is pushed.

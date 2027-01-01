@@ -6,7 +6,7 @@ FastGateway is a web service that abstracts the Kubernetes Gateway API, providin
 
 ## Tech Stack
 
-- **Language**: Go 1.25+
+- **Language**: Go 1.27+
 - **Framework**: Gin (HTTP router)
 - **Database**: PostgreSQL with GORM
 - **Migrations**: golang-migrate
