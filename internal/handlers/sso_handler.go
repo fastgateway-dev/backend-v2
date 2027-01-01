@@ -1,13 +1,17 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
+	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
 
 // SSOHandler handles SSO/OIDC endpoints
@@ -41,39 +45,71 @@ func (h *SSOHandler) GetPublicConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, config)
 }
 
-// GetConfig returns full SSO config for admin (owner only)
+// GetConfig returns the OIDC settings (owner only)
 func (h *SSOHandler) GetConfig(c *gin.Context) {
 	config, err := h.ssoService.GetConfig()
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		respondSettingsError(c, "read", err)
 		return
 	}
 	c.JSON(http.StatusOK, config)
 }
 
-// UpdateConfig updates SSO config (owner only)
+// UpdateConfig saves the OIDC settings (owner only). A body with a field of the
+// sign-in policy is refused: ignoring it would let the caller believe that, for
+// example, an allowlist was saved.
 func (h *SSOHandler) UpdateConfig(c *gin.Context) {
+	var sent map[string]json.RawMessage
+	if err := c.ShouldBindBodyWith(&sent, binding.JSON); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if field := policyFieldIn(sent); field != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": field + " has moved to PUT /settings/sign-in/policy"})
+		return
+	}
 	var input services.SSOConfigInput
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := c.ShouldBindBodyWith(&input, binding.JSON); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	config, err := h.ssoService.UpdateConfig(input)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respondSettingsError(c, "save", err)
 		return
 	}
-
+	auditSettingsSave(c, h.auditService, "sso", "SSO", models.AuditDetails{
+		"enabled":             config.Enabled,
+		"providerName":        config.ProviderName,
+		"issuerUrl":           config.IssuerURL,
+		"clientId":            config.ClientID,
+		"scopes":              config.Scopes,
+		"clientSecretChanged": input.ChangesClientSecret(),
+	})
 	c.JSON(http.StatusOK, config)
 }
 
-// DisableSSO disables SSO (owner only)
+// policyFieldIn returns the first field of the sign-in policy among the keys,
+// or "". It ignores case, as encoding/json does for the keys it reads.
+func policyFieldIn(body map[string]json.RawMessage) string {
+	for _, field := range []string{"allowedDomains", "allowedEmails", "autoRegister", "forceSSO"} {
+		for key := range body {
+			if strings.EqualFold(key, field) {
+				return field
+			}
+		}
+	}
+	return ""
+}
+
+// DisableSSO turns OIDC off (owner only)
 func (h *SSOHandler) DisableSSO(c *gin.Context) {
 	if err := h.ssoService.DisableSSO(); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		respondSettingsError(c, "save", err)
 		return
 	}
+	auditSettingsSave(c, h.auditService, "sso", "SSO", models.AuditDetails{"enabled": false})
 	c.JSON(http.StatusOK, gin.H{"message": "SSO disabled"})
 }
 

@@ -39,15 +39,17 @@ func doProxyJWT(audit *mocks.MockAuditService, result *services.ProxySignIn, err
 	if change != nil {
 		change(c.Request)
 	}
-	handlers.NewSignInHandler(proxy, audit).ProxyJWT(c)
+	handlers.NewSignInHandler(proxy, new(mocks.MockSignInSettingsService), audit).ProxyJWT(c)
 	c.Writer.WriteHeaderNow()
 	return w
 }
 
 func TestNewSignInHandler_RequiresEveryDependency(t *testing.T) {
 	const message = "handlers.NewSignInHandler: missing required dependency: "
-	assert.PanicsWithValue(t, message+"ProxyJWT", func() { handlers.NewSignInHandler(nil, new(mocks.MockAuditService)) })
-	assert.PanicsWithValue(t, message+"AuditService", func() { handlers.NewSignInHandler(new(mocks.MockProxyJWTService), nil) })
+	proxy, settings, audit := new(mocks.MockProxyJWTService), new(mocks.MockSignInSettingsService), new(mocks.MockAuditService)
+	assert.PanicsWithValue(t, message+"ProxyJWT", func() { handlers.NewSignInHandler(nil, settings, audit) })
+	assert.PanicsWithValue(t, message+"Settings", func() { handlers.NewSignInHandler(proxy, nil, audit) })
+	assert.PanicsWithValue(t, message+"AuditService", func() { handlers.NewSignInHandler(proxy, settings, nil) })
 }
 
 func TestHandlersThatAuditSignIns_RequireTheAuditService(t *testing.T) {
@@ -87,7 +89,7 @@ func TestProxyJWT_PassesTheRequestOn(t *testing.T) {
 	c.Request = httptest.NewRequest("POST", "/api/v1/auth/proxy-jwt", nil).WithContext(ctx)
 	c.Request.Header.Set("Teleport-Jwt-Assertion", "token")
 
-	handlers.NewSignInHandler(proxy, new(mocks.MockAuditService)).ProxyJWT(c)
+	handlers.NewSignInHandler(proxy, new(mocks.MockSignInSettingsService), new(mocks.MockAuditService)).ProxyJWT(c)
 
 	proxy.AssertExpectations(t)
 }

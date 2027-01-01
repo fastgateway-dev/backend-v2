@@ -3,6 +3,7 @@ package handlers
 import (
 	"log"
 
+	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/gin-gonic/gin"
 )
@@ -31,4 +32,14 @@ func auditSignIn(c *gin.Context, audit AuditServiceInterface, e signInEvent) {
 		})
 	}
 	record("sign_in", models.AuditDetails{"method": e.Method, "provider": e.Provider})
+}
+
+// auditSettingsSave records that the current user saved a section of the
+// sign-in settings. saved is what was saved, without any secret. The section is
+// already saved, so a failure is only logged.
+func auditSettingsSave(c *gin.Context, audit AuditServiceInterface, resourceType, name string, saved models.AuditDetails) {
+	err := audit.LogAction(nil, middleware.GetCurrentUser(c), "update", resourceType, nil, name, saved, c.ClientIP(), c.Request.UserAgent())
+	if err != nil {
+		log.Printf("Failed to write the update audit entry of %s: %v", resourceType, err)
+	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/fastgateway-dev/backend-v2/internal/ai"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/google/uuid"
@@ -364,6 +365,16 @@ type RouteVersionServiceInterface interface {
 // ProxyJWTServiceInterface defines the public methods of ProxyJWTService
 type ProxyJWTServiceInterface interface {
 	SignIn(ctx context.Context, h http.Header) (*services.ProxySignIn, error)
+}
+
+// SignInSettingsServiceInterface defines the public methods of
+// SignInSettingsService
+type SignInSettingsServiceInterface interface {
+	GetPolicy() (*services.SignInPolicyView, error)
+	UpdatePolicy(in services.SignInPolicyInput) (*services.SignInPolicyView, error)
+	GetJWT() (*services.JWTSettings, error)
+	UpdateJWT(in services.JWTSettings) (*services.JWTSettings, error)
+	TestJWT(ctx context.Context, h http.Header, p services.JWTProviderInput) (*proxyjwt.ProbeResult, error)
 }
 
 // SSOServiceInterface defines the public methods of SSOService

@@ -108,7 +108,7 @@ func TestProxyJWTFlow(t *testing.T) {
 	audit := services.NewAuditService(auditLog)
 	auth := handlers.NewAuthHandler(authService, audit)
 	router := gin.New()
-	router.POST("/proxy-jwt", handlers.NewSignInHandler(services.NewProxyJWTService(authenticator, accounts, authService), audit).ProxyJWT)
+	router.POST("/proxy-jwt", handlers.NewSignInHandler(services.NewProxyJWTService(authenticator, accounts, authService), new(mocks.MockSignInSettingsService), audit).ProxyJWT)
 	router.POST("/refresh", auth.RefreshToken)
 	router.PUT("/password", middleware.NewAuthMiddleware(authService).Authenticate(), auth.ChangePassword)
 

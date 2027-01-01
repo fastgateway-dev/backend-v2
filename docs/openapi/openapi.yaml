@@ -59,7 +59,7 @@ tags:
   - name: Client Methods
     description: Client HTTP method authorization management
   - name: SSO
-    description: Single Sign-On configuration
+    description: Single sign-on with OIDC or the JWT of an access proxy, and who may use it
   - name: DNS Credentials
     description: Platform-global DNS provider credential management (owner only)
   - name: DNS Zones
@@ -117,6 +117,12 @@ paths:
     $ref: 'paths/sso.yaml#/sso-callback'
   /settings/sso:
     $ref: 'paths/sso.yaml#/sso-settings'
+  /settings/sign-in/policy:
+    $ref: 'paths/sso.yaml#/sign-in-policy'
+  /settings/sign-in/jwt:
+    $ref: 'paths/sso.yaml#/sign-in-jwt'
+  /settings/sign-in/jwt/test:
+    $ref: 'paths/sso.yaml#/sign-in-jwt-test'
 
   # ============== SYSTEM SETTINGS ==============
   /settings/system:
@@ -1143,6 +1149,16 @@ components:
       $ref: 'schemas/sso.yaml#/SSOConfig'
     SSOConfigInput:
       $ref: 'schemas/sso.yaml#/SSOConfigInput'
+    SignInPolicyInput:
+      $ref: 'schemas/sso.yaml#/SignInPolicyInput'
+    SignInPolicy:
+      $ref: 'schemas/sso.yaml#/SignInPolicy'
+    JWTProvider:
+      $ref: 'schemas/sso.yaml#/JWTProvider'
+    JWTSettings:
+      $ref: 'schemas/sso.yaml#/JWTSettings'
+    JWTProbeResult:
+      $ref: 'schemas/sso.yaml#/JWTProbeResult'
 
     # ============== NOTIFICATION ==============
     Notification:

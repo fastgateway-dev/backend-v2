@@ -32,17 +32,19 @@ type SSOPublicConfig struct {
 	ProxyJWTEnabled bool `json:"proxyJwtEnabled"`
 }
 
-// SSOConfigInput is the input for updating SSO config
+// SSOConfigInput is the input for saving the OIDC settings.
 type SSOConfigInput struct {
-	ProviderName   string   `json:"providerName" binding:"required"`
-	IssuerURL      string   `json:"issuerUrl" binding:"required"`
-	ClientID       string   `json:"clientId" binding:"required"`
-	ClientSecret   string   `json:"clientSecret" binding:"required"`
-	Scopes         []string `json:"scopes"`
-	AllowedDomains []string `json:"allowedDomains"`
-	AllowedEmails  []string `json:"allowedEmails"`
-	AutoRegister   bool     `json:"autoRegister"`
-	ForceSSO       bool     `json:"forceSSO"`
+	Enabled      *bool    `json:"enabled"` // on when missing
+	ProviderName string   `json:"providerName" binding:"required"`
+	IssuerURL    string   `json:"issuerUrl" binding:"required"`
+	ClientID     string   `json:"clientId" binding:"required"`
+	ClientSecret string   `json:"clientSecret"` // blank keeps the stored one
+	Scopes       []string `json:"scopes"`
+}
+
+// ChangesClientSecret reports whether the input has a new client secret.
+func (in SSOConfigInput) ChangesClientSecret() bool {
+	return strings.TrimSpace(in.ClientSecret) != ""
 }
 
 // SSOCallbackResult is returned after a successful SSO callback
@@ -177,87 +179,86 @@ func (s *SSOService) GetPublicConfig() (*SSOPublicConfig, error) {
 	}, nil
 }
 
-// GetConfig returns the full SSO configuration for admin display
+// GetConfig returns the stored settings. Their JSON has only the OIDC ones.
 func (s *SSOService) GetConfig() (*models.SSOConfig, error) {
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
-		return nil, fmt.Errorf("SSO configuration not found")
-	}
-
-	return cfg, nil
+	return readSignInSettings(s.ssoConfigRepo)
 }
 
-// UpdateConfig updates the SSO configuration (encrypts client secret)
+// UpdateConfig saves the OIDC settings and returns them as saved. A wrong value
+// gives an *InvalidSettingError; any other error is for the log only.
 func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, error) {
-	// Validate base URL is set and uses HTTPS (required for SSO callback)
-	baseURL := s.settings.GetBaseURL()
-	if baseURL == "" {
-		return nil, fmt.Errorf("SSO requires a base URL to be configured in System Settings")
+	enabled := input.Enabled == nil || *input.Enabled
+	if enabled {
+		// The identity provider sends people back to the base URL.
+		baseURL := s.settings.GetBaseURL()
+		if baseURL == "" {
+			return nil, invalidSetting("SSO requires a base URL to be configured in System Settings")
+		}
+		if !strings.HasPrefix(baseURL, "https://") {
+			return nil, invalidSetting("SSO requires an HTTPS base URL (current: %s). Update in System Settings", baseURL)
+		}
 	}
-	if !strings.HasPrefix(baseURL, "https://") {
-		return nil, fmt.Errorf("SSO requires an HTTPS base URL (current: %s). Update in System Settings", baseURL)
+	// The lengths are those of the columns in migration 000017.
+	for _, field := range []struct {
+		name, value string
+		maxLength   int
+	}{
+		{"providerName", input.ProviderName, 255},
+		{"issuerUrl", input.IssuerURL, 500},
+		{"clientId", input.ClientID, 255},
+	} {
+		if err := checkLength(field.name, field.value, field.maxLength); err != nil {
+			return nil, err
+		}
 	}
 
-	// Encrypt the client secret
-	encryptedSecret, err := crypto.Encrypt(input.ClientSecret, s.config.EncryptionKey)
+	before, err := readSignInSettings(s.ssoConfigRepo)
 	if err != nil {
-		return nil, fmt.Errorf("failed to encrypt client secret: %w", err)
+		return nil, err
+	}
+	after := *before
+	after.Enabled = enabled
+	after.ProviderName = input.ProviderName
+	after.IssuerURL = input.IssuerURL
+	after.ClientID = input.ClientID
+	after.Scopes = input.Scopes
+	if len(after.Scopes) == 0 {
+		after.Scopes = []string{"openid", "email", "profile"}
+	}
+	if input.ChangesClientSecret() {
+		after.ClientSecretEncrypted, err = crypto.Encrypt(input.ClientSecret, s.config.EncryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt the client secret: %w", err)
+		}
+	} else if before.ClientSecretEncrypted == "" {
+		return nil, invalidSetting("clientSecret is required")
 	}
 
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
-		return nil, fmt.Errorf("SSO configuration not found")
+	if err := s.saveOIDC(before, &after); err != nil {
+		return nil, err
 	}
-
-	cfg.ProviderName = input.ProviderName
-	cfg.IssuerURL = input.IssuerURL
-	cfg.ClientID = input.ClientID
-	cfg.ClientSecretEncrypted = encryptedSecret
-	cfg.AutoRegister = input.AutoRegister
-	cfg.ForceSSO = input.ForceSSO
-	cfg.Enabled = true
-
-	if len(input.Scopes) > 0 {
-		cfg.Scopes = input.Scopes
-	} else {
-		cfg.Scopes = []string{"openid", "email", "profile"}
-	}
-
-	if input.AllowedDomains != nil {
-		cfg.AllowedDomains = input.AllowedDomains
-	}
-
-	if input.AllowedEmails != nil {
-		cfg.AllowedEmails = input.AllowedEmails
-	}
-
-	// The policy goes first: if the second save fails, the provider that was
-	// there before is never left with a looser policy than the one asked for.
-	if err := s.ssoConfigRepo.UpdatePolicy(models.SignInPolicy{
-		AllowedDomains: cfg.AllowedDomains,
-		AllowedEmails:  cfg.AllowedEmails,
-		AutoRegister:   cfg.AutoRegister,
-		ForceSSO:       cfg.ForceSSO,
-	}, false); err != nil {
-		return nil, fmt.Errorf("failed to save SSO configuration: %w", err)
-	}
-	if err := s.ssoConfigRepo.UpdateOIDC(cfg, false); err != nil {
-		return nil, fmt.Errorf("failed to save SSO configuration: %w", err)
-	}
-
-	// Read it back for the stored updated_at.
-	return s.GetConfig()
+	// The settings are not read again: that could fail although they are
+	// saved, or return someone else's later save.
+	after.UpdatedAt = time.Now()
+	return &after, nil
 }
 
-// DisableSSO sets the SSO configuration to disabled
+// DisableSSO turns OIDC off and keeps its settings.
 func (s *SSOService) DisableSSO() error {
-	cfg, err := s.ssoConfigRepo.Get()
+	before, err := readSignInSettings(s.ssoConfigRepo)
 	if err != nil {
-		return fmt.Errorf("SSO configuration not found")
+		return err
 	}
+	after := *before
+	after.Enabled = false
+	return s.saveOIDC(before, &after)
+}
 
-	cfg.Enabled = false
-	return s.ssoConfigRepo.UpdateOIDC(cfg, false)
+func (s *SSOService) saveOIDC(before, after *models.SSOConfig) error {
+	if err := s.ssoConfigRepo.UpdateOIDC(after, mustEndForcedSessions(before, after)); err != nil {
+		return fmt.Errorf("save the OIDC settings: %w", err)
+	}
+	return nil
 }
 
 // GetAuthorizeURL builds the OIDC authorization URL for redirecting the user

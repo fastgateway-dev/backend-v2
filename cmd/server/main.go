@@ -115,7 +115,8 @@ func main() {
 	ssoForcePolicy := services.NewForceSSOPolicy(ssoConfigRepo)
 	// One verifier for the whole process: it caches the proxies' keys and
 	// limits how often they are fetched.
-	proxyAuthenticator := services.NewProxyJWTAuthenticator(ssoConfigRepo, proxyjwt.NewVerifier())
+	proxyVerifier := proxyjwt.NewVerifier()
+	proxyAuthenticator := services.NewProxyJWTAuthenticator(ssoConfigRepo, proxyVerifier)
 	authService := services.NewAuthService(services.AuthServiceDeps{
 		UserRepo:      userRepo,
 		APITokenRepo:  apiTokenRepo,
@@ -126,6 +127,7 @@ func main() {
 	})
 	signInAccounts := services.NewSignInAccounts(userRepo, teamRepo, emailInviteRepo)
 	proxyJWTService := services.NewProxyJWTService(proxyAuthenticator, signInAccounts, authService)
+	signInSettingsService := services.NewSignInSettingsService(ssoConfigRepo, userRepo, proxyVerifier)
 	ssoService := services.NewSSOService(services.SSOServiceDeps{
 		SSOConfigRepo: ssoConfigRepo,
 		UserRepo:      userRepo,
@@ -301,7 +303,7 @@ func main() {
 
 	// Initialize handlers
 	authHandler := handlers.NewAuthHandler(authService, auditService)
-	signInHandler := handlers.NewSignInHandler(proxyJWTService, auditService)
+	signInHandler := handlers.NewSignInHandler(proxyJWTService, signInSettingsService, auditService)
 	userHandler := handlers.NewUserHandler(userService, auditService)
 	projectHandler := handlers.NewProjectHandler(projectService, auditService, k8sService, capabilityService)
 	metricsService := services.NewMetricsService(projectRepo, routeRepo, domainRepo, cfg)
@@ -709,6 +711,17 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 				ssoSettings.GET("", deps.SSOHandler.GetConfig)
 				ssoSettings.PUT("", deps.SSOHandler.UpdateConfig)
 				ssoSettings.DELETE("", deps.SSOHandler.DisableSSO)
+			}
+
+			// Sign-in policy and JWT sign-in settings (Owner only)
+			signInSettings := protected.Group("/settings/sign-in")
+			signInSettings.Use(deps.AuthMiddleware.RequireRole("owner"))
+			{
+				signInSettings.GET("/policy", deps.SignInHandler.GetPolicy)
+				signInSettings.PUT("/policy", deps.SignInHandler.UpdatePolicy)
+				signInSettings.GET("/jwt", deps.SignInHandler.GetJWT)
+				signInSettings.PUT("/jwt", deps.SignInHandler.UpdateJWT)
+				signInSettings.POST("/jwt/test", deps.SignInHandler.TestJWT)
 			}
 
 			// System settings (Owner only)

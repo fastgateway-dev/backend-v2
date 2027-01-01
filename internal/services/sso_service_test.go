@@ -4,9 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/config"
+	"github.com/fastgateway-dev/backend-v2/internal/crypto"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
@@ -214,79 +219,228 @@ func TestSSOService_ShouldForceSSO_ForcedNonMatchingDomain(t *testing.T) {
 	mockSSORepo.AssertExpectations(t)
 }
 
-func TestSSOService_UpdateConfig_NoBaseURL(t *testing.T) {
-	svc, _, _, _, _ := newTestSSOService()
-
-	input := services.SSOConfigInput{
-		ProviderName: "Okta",
-		IssuerURL:    "https://example.okta.com",
-		ClientID:     "client-id",
-		ClientSecret: "client-secret",
-	}
-
-	// FINDING (Phase 2E Task 4): this test used to rely on
-	// systemSettingsService being unset, which tripped the guard at
-	// sso_service.go:136 ("SSO requires system settings service to be
-	// configured"). Settings is a required constructor parameter now, and
-	// Phase 2E Task 9 deleted that guard. The helper's
-	// stub answers "" instead, which is the reachable state the test name
-	// always described: no base URL configured. UpdateConfig must still
-	// reject before ever touching the repository.
-	result, err := svc.UpdateConfig(input)
-
-	assert.Nil(t, result)
-	assert.EqualError(t, err, "SSO requires a base URL to be configured in System Settings")
-}
-
-func TestSSOService_UpdateConfig_SavesPolicyAndOIDC(t *testing.T) {
-	repo := new(mocks.MockSSOConfigRepository)
-	svc := services.NewSSOService(services.SSOServiceDeps{
+// newTestOIDCSettings returns an SSOService whose repository mock panics on a
+// call that a test does not set up.
+func newTestOIDCSettings(t *testing.T, baseURL string) (*services.SSOService, *mocks.MockSSOConfigRepository) {
+	t.Helper()
+	repo := mocks.NewMockSSOConfigRepository(t)
+	return services.NewSSOService(services.SSOServiceDeps{
 		SSOConfigRepo: repo,
 		UserRepo:      new(mocks.MockUserRepository),
 		Accounts:      unusedSignInAccounts(),
-		Config:        &config.Config{EncryptionKey: "test-encryption-key-1234567890ab"},
+		Config:        &config.Config{EncryptionKey: testEncryptionKey},
 		Tokens:        &stubTokenIssuer{},
-		Settings:      stubBaseURLProvider{baseURL: "https://gateway.example.com"},
-	})
-	stored := &models.SSOConfig{ProviderName: "stored"}
-	repo.On("Get").Return(&models.SSOConfig{
-		AllowedDomains: []string{"old.example.com"},
-		AllowedEmails:  []string{"kept@example.com"},
-	}, nil).Once()
-	repo.On("UpdatePolicy", models.SignInPolicy{
-		AllowedDomains: []string{},
-		AllowedEmails:  []string{"kept@example.com"}, // not in the input
-		ForceSSO:       true,
-	}, false).Return(nil).Once()
-	repo.On("UpdateOIDC", mock.MatchedBy(func(cfg *models.SSOConfig) bool {
-		return cfg.Enabled && cfg.ProviderName == "Okta" && cfg.IssuerURL == "https://okta.example.com" &&
-			cfg.ClientID == "client-id" && cfg.ClientSecretEncrypted != "" &&
-			cfg.ClientSecretEncrypted != "client-secret" &&
-			assert.ObjectsAreEqual(pq.StringArray{"openid", "email", "profile"}, cfg.Scopes)
-	}), false).Return(nil).Once()
-	repo.On("Get").Return(stored, nil).Once()
+		Settings:      stubBaseURLProvider{baseURL: baseURL},
+	}), repo
+}
 
-	result, err := svc.UpdateConfig(services.SSOConfigInput{
-		ProviderName:   "Okta",
-		IssuerURL:      "https://okta.example.com",
-		ClientID:       "client-id",
-		ClientSecret:   "client-secret",
-		AllowedDomains: []string{},
-		ForceSSO:       true,
+const (
+	testEncryptionKey = "test-encryption-key-1234567890ab"
+	testBaseURL       = "https://gateway.example.com"
+)
+
+func oktaInput() services.SSOConfigInput {
+	return services.SSOConfigInput{ProviderName: "Okta", IssuerURL: "https://okta.example.com", ClientID: "client-id", ClientSecret: "client-secret"}
+}
+
+func TestSSOService_UpdateConfig(t *testing.T) {
+	t.Run("saves the OIDC settings and keeps the others", func(t *testing.T) {
+		svc, repo := newTestOIDCSettings(t, testBaseURL)
+		stored := models.SSOConfig{
+			ProviderName: "old", ClientSecretEncrypted: "old-encrypted", JWTEnabled: true,
+			AllowedDomains: []string{"example.com"}, AllowedEmails: []string{"ana@example.com"}, AutoRegister: true,
+		}
+		unchanged := stored
+		repo.On("Get").Return(&stored, nil).Once()
+		var saved models.SSOConfig
+		repo.On("UpdateOIDC", mock.Anything, false).Run(func(args mock.Arguments) { saved = *args.Get(0).(*models.SSOConfig) }).Return(nil).Once()
+
+		result, err := svc.UpdateConfig(oktaInput())
+
+		require.NoError(t, err)
+		secret, err := crypto.Decrypt(saved.ClientSecretEncrypted, testEncryptionKey)
+		require.NoError(t, err)
+		assert.Equal(t, "client-secret", secret)
+		want := unchanged
+		want.Enabled, want.ProviderName, want.IssuerURL, want.ClientID = true, "Okta", "https://okta.example.com", "client-id"
+		want.Scopes = pq.StringArray{"openid", "email", "profile"}
+		want.ClientSecretEncrypted = saved.ClientSecretEncrypted
+		want.UpdatedAt = result.UpdatedAt
+		assert.Equal(t, want, *result)
+		assert.WithinDuration(t, time.Now(), result.UpdatedAt, time.Minute)
+		assert.Equal(t, unchanged, stored, "before and after are two values")
 	})
 
-	require.NoError(t, err)
-	assert.Same(t, stored, result)
-	repo.AssertExpectations(t)
+	for name, tc := range map[string]struct {
+		enabled *bool
+		want    bool
+	}{"missing": {nil, true}, "true": {new(true), true}, "false": {new(false), false}} {
+		t.Run("enabled "+name, func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			repo.On("Get").Return(&models.SSOConfig{Enabled: !tc.want}, nil)
+			repo.On("UpdateOIDC", mock.MatchedBy(func(cfg *models.SSOConfig) bool { return cfg.Enabled == tc.want }), false).Return(nil).Once()
+			in := oktaInput()
+			in.Enabled = tc.enabled
+
+			result, err := svc.UpdateConfig(in)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, result.Enabled)
+		})
+	}
+
+	t.Run("scopes as sent", func(t *testing.T) {
+		svc, repo := newTestOIDCSettings(t, testBaseURL)
+		repo.On("Get").Return(&models.SSOConfig{}, nil)
+		repo.On("UpdateOIDC", mock.Anything, false).Return(nil)
+		in := oktaInput()
+		in.Scopes = []string{"openid", "groups"}
+		result, err := svc.UpdateConfig(in)
+		require.NoError(t, err)
+		assert.Equal(t, pq.StringArray{"openid", "groups"}, result.Scopes)
+	})
+}
+
+func TestSSOService_UpdateConfig_BlankSecret(t *testing.T) {
+	for _, blank := range []string{"", "  "} {
+		t.Run(fmt.Sprintf("%q keeps the stored one", blank), func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			// It can't be decrypted, so this also proves that nobody tries.
+			repo.On("Get").Return(&models.SSOConfig{ClientSecretEncrypted: "not decryptable"}, nil)
+			repo.On("UpdateOIDC", mock.MatchedBy(func(cfg *models.SSOConfig) bool {
+				return cfg.ClientSecretEncrypted == "not decryptable"
+			}), false).Return(nil).Once()
+			in := oktaInput()
+			in.ClientSecret = blank
+			_, err := svc.UpdateConfig(in)
+			assert.NoError(t, err)
+		})
+
+		t.Run(fmt.Sprintf("%q when none is stored", blank), func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			repo.On("Get").Return(&models.SSOConfig{}, nil)
+			in := oktaInput()
+			in.ClientSecret = blank
+			_, err := svc.UpdateConfig(in)
+			assertInvalid(t, err, "clientSecret is required")
+		})
+	}
+}
+
+func TestSSOService_UpdateConfig_Invalid(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		baseURL string
+		change  func(*services.SSOConfigInput)
+		want    string
+	}{
+		{"no base URL", "", func(*services.SSOConfigInput) {}, "SSO requires a base URL to be configured in System Settings"},
+		{"base URL with http", "http://gateway.example.com", func(*services.SSOConfigInput) {},
+			"SSO requires an HTTPS base URL (current: http://gateway.example.com). Update in System Settings"},
+		{"provider name too long", testBaseURL, func(in *services.SSOConfigInput) { in.ProviderName = strings.Repeat("a", 256) },
+			"providerName can have at most 255 characters"},
+		{"issuer URL too long", testBaseURL, func(in *services.SSOConfigInput) { in.IssuerURL = strings.Repeat("a", 501) },
+			"issuerUrl can have at most 500 characters"},
+		{"client ID too long", testBaseURL, func(in *services.SSOConfigInput) { in.ClientID = strings.Repeat("a", 256) },
+			"clientId can have at most 255 characters"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := newTestOIDCSettings(t, tc.baseURL)
+			in := oktaInput()
+			tc.change(&in)
+			result, err := svc.UpdateConfig(in)
+			assert.Nil(t, result)
+			assertInvalid(t, err, tc.want)
+		})
+	}
+
+	// Otherwise OIDC could not be turned off after the base URL changed.
+	t.Run("turned off without a base URL", func(t *testing.T) {
+		svc, repo := newTestOIDCSettings(t, "")
+		repo.On("Get").Return(&models.SSOConfig{Enabled: true}, nil)
+		repo.On("UpdateOIDC", mock.Anything, false).Return(nil).Once()
+		in := oktaInput()
+		in.Enabled = new(false)
+		_, err := svc.UpdateConfig(in)
+		assert.NoError(t, err)
+	})
+}
+
+func TestSSOService_OIDCSaves_EndForcedSessions(t *testing.T) {
+	off := models.SSOConfig{ForceSSO: true, ClientSecretEncrypted: "encrypted"}
+	on := off
+	on.Enabled = true
+	offWithJWT := off
+	offWithJWT.JWTEnabled = true
+	enable := func(svc *services.SSOService) error { _, err := svc.UpdateConfig(oktaInput()); return err }
+
+	for _, tc := range []struct {
+		name   string
+		before models.SSOConfig
+		save   func(*services.SSOService) error
+		want   bool
+	}{
+		{"OIDC turned on", off, enable, true},
+		{"OIDC turned on next to JWT", offWithJWT, enable, false},
+		{"OIDC still on", on, enable, false},
+		{"OIDC turned on without Force SSO", models.SSOConfig{}, enable, false},
+		{"DisableSSO", on, (*services.SSOService).DisableSSO, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			repo.On("Get").Return(&tc.before, nil)
+			repo.On("UpdateOIDC", mock.Anything, tc.want).Return(nil).Once()
+			assert.NoError(t, tc.save(svc))
+		})
+	}
 }
 
 func TestSSOService_DisableSSO_KeepsTheOtherSettings(t *testing.T) {
-	svc, repo, _, _, _ := newTestSSOService()
-	repo.On("Get").Return(&models.SSOConfig{Enabled: true, ProviderName: "Okta", ClientID: "client-id"}, nil)
-	repo.On("UpdateOIDC", &models.SSOConfig{ProviderName: "Okta", ClientID: "client-id"}, false).Return(nil).Once()
+	svc, repo := newTestOIDCSettings(t, "")
+	repo.On("Get").Return(&models.SSOConfig{Enabled: true, ProviderName: "Okta", ClientID: "client-id", ClientSecretEncrypted: "encrypted"}, nil)
+	repo.On("UpdateOIDC", &models.SSOConfig{ProviderName: "Okta", ClientID: "client-id", ClientSecretEncrypted: "encrypted"}, false).Return(nil).Once()
 
 	require.NoError(t, svc.DisableSSO())
-	repo.AssertExpectations(t)
+}
+
+// The cause is kept for the log, and it is not the owner's input.
+func TestSSOService_SettingsFailures(t *testing.T) {
+	calls := map[string]func(*services.SSOService) error{
+		"GetConfig":    func(svc *services.SSOService) error { _, err := svc.GetConfig(); return err },
+		"UpdateConfig": func(svc *services.SSOService) error { _, err := svc.UpdateConfig(oktaInput()); return err },
+		"DisableSSO":   (*services.SSOService).DisableSSO,
+	}
+	for name, call := range calls {
+		t.Run(name+", read", func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			repo.On("Get").Return(nil, errDatabase)
+			err := call(svc)
+			assert.ErrorIs(t, err, errDatabase)
+			assertNotInvalid(t, err)
+		})
+		if name == "GetConfig" {
+			continue
+		}
+		t.Run(name+", save", func(t *testing.T) {
+			svc, repo := newTestOIDCSettings(t, testBaseURL)
+			repo.On("Get").Return(&models.SSOConfig{}, nil)
+			repo.On("UpdateOIDC", mock.Anything, mock.Anything).Return(errDatabase)
+			err := call(svc)
+			assert.ErrorIs(t, err, errDatabase)
+			assertNotInvalid(t, err)
+		})
+	}
+}
+
+// The policy has its own endpoint, and the JWT switch belongs to another
+// section.
+func TestSSOConfig_JSONHasOnlyOIDC(t *testing.T) {
+	body, err := json.Marshal(models.SSOConfig{ClientSecretEncrypted: "encrypted", AllowedDomains: []string{"example.com"}})
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(body, &fields))
+	assert.ElementsMatch(t, []string{"id", "enabled", "providerName", "issuerUrl", "clientId", "scopes", "createdAt", "updatedAt"},
+		slices.Collect(maps.Keys(fields)))
 }
 
 // ---------------------------------------------------------------------------
@@ -377,31 +531,6 @@ func TestSSOService_GetConfig_Success(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, ssoConfig, result)
-	mockSSORepo.AssertExpectations(t)
-}
-
-func TestSSOService_GetConfig_ConfigNotFound(t *testing.T) {
-	svc, mockSSORepo, _, _, _ := newTestSSOService()
-
-	mockSSORepo.On("Get").Return(nil, errors.New("not found"))
-
-	result, err := svc.GetConfig()
-	assert.Nil(t, result)
-	assert.Error(t, err)
-	mockSSORepo.AssertExpectations(t)
-}
-
-// ---------------------------------------------------------------------------
-// DisableSSO - more paths
-// ---------------------------------------------------------------------------
-
-func TestSSOService_DisableSSO_ConfigNotFound(t *testing.T) {
-	svc, mockSSORepo, _, _, _ := newTestSSOService()
-
-	mockSSORepo.On("Get").Return(nil, errors.New("not found"))
-
-	err := svc.DisableSSO()
-	assert.Error(t, err)
 	mockSSORepo.AssertExpectations(t)
 }
 

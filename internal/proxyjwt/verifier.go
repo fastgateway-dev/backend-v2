@@ -260,7 +260,7 @@ func emailFrom(token *oidc.IDToken, claim string) (string, bool) {
 		return "", false
 	}
 	email, ok := claims[claim].(string)
-	if !ok || strings.Count(email, "@") != 1 || strings.Contains(email, "@[") || strings.ContainsFunc(email, isInvisible) {
+	if !ok || strings.Count(email, "@") != 1 || strings.Contains(email, "@[") || strings.ContainsFunc(email, IsInvisible) {
 		return "", false
 	}
 	// ParseAddress also reads forms such as "Ana <ana@example.com>", and then
@@ -272,11 +272,11 @@ func emailFrom(token *oidc.IDToken, claim string) (string, bool) {
 	return email, true
 }
 
-// isInvisible reports whether r shows nothing, or changes how the text around
+// IsInvisible reports whether r shows nothing, or changes how the text around
 // it is shown. Two emails that look the same could differ only by it. Some
 // letters and marks are invisible too, and those are in the two tables. The
 // blank braille pattern and the null notehead are symbols in neither.
-func isInvisible(r rune) bool {
+func IsInvisible(r rune) bool {
 	return !unicode.IsPrint(r) || r == '\u2800' || r == '\U0001D159' ||
 		unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }

@@ -58,7 +58,7 @@ tags:
   - name: Client Methods
     description: Client HTTP method authorization management
   - name: SSO
-    description: Single Sign-On configuration
+    description: Single sign-on with OIDC or the JWT of an access proxy, and who may use it
   - name: DNS Credentials
     description: Platform-global DNS provider credential management (owner only)
   - name: DNS Zones
@@ -504,10 +504,23 @@ paths:
                 $ref: '#/components/schemas/SSOConfig'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be read; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     put:
       tags:
         - SSO
       summary: Update SSO configuration (Owner only)
+      description: |
+        Saves the OIDC settings only. A body with `allowedDomains`,
+        `allowedEmails`, `autoRegister` or `forceSSO` is refused, because these
+        have moved to `PUT /settings/sign-in/policy`. Turning OIDC on while Force
+        SSO is set signs out everyone it covers.
       operationId: updateSSOConfig
       security:
         - bearerAuth: []
@@ -528,6 +541,14 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be saved; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     delete:
       tags:
         - SSO
@@ -548,6 +569,168 @@ paths:
                     example: SSO disabled
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be saved; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /settings/sign-in/policy:
+    get:
+      tags:
+        - SSO
+      summary: Get the sign-in policy (Owner only)
+      operationId: getSignInPolicy
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The sign-in policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be read; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+        - SSO
+      summary: Save the sign-in policy (Owner only)
+      description: |
+        Replaces the whole policy. A missing field is an error, because reading a
+        missing allowlist as empty would let everyone in. Entries are trimmed and
+        blank ones dropped. When Force SSO becomes active, or its domains change
+        while it is, everyone it covers is signed out.
+      operationId: updateSignInPolicy
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInPolicyInput'
+      responses:
+        '200':
+          description: The policy as saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInPolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be saved; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /settings/sign-in/jwt:
+    get:
+      tags:
+        - SSO
+      summary: Get the JWT sign-in settings (Owner only)
+      operationId: getSignInJWT
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The JWT sign-in settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWTSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be read; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+        - SSO
+      summary: Save the JWT sign-in settings (Owner only)
+      description: |
+        Replaces the whole provider list. Errors name the entry, counted from 0,
+        such as `providers[2].issuer is required`. Turning JWT sign-in on while
+        Force SSO is set signs out everyone it covers.
+      operationId: updateSignInJWT
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JWTSettings'
+      responses:
+        '200':
+          description: The settings as saved, with defaults filled in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWTSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          description: The settings could not be saved; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /settings/sign-in/jwt/test:
+    post:
+      tags:
+        - SSO
+      summary: Test a JWT provider (Owner only)
+      description: |
+        Fetches the provider's keys afresh and checks the JWT on this request
+        with them. The provider need not be saved, and nothing is saved. A check
+        that fails is a 200 with its name. The JWT is never returned.
+      operationId: testSignInJWT
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JWTProvider'
+      responses:
+        '200':
+          description: How the provider's settings work out on this request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWTProbeResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /settings/system:
     get:
       tags:
@@ -12030,6 +12213,7 @@ components:
           description: Whether people can sign in with the JWT of an access proxy, through `POST /auth/proxy-jwt`
     SSOConfig:
       type: object
+      description: The OIDC settings. The sign-in policy is at `/settings/sign-in/policy`.
       properties:
         id:
           type: string
@@ -12046,19 +12230,6 @@ components:
           type: array
           items:
             type: string
-        allowedDomains:
-          type: array
-          items:
-            type: string
-        allowedEmails:
-          type: array
-          items:
-            type: string
-            format: email
-        autoRegister:
-          type: boolean
-        forceSSO:
-          type: boolean
         createdAt:
           type: string
           format: date-time
@@ -12071,42 +12242,163 @@ components:
         - providerName
         - issuerUrl
         - clientId
-        - clientSecret
       properties:
+        enabled:
+          type: boolean
+          default: true
+          description: Whether people can sign in with OIDC
         providerName:
           type: string
+          maxLength: 255
           description: Identity provider name (e.g., google, okta)
         issuerUrl:
           type: string
+          maxLength: 500
           description: OIDC issuer URL
         clientId:
           type: string
+          maxLength: 255
           description: OAuth2 client ID
         clientSecret:
           type: string
-          description: OAuth2 client secret
+          description: OAuth2 client secret. When missing or blank, the stored one is kept; required when none is stored.
         scopes:
           type: array
           items:
             type: string
           description: OAuth2 scopes (default - openid, email, profile)
+    SignInPolicyInput:
+      type: object
+      description: Who may sign in with OIDC or the JWT of an access proxy. Every field is required.
+      required:
+        - allowedDomains
+        - allowedEmails
+        - autoRegister
+        - forceSSO
+      properties:
         allowedDomains:
           type: array
           items:
             type: string
-          description: Restrict SSO to these email domains
+          description: Only emails in these domains may sign in; empty allows all. When allowedEmails is set too, both must match.
         allowedEmails:
           type: array
           items:
             type: string
-            format: email
-          description: Restrict SSO to these specific email addresses
+          description: Only these emails may sign in; empty allows all. When allowedDomains is set too, both must match.
         autoRegister:
           type: boolean
-          description: Auto-create users on first SSO login
+          description: Create an account for a new person at their first sign-in
         forceSSO:
           type: boolean
-          description: Force SSO for non-owner users
+          description: |
+            Refuse password sign-in for everyone in the allowed domains, or for
+            everyone when there are none. Owners are exempt. It has an effect only
+            while OIDC or JWT sign-in is on.
+    SignInPolicy:
+      allOf:
+        - $ref: '#/components/schemas/SignInPolicyInput'
+        - type: object
+          required:
+            - hasPasswordOwner
+          properties:
+            hasPasswordOwner:
+              type: boolean
+              description: Whether an active owner can sign in with a password. Without one, a wrong setting or an outage can lock every owner out.
+    JWTProvider:
+      type: object
+      description: An access proxy whose JWTs sign people in. Values are trimmed.
+      required:
+        - header
+        - issuer
+        - audience
+        - jwksUrl
+      properties:
+        label:
+          type: string
+          maxLength: 64
+          description: Names the provider in logs; `JWT N` when empty, where N is its place in the list
+          example: Teleport
+        header:
+          type: string
+          maxLength: 255
+          description: Request header that holds the JWT. Not `Authorization` or `Cookie`.
+          example: Teleport-Jwt-Assertion
+        issuer:
+          type: string
+          maxLength: 500
+          description: Compared exactly with the `iss` claim. Each provider needs its own. It need not be a URL.
+          example: proxy.example.com
+        audience:
+          type: string
+          maxLength: 500
+          description: Must be in the `aud` claim
+          example: https://fastgateway.example.com
+        jwksUrl:
+          type: string
+          maxLength: 500
+          description: Where the proxy publishes its keys. An https URL without credentials or a fragment.
+          example: https://proxy.example.com/.well-known/jwks.json
+        emailClaim:
+          type: string
+          maxLength: 255
+          default: email
+          description: Claim with the person's email. It must be one that people can't edit in the proxy.
+          example: username
+    JWTSettings:
+      type: object
+      required:
+        - enabled
+        - providers
+      properties:
+        enabled:
+          type: boolean
+        providers:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/JWTProvider'
+          description: Tried in this order. At least one is needed when enabled.
+    JWTProbeResult:
+      type: object
+      required:
+        - keys
+        - check
+      properties:
+        keys:
+          type: integer
+          description: Number of usable keys at the JWKS URL
+        keysError:
+          type: string
+          description: Why the keys could not be fetched
+          enum:
+            - unreachable
+            - bad_status
+            - bad_format
+            - no_keys
+        check:
+          type: string
+          description: The first check of the JWT that failed, or `ok`
+          enum:
+            - ok
+            - no_header
+            - repeated_header
+            - malformed
+            - issuer
+            - keys_unavailable
+            - signature
+            - expired
+            - invalid
+            - audience
+            - email_claim
+        issuer:
+          type: string
+          description: The `iss` claim as received
+        audience:
+          type: array
+          items:
+            type: string
+          description: The `aud` claim as received
     Notification:
       type: object
       properties:
