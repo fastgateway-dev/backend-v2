@@ -260,8 +260,12 @@ func (s *ManagedCertificateService) Create(projectID uuid.UUID, input *CreateCer
 		return nil, nil, err
 	}
 
-	// Gated at submit time only: an approved certificate is issued as is.
 	isMLDSA := input.KeyAlgorithm == keyAlgorithmMLDSA
+	if isMLDSA && issuer.Type != models.IssuerTypeSelfSignedCA {
+		return nil, nil, keySpecError("ML-DSA certificates need a self-signed CA issuer")
+	}
+
+	// Gated at submit time only: an approved certificate is issued as is.
 	if err := checkGates(context.Background(), s.capabilities, projectID, []gatedValue{{
 		Capability: capabilities.CapMLDSACertificates,
 		Field:      "ML-DSA certificates",

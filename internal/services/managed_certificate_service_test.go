@@ -2601,7 +2601,7 @@ func TestManagedCertificateService_Create_KeySpec(t *testing.T) {
 			projectID, issuerID := uuid.New(), uuid.New()
 			grantRepo.On("Exists", issuerID, projectID).Return(true, nil)
 			issuerRepo.On("GetByID", issuerID).Return(&models.CertificateIssuer{
-				ID: issuerID, Config: models.IssuerConfig{IssuerName: "iss-abc"},
+				ID: issuerID, Type: models.IssuerTypeSelfSignedCA, Config: models.IssuerConfig{IssuerName: "iss-abc"},
 			}, nil)
 			projectRepo.On("GetByID", projectID).Return(&models.Project{ID: projectID, ApprovalEnabled: true}, nil)
 			repo.On("Create", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
@@ -2661,12 +2661,14 @@ type mldsaCreateFixture struct {
 	submitter *fakeCertApprovalSubmitter
 	projectID uuid.UUID
 	issuerID  uuid.UUID
+	issuer    *models.CertificateIssuer
 	// configs records the Config of every repo.Update, in order.
 	configs []models.ManagedCertConfig
 	applied *unstructured.Unstructured
 }
 
-// newMLDSACreateFixture wires a create against a self-signed-CA issuer. With
+// newMLDSACreateFixture wires a create against a self-signed-CA issuer (set
+// issuerType before creating to change that). With
 // approvals disabled, OnApproved reloads the row Create persisted.
 func newMLDSACreateFixture(mldsaCapable, approvalEnabled bool) *mldsaCreateFixture {
 	f := &mldsaCreateFixture{
@@ -2697,11 +2699,12 @@ func newMLDSACreateFixture(mldsaCapable, approvalEnabled bool) *mldsaCreateFixtu
 	})
 
 	grantRepo.On("Exists", f.issuerID, f.projectID).Return(true, nil)
-	issuerRepo.On("GetByID", f.issuerID).Return(&models.CertificateIssuer{
+	f.issuer = &models.CertificateIssuer{
 		ID:     f.issuerID,
 		Type:   models.IssuerTypeSelfSignedCA,
 		Config: models.IssuerConfig{IssuerName: "iss-ca"},
-	}, nil)
+	}
+	issuerRepo.On("GetByID", f.issuerID).Return(f.issuer, nil)
 	projectRepo.On("GetByID", f.projectID).Return(&models.Project{ID: f.projectID, ApprovalEnabled: approvalEnabled}, nil)
 
 	var row *models.ManagedCertificate
@@ -2804,6 +2807,26 @@ func TestManagedCertificateService_Create_CSR_StoresKeySpecFromCSR(t *testing.T)
 			assert.Equal(t, tc.usages, f.applied.Object["spec"].(map[string]interface{})["usages"])
 		})
 	}
+}
+
+// Managed server certificates only: client certificates and CSR mode already
+// require a self-signed CA issuer whatever the key.
+func TestManagedCertificateService_Create_MLDSA_NeedsSelfSignedCA(t *testing.T) {
+	f := newMLDSACreateFixture(true, true)
+	f.issuer.Type = models.IssuerTypeACME
+
+	cert, _, err := f.svc.Create(f.projectID, &services.CreateCertificateInput{
+		Name: "web", IssuerID: f.issuerID, Usage: models.ManagedCertUsageServer,
+		DNSNames: []string{"example.com"}, KeyAlgorithm: "MLDSA",
+	}, uuid.New())
+
+	require.EqualError(t, err, "ML-DSA certificates need a self-signed CA issuer")
+	assert.ErrorIs(t, err, services.ErrInvalidKeySpec)
+	assert.Nil(t, cert)
+	f.repo.AssertNotCalled(t, "Create", mock.Anything)
+	f.repo.AssertNotCalled(t, "Update", mock.Anything)
+	f.applier.AssertNotCalled(t, "ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything)
+	assert.False(t, f.submitter.submitCalled)
 }
 
 func generateTestEd25519CSR(t *testing.T) []byte {
