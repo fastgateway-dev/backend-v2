@@ -20,6 +20,7 @@ const (
 	CapUDPClientIPRules      = "udpClientIPRules"
 	CapWasmVMSharing         = "wasmVMSharing"
 	CapEG110StrictValidation = "eg110StrictValidation"
+	CapMLDSACertificates     = "mldsaCertificates"
 )
 
 // Versions holds the detected cluster versions a capability reasons about.
@@ -89,6 +90,7 @@ var Registry = []Capability{
 	eg110(CapUDPClientIPRules, true),
 	eg110(CapWasmVMSharing, true),
 	eg110(CapEG110StrictValidation, false),
+	eg110(CapMLDSACertificates, true),
 }
 
 // Evaluate returns every capability's value for v.
