@@ -81,7 +81,7 @@ func TestDomainEntrypointHandler_Get_ErrorMapping(t *testing.T) {
 		message string
 	}{
 		{"not found", services.ErrDomainNotFound, http.StatusNotFound, "Domain not found"},
-		{"cluster read failed", fmt.Errorf("%w: dial tcp 10.0.0.1:6443", services.ErrGatewayReadFailed), http.StatusBadGateway, services.ErrGatewayReadFailed.Error()},
+		{"cluster read failed", fmt.Errorf("%w: dial tcp 10.0.0.1:6443", services.ErrGatewayReadFailed), http.StatusBadGateway, "Failed to read the domain's Gateway from the cluster"},
 		{"other error", errors.New("db down"), http.StatusInternalServerError, "Failed to get the domain entry point"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -476,6 +476,18 @@ func TestTemplateEntrypoint(t *testing.T) {
 		assert.Len(t, ep.Ports, 7)
 		assert.Equal(t, "10.0.0.9", ep.Address)
 	})
+	t.Run("shared: member with only a NamedAddress is no address", func(t *testing.T) {
+		w, _, _, _ := newPortWorld(true)
+		gw := &fakeGatewayReader{
+			addrs: map[string]string{"str-fresh": "my-lb"},
+			types: map[string]string{"str-fresh": "NamedAddress"},
+		}
+		ep, err := newViewService(w, gw).TemplateEntrypoint(context.Background(), w.tmpl.ProjectID, w.tmpl.ID)
+		require.NoError(t, err)
+		assert.Equal(t, services.EntrypointModeShared, ep.Mode)
+		assert.Contains(t, gw.calls, "str-fresh")
+		assert.Equal(t, "", ep.Address)
+	})
 	t.Run("missing template is ErrStreamTemplateNotFound", func(t *testing.T) {
 		w, _, _, _ := newPortWorld(true)
 		svc := services.NewStreamViewService(services.StreamViewServiceDeps{

@@ -44,7 +44,7 @@ func (h *DomainEntrypointHandler) Get(c *gin.Context) {
 	case errors.Is(err, services.ErrGatewayReadFailed):
 		// The cause names cluster internals: log it, do not return it.
 		log.Printf("Failed to get the entry point of domain %s: %v", domainID, err)
-		c.JSON(http.StatusBadGateway, gin.H{"error": services.ErrGatewayReadFailed.Error()})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to read the domain's Gateway from the cluster"})
 	default:
 		log.Printf("Failed to get the entry point of domain %s: %v", domainID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get the domain entry point"})
