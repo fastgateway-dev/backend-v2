@@ -35,6 +35,9 @@ type Project struct {
 	MetricsTokenEncrypted    string `gorm:"column:metrics_token_encrypted;not null;default:''" json:"-"`
 	MetricsTLSSkipVerify     bool   `gorm:"column:metrics_tls_skip_verify;not null;default:false" json:"metricsTlsSkipVerify"`
 	MetricsCACert            string `gorm:"column:metrics_ca_cert;not null;default:''" json:"metricsCaCert"`
+	// MetricsLabelFilters is added to every metrics query, to tell clusters
+	// that share one Prometheus apart.
+	MetricsLabelFilters Labels `gorm:"column:metrics_label_filters;type:jsonb;not null;default:'{}'" json:"metricsLabelFilters,omitempty"`
 
 	// Relationships
 	Creator          User              `gorm:"foreignKey:CreatedBy" json:"-"`

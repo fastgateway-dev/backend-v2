@@ -59,6 +59,9 @@ func TestMetricsDomainAggregateAndTop5(t *testing.T) {
 		t.Fatalf("domain metrics: timeRange.step is empty, want a real step value")
 	}
 
+	// The mock gives the same value to the query for errors and the one for
+	// all requests, so the error rate is 100 percent.
+	wantValue := map[string]float64{"topRoutesByRps": mockPromTopValues[0], "topRoutesByErrorRate": 100}
 	for name, entries := range map[string][]services.TopRouteEntry{
 		"topRoutesByRps":       result.TopRoutesByRps,
 		"topRoutesByErrorRate": result.TopRoutesByErrorRate,
@@ -75,9 +78,9 @@ func TestMetricsDomainAggregateAndTop5(t *testing.T) {
 					t.Errorf("domain metrics: %s entry for route %s has routeName=%q, want %q",
 						name, route.ID, e.RouteName, route.Name)
 				}
-				if e.Value != mockPromTopValues[0] {
+				if e.Value != wantValue[name] {
 					t.Errorf("domain metrics: %s entry for route %s has value=%v, want %v",
-						name, route.ID, e.Value, mockPromTopValues[0])
+						name, route.ID, e.Value, wantValue[name])
 				}
 			}
 		}

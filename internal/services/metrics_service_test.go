@@ -32,6 +32,8 @@ type fakePromClient struct {
 	instantQueries []string
 
 	rangeErr error
+	// rangeQueries records every range query issued.
+	rangeQueries []string
 	// rangeResponses maps query substring → response
 	rangeResponses map[string]*PromRangeResult
 }
@@ -52,6 +54,9 @@ func (f *fakePromClient) QueryInstant(ctx context.Context, query string) (*PromI
 }
 
 func (f *fakePromClient) QueryRange(ctx context.Context, query string, start, end time.Time, step time.Duration) (*PromRangeResult, error) {
+	f.mu.Lock()
+	f.rangeQueries = append(f.rangeQueries, query)
+	f.mu.Unlock()
 	if f.rangeErr != nil {
 		return nil, f.rangeErr
 	}
@@ -415,6 +420,7 @@ func TestMetricsService_GetRouteMetrics_Success(t *testing.T) {
 	}, nil)
 	dRepo.On("GetByID", domainID).Return(&models.Domain{
 		ID:        domainID,
+		ProjectID: projectID,
 		Namespace: "fastgateway-system",
 	}, nil)
 
@@ -505,6 +511,7 @@ func TestMetricsService_GetDomainMetrics_Success(t *testing.T) {
 	}, nil)
 	dRepo.On("GetByID", domainID).Return(&models.Domain{
 		ID:        domainID,
+		ProjectID: projectID,
 		Namespace: "fastgateway-system",
 	}, nil)
 
@@ -683,4 +690,9 @@ func (m *metricsTestDomainRepo) CountRoutes(uuid.UUID) (int64, error) { return 0
 
 func (m *metricsTestProjectRepo) CountDeployedResources(uuid.UUID) (repository.ProjectResourceCounts, error) {
 	return repository.ProjectResourceCounts{}, nil
+}
+
+func expectDomainRoutes(rRepo *metricsTestRouteRepo, domainID uuid.UUID, routes []models.Route) {
+	rRepo.On("ListByDomainID", domainID, 1, 10000, (*uuid.UUID)(nil), "", "", "", map[string]string(nil)).
+		Return(routes, int64(len(routes)), nil)
 }

@@ -136,6 +136,8 @@ type UpdateProjectInput struct {
 	MetricsToken         *string `json:"metricsToken,omitempty"`    // plaintext in, encrypted at rest
 	MetricsTLSSkipVerify *bool   `json:"metricsTlsSkipVerify,omitempty"`
 	MetricsCACert        *string `json:"metricsCaCert,omitempty"`
+	// MetricsLabelFilters replaces the whole filter; {} clears it.
+	MetricsLabelFilters *models.Labels `json:"metricsLabelFilters,omitempty"`
 }
 
 // Create creates a new project
@@ -526,6 +528,12 @@ func (s *ProjectService) Update(id uuid.UUID, input *UpdateProjectInput) (*model
 	}
 	if input.MetricsCACert != nil {
 		project.MetricsCACert = *input.MetricsCACert
+	}
+	if input.MetricsLabelFilters != nil {
+		if err := validateMetricsLabelFilters(*input.MetricsLabelFilters); err != nil {
+			return nil, err
+		}
+		project.MetricsLabelFilters = *input.MetricsLabelFilters
 	}
 
 	if err := s.projectRepo.Update(project); err != nil {
