@@ -14,10 +14,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,8 +44,9 @@ const (
 
 	gatewayAttemptTimeout = 10 * time.Second
 
-	// http3ProbeTimeout bounds each HTTP/3 polling phase.
-	http3ProbeTimeout = 90 * time.Second
+	// http3MLDSAMessage is how the control plane refuses HTTP/3 with an ML-DSA
+	// server certificate.
+	http3MLDSAMessage = "HTTP/3 doesn't support ML-DSA server certificates: Envoy's QUIC listener accepts only RSA and ECDSA certificates."
 )
 
 // TestMLDSACertificateRejectedBelowEG110 proves the control plane refuses an
@@ -228,57 +225,55 @@ func TestMLDSAClientCertificateMTLS(t *testing.T) {
 	accepted("flag on: ECDSA client certificate", &ecdsaCert, true)
 }
 
-// TestMLDSAServerCertificateHTTP3 records whether the gateway serves an ML-DSA
-// certificate over HTTP/3. It is a measurement: it passes either way and logs
-// an HTTP3_MLDSA_RESULT line, failing only when the setup breaks. It first
-// connects over HTTP/3 with the domain's RSA certificate, so that an
-// unreachable QUIC listener is reported as inconclusive and not as a verdict
-// on ML-DSA.
-func TestMLDSAServerCertificateHTTP3(t *testing.T) {
+// TestMLDSAServerCertificateHTTP3Refused proves both ways to combine HTTP/3
+// with an ML-DSA server certificate are refused: Envoy's QUIC listener accepts
+// only RSA and ECDSA certificates.
+func TestMLDSAServerCertificateHTTP3Refused(t *testing.T) {
 	harness.SkipIfBelowEG110(t, env.Cfg.EnvoyGatewayVersion)
 	cleanupClientMTLSDomainSettings(t, false)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(),
+		issuerReadyTimeout+certReadyTimeout+leafSecretTimeout+3*time.Minute)
 	defer cancel()
 
-	probeBin := buildHTTP3Probe(t, ctx)
-	certID, roots := issueMLDSAServerCert(t, ctx)
+	certID, _ := issueMLDSAServerCert(t, ctx)
+	attachServerCert(t, ctx, certID)
+	// Runs before the detach above, so HTTP/3 is off again first.
+	t.Cleanup(func() { cleanupClientMTLSDomainSettings(t, true) })
+	http3 := services.UpdateDomainSettingsInput{HTTP3: &models.HTTP3Config{Enabled: true}}
 
-	// Back to the domain's own (RSA) secret for the control probe.
+	// Enabling HTTP/3 with the certificate attached.
+	_, err := updateClientMTLSDomainSettings(ctx, env.ProjectID, env.DomainID, http3)
+	requireBadRequest(t, "enable HTTP/3 with an ML-DSA certificate", err,
+		services.ErrInvalidDomainSettings.Error()+": "+http3MLDSAMessage)
+
+	// Attaching the certificate with HTTP/3 on.
 	if err := detachServerCert(ctx); err != nil {
 		t.Fatalf("detach the domain's certificate: %v", err)
 	}
-	t.Cleanup(func() { cleanupClientMTLSDomainSettings(t, true) })
-	if _, err := updateClientMTLSDomainSettings(ctx, env.ProjectID, env.DomainID, services.UpdateDomainSettingsInput{
-		HTTP3: &models.HTTP3Config{Enabled: true},
-	}); err != nil {
+	if _, err := updateClientMTLSDomainSettings(ctx, env.ProjectID, env.DomainID, http3); err != nil {
 		t.Fatalf("enable HTTP/3: %v", err)
 	}
-	waitForDomainCTPAccepted(t, ctx)
-	control := pollHTTP3Probe(t, ctx, probeBin, "RSA")
-	controlOK := control.Connected && control.LeafKeyAlgorithm == "RSA"
+	err = env.Admin.AttachServerCertToDomain(ctx, env.ProjectID, env.DomainID, certID)
+	requireBadRequest(t, "attach an ML-DSA certificate with HTTP/3 on", err, http3MLDSAMessage)
+}
 
-	attachServerCert(t, ctx, certID)
-	// TCP serving the leaf shows that the certificate reached Envoy.
-	waitForMLDSALeaf(t, ctx, roots)
-	res := pollHTTP3Probe(t, ctx, probeBin, x509.MLDSA.String())
-
-	leaf := res.LeafKeyAlgorithm
-	if leaf == "" {
-		leaf = "none"
+// requireBadRequest fails t unless err is a 400 whose error message is want.
+func requireBadRequest(t *testing.T, what string, err error, want string) {
+	t.Helper()
+	var statusErr *harness.StatusError
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("%s: error = %v, want 400 %q", what, err, want)
 	}
-	line := fmt.Sprintf("HTTP3_MLDSA_RESULT connected=%t leaf=%s", res.Connected, leaf)
-	if !controlOK {
-		t.Logf("control probe: connected=%t leaf=%q error=%s", control.Connected, control.LeafKeyAlgorithm, control.Error)
-		// A connection with the ML-DSA certificate stands on its own.
-		if !res.Connected {
-			line += " (inconclusive: HTTP/3 did not connect with the RSA certificate either)"
-		}
+	var body struct {
+		Error string `json:"error"`
 	}
-	if !res.Connected {
-		t.Logf("probe error: %s", res.Error)
+	if jsonErr := json.Unmarshal([]byte(statusErr.Body), &body); jsonErr != nil {
+		t.Fatalf("%s: decode response body %q: %v", what, statusErr.Body, jsonErr)
 	}
-	recordStepSummary(t, line)
+	if statusErr.StatusCode != http.StatusBadRequest || body.Error != want {
+		t.Fatalf("%s: status %d error %q, want 400 %q", what, statusErr.StatusCode, body.Error, want)
+	}
 }
 
 // --- certificate helpers ---
@@ -586,94 +581,4 @@ func requestWithClientCert(ctx context.Context, path string, cert *tls.Certifica
 	defer got.resp.Body.Close()
 	res.status = got.resp.StatusCode
 	return res, nil
-}
-
-// --- HTTP/3 helpers ---
-
-// http3ProbeResult is the JSON line e2e/tools/http3probe prints.
-type http3ProbeResult struct {
-	Connected        bool   `json:"connected"`
-	LeafKeyAlgorithm string `json:"leafKeyAlgorithm"`
-	Error            string `json:"error"`
-}
-
-// buildHTTP3Probe builds e2e/tools/http3probe, a separate module.
-func buildHTTP3Probe(t *testing.T, ctx context.Context) string {
-	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("http3 probe: can't locate the test file")
-	}
-	bin := filepath.Join(t.TempDir(), "http3probe")
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", bin, ".")
-	cmd.Dir = filepath.Join(filepath.Dir(file), "..", "..", "tools", "http3probe")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("http3 probe: build in %s: %v\n%s", cmd.Dir, err, out)
-	}
-	return bin
-}
-
-// pollHTTP3Probe probes until the gateway answers over HTTP/3 with a leaf of
-// wantLeaf's key algorithm or http3ProbeTimeout passes, and returns the last
-// result.
-func pollHTTP3Probe(t *testing.T, ctx context.Context, probeBin, wantLeaf string) http3ProbeResult {
-	t.Helper()
-	deadline := time.Now().Add(http3ProbeTimeout)
-	for {
-		res := runHTTP3Probe(t, ctx, probeBin)
-		if (res.Connected && res.LeafKeyAlgorithm == wantLeaf) || time.Now().After(deadline) {
-			return res
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("http3 probe: %v", ctx.Err())
-		case <-time.After(pollInterval):
-		}
-	}
-}
-
-func runHTTP3Probe(t *testing.T, ctx context.Context, probeBin string) http3ProbeResult {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	// X25519 keeps the key exchange out of the question being asked.
-	out, err := exec.CommandContext(ctx, probeBin,
-		"-addr", gatewayHostPort(),
-		"-sni", env.Cfg.GatewayDomain,
-		"-curve", "X25519",
-		"-timeout", "10s",
-	).Output()
-	if err != nil {
-		var stderr []byte
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			stderr = exitErr.Stderr
-		}
-		t.Fatalf("http3 probe: run: %v (stdout: %s, stderr: %s)", err, out, stderr)
-	}
-	var res http3ProbeResult
-	if err := json.Unmarshal(out, &res); err != nil {
-		t.Fatalf("http3 probe: parse output %q: %v", out, err)
-	}
-	return res
-}
-
-// recordStepSummary logs line and adds it to the GitHub job summary.
-func recordStepSummary(t *testing.T, line string) {
-	t.Helper()
-	t.Log(line)
-	path := os.Getenv("GITHUB_STEP_SUMMARY")
-	if path == "" {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Logf("open step summary: %v", err)
-		return
-	}
-	defer f.Close()
-	if _, err := fmt.Fprintln(f, line); err != nil {
-		t.Logf("write step summary: %v", err)
-	}
 }

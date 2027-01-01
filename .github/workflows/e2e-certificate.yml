@@ -360,6 +360,15 @@ jobs:
           echo "=== cert-manager resources, all namespaces ==="
           kubectl get certificates,certificaterequests,clusterissuers,issuers -A || true
 
+          echo
+          echo "=== ClientTrafficPolicies, all namespaces ==="
+          kubectl get clienttrafficpolicies -A -o yaml || true
+
+          echo
+          echo "=== envoy proxy logs ==="
+          kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name \
+            --all-containers --tail=300 || true
+
       - name: Delete kind cluster
         if: always()
         run: kind delete cluster --name "$KIND_CLUSTER" || true
