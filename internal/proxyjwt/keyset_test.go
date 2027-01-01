@@ -24,7 +24,7 @@ var _ oidc.KeySet = (*keySet)(nil)
 
 func newTestKeySet(s *jwksServer) (*keySet, *fakeClock) {
 	clock := newFakeClock()
-	return newKeySet(s.URL, s.client(), clock.now), clock
+	return newKeySet(s.URL, s.client(), clock.now, newFetchLog()), clock
 }
 
 func requireVerifies(t *testing.T, ks *keySet, raw string) {
@@ -403,7 +403,7 @@ func TestKeySet_HangingServerTimesOut(t *testing.T) {
 	client := server.client()
 	client.Timeout = 50 * time.Millisecond
 	clock := newFakeClock()
-	ks := newKeySet(server.URL, client, clock.now)
+	ks := newKeySet(server.URL, client, clock.now, newFetchLog())
 
 	requireUnavailable(t, ks, key.sign(t, testPayload))
 
@@ -520,7 +520,7 @@ func TestKeySet_HourlyFetchOutlivesItsRequestButNotTheTimeout(t *testing.T) {
 	server := newJWKSServer(t, key)
 	client := server.client()
 	clock := newFakeClock()
-	ks := newKeySet(server.URL, client, clock.now)
+	ks := newKeySet(server.URL, client, clock.now, newFetchLog())
 	raw := key.sign(t, testPayload)
 	requireVerifies(t, ks, raw)
 	cancelled, cancel := context.WithCancel(context.Background())
@@ -544,12 +544,12 @@ func TestKeySet_HourlyFetchOutlivesItsRequestButNotTheTimeout(t *testing.T) {
 
 func TestNewKeySet_PanicsOnAMissingDependency(t *testing.T) {
 	assert.PanicsWithValue(t,
-		"proxyjwt.newKeySet: missing required dependency: url, client, now",
-		func() { newKeySet("", nil, nil) })
+		"proxyjwt.newKeySet: missing required dependency: url, client, now, failures",
+		func() { newKeySet("", nil, nil, nil) })
 	// Without a timeout, a hanging server would hold the fetch lock forever.
 	assert.PanicsWithValue(t,
 		"proxyjwt.newKeySet: missing required dependency: client.Timeout",
-		func() { newKeySet("https://proxy.example.com/jwks", &http.Client{}, time.Now) })
+		func() { newKeySet("https://proxy.example.com/jwks", &http.Client{}, time.Now, newFetchLog()) })
 }
 
 func TestNewHTTPClient_TimesOutAfterFiveSeconds(t *testing.T) {

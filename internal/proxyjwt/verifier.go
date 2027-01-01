@@ -65,8 +65,9 @@ const (
 // concurrent use. Keep one for the life of the process: it holds the cached
 // keys and the limit on fetching them.
 type Verifier struct {
-	client *http.Client
-	now    func() time.Time
+	client   *http.Client
+	now      func() time.Time
+	failures *fetchLog
 
 	keySetsMu sync.Mutex
 	keySets   map[string]*keySet // by JWKS URL
@@ -91,7 +92,7 @@ func WithRootCAs(roots *x509.CertPool) Option {
 
 // NewVerifier returns a Verifier that fetches nothing until it needs a key.
 func NewVerifier(opts ...Option) *Verifier {
-	v := &Verifier{client: newHTTPClient(), now: time.Now, keySets: map[string]*keySet{}}
+	v := &Verifier{client: newHTTPClient(), now: time.Now, failures: newFetchLog(), keySets: map[string]*keySet{}}
 	for _, opt := range opts {
 		opt(v)
 	}
@@ -132,7 +133,7 @@ func (v *Verifier) keySetFor(url string) *keySet {
 	defer v.keySetsMu.Unlock()
 	keys, ok := v.keySets[url]
 	if !ok {
-		keys = newKeySet(url, v.client, v.now)
+		keys = newKeySet(url, v.client, v.now, v.failures)
 		v.keySets[url] = keys
 	}
 	return keys
@@ -149,10 +150,10 @@ type ProbeResult struct {
 
 // Probe fetches the keys of p afresh and checks the token in h with them. It
 // neither uses nor changes the keys that Verify has cached, and has no limit on
-// fetching. Issuer and Audience come from a token that may be forged, so show
-// the result only to an owner.
+// fetching. They share only the log of failed fetches. Issuer and Audience come
+// from a token that may be forged, so show the result only to an owner.
 func (v *Verifier) Probe(ctx context.Context, h http.Header, p Provider) ProbeResult {
-	keys := newKeySet(p.JWKSURL, v.client, v.now)
+	keys := newKeySet(p.JWKSURL, v.client, v.now, v.failures)
 	token := v.checkToken(ctx, h, p, func() *keySet { return keys })
 	if keys.lastAttempt.IsZero() {
 		// The token was refused before its key mattered.

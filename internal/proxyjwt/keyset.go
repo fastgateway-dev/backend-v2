@@ -49,6 +49,9 @@ var (
 	errUnknownKey   = errors.New("token is not signed by a known key")
 	errBadSignature = errors.New("token signature is wrong")
 	errFetchTooSoon = errors.New("the last fetch of the signing keys was too recent for another")
+
+	errNotHTTPS         = errors.New("the URL must use https")
+	errTooManyRedirects = fmt.Errorf("stopped after %d redirects", maxRedirects)
 )
 
 // keySet verifies signatures with the keys published at one JWKS URL. It
@@ -58,9 +61,10 @@ var (
 // fetch each time, as it does in go-oidc's own key set. Here fetches are at
 // least fetchInterval apart, and concurrent requests share one.
 type keySet struct {
-	url    string
-	client *http.Client
-	now    func() time.Time
+	url      string
+	client   *http.Client
+	now      func() time.Time
+	failures *fetchLog
 
 	// cacheMu guards cache. It is never held during a fetch, so a token signed
 	// by a cached key does not wait for one.
@@ -87,7 +91,7 @@ type keyCache struct {
 // newKeySet returns a key set that fetches nothing until the first token. The
 // client must come from newHTTPClient: its Timeout bounds each fetch, and its
 // CheckRedirect keeps redirects on https. Only the Timeout is checked here.
-func newKeySet(url string, client *http.Client, now func() time.Time) *keySet {
+func newKeySet(url string, client *http.Client, now func() time.Time, failures *fetchLog) *keySet {
 	var missing []string
 	if url == "" {
 		missing = append(missing, "url")
@@ -100,10 +104,13 @@ func newKeySet(url string, client *http.Client, now func() time.Time) *keySet {
 	if now == nil {
 		missing = append(missing, "now")
 	}
+	if failures == nil {
+		missing = append(missing, "failures")
+	}
 	if len(missing) > 0 {
 		panic("proxyjwt.newKeySet: missing required dependency: " + strings.Join(missing, ", "))
 	}
-	return &keySet{url: url, client: client, now: now, fetchLock: make(chan struct{}, 1)}
+	return &keySet{url: url, client: client, now: now, failures: failures, fetchLock: make(chan struct{}, 1)}
 }
 
 // VerifySignature returns the payload of a compact JWT signed by one of the
@@ -186,8 +193,8 @@ func (k *keySet) fetchAllowed() bool {
 	return k.lastAttempt.IsZero() || k.now().Sub(k.lastAttempt) >= fetchInterval
 }
 
-// fetch replaces the cached keys, or keeps them and sets lastErr. The caller
-// holds fetchLock.
+// fetch replaces the cached keys, or keeps them, sets lastErr and logs why. The
+// caller holds fetchLock.
 func (k *keySet) fetch(ctx context.Context) {
 	k.lastAttempt = k.now()
 	// Other requests use the result, so the fetch must outlive the request
@@ -195,6 +202,7 @@ func (k *keySet) fetch(ctx context.Context) {
 	keys, err := fetchKeys(context.WithoutCancel(ctx), k.client, k.url)
 	k.lastErr = err
 	if err != nil {
+		k.failures.failed(k.url, k.lastAttempt, err)
 		return
 	}
 	k.cacheMu.Lock()
@@ -251,7 +259,7 @@ func newHTTPClient() *http.Client {
 		Timeout: fetchTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects {
-				return fmt.Errorf("stopped after %d redirects", maxRedirects)
+				return errTooManyRedirects
 			}
 			return requireHTTPS(req.URL)
 		},
@@ -260,7 +268,7 @@ func newHTTPClient() *http.Client {
 
 func requireHTTPS(u *url.URL) error {
 	if u.Scheme != "https" {
-		return errors.New("the URL must use https")
+		return errNotHTTPS
 	}
 	return nil
 }
@@ -304,7 +312,8 @@ func parseKeys(body []byte) ([]jose.JSONWebKey, error) {
 		Keys []json.RawMessage `json:"keys"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, &fetchError{fetchBadFormat, err}
+		// The error can repeat a part of the response, and this one is logged.
+		return nil, &fetchError{fetchBadFormat, errors.New("the response is not a JSON key list")}
 	}
 	if list.Keys == nil {
 		return nil, &fetchError{fetchBadFormat, errors.New(`the response has no "keys" list`)}
