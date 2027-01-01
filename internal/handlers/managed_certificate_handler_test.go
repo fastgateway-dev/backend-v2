@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/fastgateway-dev/backend-v2/internal/handlers"
@@ -1182,6 +1184,42 @@ func TestManagedCertificateHandler_Get_IncludesKeyModeSubjectAndURISANs(t *testi
 	mockCert.AssertExpectations(t)
 }
 
+func TestManagedCertificateHandler_Get_KeyAlgorithmAndSize(t *testing.T) {
+	for name, tc := range map[string]struct {
+		config models.ManagedCertConfig
+		want   map[string]interface{}
+	}{
+		"ML-DSA":        {models.ManagedCertConfig{KeyAlgorithm: "MLDSA", KeySize: 65}, map[string]interface{}{"keyAlgorithm": "MLDSA", "keySize": float64(65)}},
+		"omitted empty": {models.ManagedCertConfig{}, map[string]interface{}{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockCert := new(mocks.MockManagedCertificateService)
+			pc := middleware.NewPermissionChecker(new(mocks.MockProjectRepository), new(mocks.MockTeamRepository))
+			h := handlers.NewManagedCertificateHandler(mockCert, pc, new(mocks.MockAuditService))
+
+			projectID, certID := uuid.New(), uuid.New()
+			mockCert.On("GetByID", certID).Return(&models.ManagedCertificate{ID: certID, ProjectID: projectID, Config: tc.config}, nil)
+
+			router := gin.New()
+			router.GET("/projects/:projectId/certificates/:certificateId", h.Get)
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest("GET", "/projects/"+projectID.String()+"/certificates/"+certID.String(), nil)
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code)
+			var resp map[string]interface{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			got := map[string]interface{}{}
+			for _, k := range []string{"keyAlgorithm", "keySize"} {
+				if v, ok := resp[k]; ok {
+					got[k] = v
+				}
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 // TestManagedCertificateHandler_Get_ExportAvailable_FromHasUsableExportGrant
 // verifies Get calls HasUsableExportGrant with the current user and the
 // requested certificate, and surfaces its result on the response's
@@ -1268,5 +1306,58 @@ func TestManagedCertificateHandler_Get_ExportAvailable_False(t *testing.T) {
 	require.NoError(json.Unmarshal(w.Body.Bytes(), &resp))
 	require.Equal(false, resp["exportAvailable"])
 
+	mockCert.AssertExpectations(t)
+}
+
+func TestManagedCertificateHandler_Create_InvalidKeySpec_BadRequest(t *testing.T) {
+	mockCert := new(mocks.MockManagedCertificateService)
+	pc := middleware.NewPermissionChecker(new(mocks.MockProjectRepository), new(mocks.MockTeamRepository))
+	h := handlers.NewManagedCertificateHandler(mockCert, pc, new(mocks.MockAuditService))
+
+	user := testUser()
+	projectID := uuid.New()
+	mockCert.On("Create", projectID, mock.AnythingOfType("*services.CreateCertificateInput"), user.ID).
+		Return((*models.ManagedCertificate)(nil), (*models.Approval)(nil), services.ErrInvalidKeySpec)
+
+	router := gin.New()
+	router.POST("/projects/:projectId/certificates", func(c *gin.Context) {
+		c.Set("user", user)
+		h.Create(c)
+	})
+
+	body, _ := json.Marshal(services.CreateCertificateInput{Name: "example", IssuerID: uuid.New()})
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/projects/"+projectID.String()+"/certificates", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestManagedCertificateHandler_Create_NeedsEnvoyGateway110_BadRequest(t *testing.T) {
+	mockCert := new(mocks.MockManagedCertificateService)
+	pc := middleware.NewPermissionChecker(new(mocks.MockProjectRepository), new(mocks.MockTeamRepository))
+	h := handlers.NewManagedCertificateHandler(mockCert, pc, new(mocks.MockAuditService))
+
+	user := testUser()
+	projectID := uuid.New()
+	mockCert.On("Create", projectID, mock.AnythingOfType("*services.CreateCertificateInput"), user.ID).
+		Return((*models.ManagedCertificate)(nil), (*models.Approval)(nil),
+			fmt.Errorf("ML-DSA certificates %w", services.ErrNeedsEnvoyGateway110))
+
+	router := gin.New()
+	router.POST("/projects/:projectId/certificates", func(c *gin.Context) {
+		c.Set("user", user)
+		h.Create(c)
+	})
+
+	body, _ := json.Marshal(services.CreateCertificateInput{Name: "example", IssuerID: uuid.New(), Usage: models.ManagedCertUsageServer})
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/projects/"+projectID.String()+"/certificates", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"error":"ML-DSA certificates requires Envoy Gateway 1.10 or later"}`, w.Body.String())
 	mockCert.AssertExpectations(t)
 }

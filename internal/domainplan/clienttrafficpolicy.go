@@ -2,10 +2,25 @@ package domainplan
 
 import (
 	"log"
+	"slices"
 
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 )
+
+// MLDSAClientSignatureAlgorithms is rendered for a domain that accepts ML-DSA
+// client certificates. Envoy applies the list both to what it signs with and to
+// what it verifies from clients, and its default verify list has no ML-DSA, so
+// the classical algorithms are listed too: BoringSSL's default signing order
+// without its SHA-1 fallbacks. Leaving one out breaks handshakes for a server
+// certificate that needs it.
+var MLDSAClientSignatureAlgorithms = []string{
+	"mldsa65", "mldsa44", "mldsa87",
+	"ed25519",
+	"ecdsa_secp256r1_sha256", "rsa_pss_rsae_sha256", "rsa_pkcs1_sha256",
+	"ecdsa_secp384r1_sha384", "rsa_pss_rsae_sha384", "rsa_pkcs1_sha384",
+	"ecdsa_secp521r1_sha512", "rsa_pss_rsae_sha512", "rsa_pkcs1_sha512",
+}
 
 // BuildClientTrafficPolicyConfig builds a ClientTrafficPolicyConfig from domain and settings config
 func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.DomainSettingsConfig, caSecretRefs []kubernetes.SecretRefPolicyConfig) *kubernetes.ClientTrafficPolicyConfig {
@@ -69,6 +84,18 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 		}
 	}
 
+	// A custom list wins: the write path rejects it together with the flag.
+	mldsaList := false
+	if config.MTLS != nil && config.MTLS.Enabled && config.MTLS.AcceptMLDSAClientCertificates {
+		if ctpConfig.TLS == nil {
+			ctpConfig.TLS = &kubernetes.TLSPolicyConfig{}
+		}
+		if len(ctpConfig.TLS.SignatureAlgorithms) == 0 {
+			ctpConfig.TLS.SignatureAlgorithms = slices.Clone(MLDSAClientSignatureAlgorithms)
+			mldsaList = true
+		}
+	}
+
 	if config.ClientIPDetection != nil {
 		ctpConfig.ClientIPDetection = &kubernetes.ClientIPDetectionPolicyConfig{}
 		if config.ClientIPDetection.XForwardedFor != nil {
@@ -109,10 +136,16 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 			})
 		}
 		ctpConfig.ClientValidation.CertificateHashes = config.MTLS.HashWhitelist
+		certDetails := []string{"Subject", "Cert", "DNS", "URI"}
+		// A URL-encoded ML-DSA certificate (~8 KB) exceeds common 8 KB header
+		// limits, so only its Hash (which Envoy always adds) identifies it.
+		if mldsaList {
+			certDetails = []string{"Subject", "DNS", "URI"}
+		}
 		ctpConfig.Headers = &kubernetes.HeadersPolicyConfig{
 			XForwardedClientCert: &kubernetes.XFCCPolicyConfig{
 				Mode:             "AppendForward",
-				CertDetailsToAdd: []string{"Subject", "Cert", "DNS", "URI"},
+				CertDetailsToAdd: certDetails,
 			},
 		}
 	}

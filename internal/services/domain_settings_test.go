@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
+	"github.com/fastgateway-dev/backend-v2/internal/domainplan"
+	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/google/uuid"
@@ -264,6 +266,105 @@ func TestUpdateDomainSettings_HTTP3WithMTLS(t *testing.T) {
 			}
 			settingsRepo.AssertNotCalled(t, "Upsert", mock.Anything)
 			k8sSvc.AssertNotCalled(t, "CreateClientTrafficPolicy", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// stubMLDSA answers only the mldsaCertificates capability.
+type stubMLDSA bool
+
+func (s stubMLDSA) Has(_ context.Context, _ uuid.UUID, name string) bool {
+	return bool(s) && name == capabilities.CapMLDSACertificates
+}
+
+func TestUpdateDomainSettings_MLDSAClientCertificates(t *testing.T) {
+	const (
+		needsMTLS  = "ML-DSA client certificates need mutual TLS to be on."
+		customList = "Remove the custom signature algorithms to use ML-DSA client certificates: they would replace them."
+		needsEG110 = "ML-DSA client certificates requires Envoy Gateway 1.10 or later"
+	)
+	on := &models.DomainMTLSConfig{Enabled: true, AcceptMLDSAClientCertificates: true}
+	off := &models.DomainMTLSConfig{AcceptMLDSAClientCertificates: true}
+	customTLS := &models.TLSSettingsConfig{SignatureAlgorithms: []string{"ed25519"}}
+	stored := func(mtls *models.DomainMTLSConfig) *models.DomainSettings {
+		return &models.DomainSettings{Config: models.DomainSettingsConfig{MTLS: mtls}}
+	}
+	dbDown := errors.New("database down")
+
+	tests := []struct {
+		name      string
+		capable   bool
+		mtls      *models.DomainMTLSConfig
+		tls       *models.TLSSettingsConfig
+		stored    *models.DomainSettings
+		storedErr error
+		wantMsg   string
+		wantErr   error
+	}{
+		{name: "newly on with mtls off", capable: true, mtls: off, storedErr: gorm.ErrRecordNotFound, wantMsg: needsMTLS},
+		{name: "stored on, mtls turned off", mtls: off, stored: stored(on)},
+		{name: "custom signature algorithms", capable: true, mtls: on, tls: customTLS, stored: &models.DomainSettings{}, wantMsg: customList},
+		{name: "custom signature algorithms, stored on", capable: true, mtls: on, tls: customTLS, stored: stored(on), wantMsg: customList},
+		{name: "newly on before 1.10", mtls: on, storedErr: gorm.ErrRecordNotFound, wantMsg: needsEG110, wantErr: services.ErrNeedsEnvoyGateway110},
+		{name: "added to stored mtls before 1.10", mtls: on, stored: stored(&models.DomainMTLSConfig{Enabled: true}), wantMsg: needsEG110, wantErr: services.ErrNeedsEnvoyGateway110},
+		{name: "stored on, unchanged before 1.10", mtls: on, stored: stored(on)},
+		{name: "newly on with 1.10", capable: true, mtls: on, stored: &models.DomainSettings{}},
+		{name: "unreadable settings", capable: true, mtls: on, storedErr: dbDown, wantErr: dbDown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
+			svc.SetCapabilities(stubMLDSA(tt.capable))
+
+			domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: "ns"}
+			domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+			settingsRepo.On("GetByDomainID", domain.ID).Return(tt.stored, tt.storedErr).Maybe()
+			var saved *models.DomainSettings
+			settingsRepo.On("Upsert", mock.Anything).Run(func(args mock.Arguments) {
+				saved = args.Get(0).(*models.DomainSettings)
+			}).Return(nil).Maybe()
+			var applied *kubernetes.ClientTrafficPolicyConfig
+			k8sMock.On("CreateClientTrafficPolicy", mock.Anything, domain.ProjectID, mock.Anything).Run(func(args mock.Arguments) {
+				applied = args.Get(2).(*kubernetes.ClientTrafficPolicyConfig)
+			}).Return(nil).Maybe()
+			settingsRepo.On("DeleteByDomainID", domain.ID).Return(nil).Maybe()
+			k8sMock.On("DeleteClientTrafficPolicy", mock.Anything, domain.ProjectID, "ns", "test-gw-ctp").Return(nil).Maybe()
+			k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, domain.ProjectID, "ns", "test-gw-btp").Return(nil).Maybe()
+			k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, domain.ProjectID, "ns", "test-gw-eep").Return(nil).Maybe()
+			k8sMock.On("DeleteBackend", mock.Anything, domain.ProjectID, "ns", "test-gw-eep-extproc").Return(nil).Maybe()
+
+			// HTTP/3 keeps the CTP non-empty when mTLS is off.
+			input := &services.UpdateDomainSettingsInput{MTLS: tt.mtls, TLS: tt.tls}
+			if !tt.mtls.Enabled {
+				input.HTTP3 = &models.HTTP3Config{Enabled: true}
+			}
+			_, _, err := svc.UpdateDomainSettings(domain.ID, input)
+
+			if tt.wantMsg != "" || tt.wantErr != nil {
+				require.Error(t, err)
+				if tt.wantMsg != "" {
+					assert.ErrorIs(t, err, services.ErrInvalidDomainSettings)
+					assert.Contains(t, err.Error(), tt.wantMsg)
+				} else {
+					assert.NotErrorIs(t, err, services.ErrInvalidDomainSettings)
+				}
+				if tt.wantErr != nil {
+					assert.ErrorIs(t, err, tt.wantErr)
+				}
+				assert.Empty(t, k8sMock.Calls)
+				assert.Nil(t, saved)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, saved)
+			assert.Equal(t, tt.mtls, saved.Config.MTLS)
+			require.NotNil(t, applied)
+			if tt.mtls.Enabled {
+				require.NotNil(t, applied.TLS)
+				assert.Equal(t, domainplan.MLDSAClientSignatureAlgorithms, applied.TLS.SignatureAlgorithms)
+			} else {
+				assert.Nil(t, applied.TLS)
+			}
 		})
 	}
 }

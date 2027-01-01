@@ -145,6 +145,42 @@ func newTestDomainService() (
 	return svc, domainRepo, projectRepo, dtRepo, k8sMock, projectNamespaceRepo, managedCertRepo
 }
 
+// newTestDomainServiceForCerts is newTestDomainService with the settings
+// repository exposed, for the checks between certificates and settings.
+func newTestDomainServiceForCerts() (
+	*services.DomainService,
+	*mocks.MockDomainRepository,
+	*mocks.MockDomainSettingsRepository,
+	*mocks.MockKubernetesService,
+	*mocks.MockManagedCertificateRepository,
+	*mocks.MockProjectNamespaceRepository,
+) {
+	domainRepo := new(mocks.MockDomainRepository)
+	settingsRepo := new(mocks.MockDomainSettingsRepository)
+	k8sMock := new(mocks.MockKubernetesService)
+	projectNamespaceRepo := new(mocks.MockProjectNamespaceRepository)
+	managedCertRepo := new(mocks.MockManagedCertificateRepository)
+	svc := services.NewDomainService(services.DomainServiceDeps{
+		DomainRepo:           domainRepo,
+		ProjectRepo:          new(mocks.MockProjectRepository),
+		DomainTemplateRepo:   new(mocks.MockDomainTemplateRepository),
+		K8sGateways:          k8sMock,
+		K8sSecrets:           k8sMock,
+		K8sBackends:          k8sMock,
+		K8sPolicies:          k8sMock,
+		K8sRefGrants:         k8sMock,
+		SettingsRepo:         settingsRepo,
+		ClientAttachmentRepo: newDefaultClientAttachmentRepoStub(),
+		BtpRepo:              newDefaultBtpRepoStub(),
+		ExtPolicyRepo:        newDefaultExtPolicyRepoStub(),
+		ProjectNamespaceRepo: projectNamespaceRepo,
+		DtService:            noTemplateLookup{},
+		AiService:            disabledAIReviewer{},
+		ManagedCertLookup:    managedCertRepo,
+	})
+	return svc, domainRepo, settingsRepo, k8sMock, managedCertRepo, projectNamespaceRepo
+}
+
 // newTestDomainServiceWithDtLookup mirrors newTestDomainService but lets a test
 // inject the template-resolution behaviour (DtService), so the apply path's
 // fail-closed branch can be exercised with a lookup that errors.

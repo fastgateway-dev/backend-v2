@@ -74,7 +74,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version: '1.27'
           cache-dependency-path: go.sum
 
       - name: Install kind
@@ -330,7 +330,12 @@ jobs:
           ADMIN_PASSWORD: admin123
           ADMIN_EMAIL: admin@fastgateway.local
         run: |
-          nohup go run ./cmd/server > /tmp/backend.log 2>&1 &
+          # Compile first, outside the health-check window: on a cold module
+          # and build cache (e.g. right after a Go version bump changes
+          # setup-go's cache key) `go run` can spend longer than the 60s
+          # wait below just downloading modules.
+          go build -o /tmp/fastgateway-server ./cmd/server
+          nohup /tmp/fastgateway-server > /tmp/backend.log 2>&1 &
           echo $! > /tmp/backend.pid
           for i in $(seq 1 30); do
             if curl -sf http://localhost:8081/health > /dev/null; then
@@ -443,7 +448,10 @@ jobs:
       # numbers would drift between runs, forcing shape-only assertions.
       - name: Run mock-prometheus (metrics fixture)
         run: |
-          nohup go run ./e2e/cmd/mock-prometheus > /tmp/mock-prom.log 2>&1 &
+          # Compile before the 30s health wait, for the same cold-cache reason
+          # as the backend step.
+          go build -o /tmp/mock-prometheus ./e2e/cmd/mock-prometheus
+          nohup /tmp/mock-prometheus > /tmp/mock-prom.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -sf http://localhost:9091/health > /dev/null; then
               echo "mock-prometheus is up"

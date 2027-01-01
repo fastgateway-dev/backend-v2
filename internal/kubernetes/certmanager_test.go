@@ -92,6 +92,37 @@ func TestLeafCertificate_ClientAuth_Golden(t *testing.T) {
 	assertGolden(t, "certmanager", "leaf-certificate-client-auth", obj)
 }
 
+func TestCACertificate_MLDSA_Golden(t *testing.T) {
+	obj := kubernetes.CACertificate(kubernetes.CACertConfig{
+		Name: "ca-mldsa", Namespace: "fastgateway-system", CommonName: "FastGateway ML-DSA Root",
+		SecretName: "ca-mldsa", SelfSignedIssuerName: "fgw-selfsigned",
+		KeyAlgorithm: "MLDSA", KeySize: 65, DurationDays: 3650,
+	})
+	assertGolden(t, "certmanager", "ca-certificate-mldsa", obj)
+}
+
+func TestLeafCertificate_MLDSA_Golden(t *testing.T) {
+	obj := kubernetes.LeafCertificate(kubernetes.LeafCertConfig{
+		Name: "cert-mldsa", Namespace: "fastgateway-system", SecretName: "cert-mldsa",
+		IssuerName: "iss-1", DNSNames: []string{"api.example.com"},
+		KeyAlgorithm: "MLDSA", KeySize: 65, DurationDays: 90,
+	})
+	assertGolden(t, "certmanager", "leaf-certificate-mldsa", obj)
+}
+
+// RFC 9881 section 5 forbids key encipherment on ML-DSA certificates, and
+// cert-manager rejects it.
+func TestLeafCertificate_MLDSA_NoKeyEncipherment(t *testing.T) {
+	for usage, want := range map[models.ManagedCertUsage]string{
+		models.ManagedCertUsageServer: "server auth",
+		models.ManagedCertUsageClient: "client auth",
+	} {
+		obj := kubernetes.LeafCertificate(kubernetes.LeafCertConfig{KeyAlgorithm: "MLDSA", KeySize: 65, Usage: usage})
+		spec := obj.Object["spec"].(map[string]interface{})
+		assert.Equal(t, []interface{}{want, "digital signature"}, spec["usages"], "usage %q", usage)
+	}
+}
+
 func TestCertificateRequest_Golden(t *testing.T) {
 	csr := []byte(sampleCSRPEM)
 	obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{
@@ -108,6 +139,20 @@ func TestCertificateRequest_Golden(t *testing.T) {
 	issuerRef := spec["issuerRef"].(map[string]interface{})
 	assert.Equal(t, "Issuer", issuerRef["kind"])
 	assertGolden(t, "certmanager", "certificate-request", obj)
+}
+
+// The request is the ECDSA sample CSR on purpose: the builder never reads the
+// CSR (KeyAlgorithm alone decides the usages), and ML-DSA signing is
+// randomized, so a generated ML-DSA CSR couldn't be compared to a golden file.
+func TestCertificateRequest_MLDSA_Golden(t *testing.T) {
+	obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{
+		Name: "csr-abc", Namespace: "fastgateway-system",
+		IssuerName:   "iss-1",
+		Request:      []byte(sampleCSRPEM),
+		DurationDays: 90,
+		KeyAlgorithm: "MLDSA",
+	})
+	assertGolden(t, "certmanager", "certificate-request-mldsa", obj)
 }
 
 func TestACMEIssuer_Golden(t *testing.T) {

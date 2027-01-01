@@ -313,6 +313,25 @@ func clientTrafficPolicyFixtures() []domainManifestFixture {
 				})
 			},
 		},
+		// mTLS accepting ML-DSA client certificates: the fixed signature
+		// algorithm list is rendered although no TLS settings are stored.
+		{
+			Name: "ctp-mtls-mldsa-client",
+			Build: func() any {
+				cfg := &models.DomainSettingsConfig{
+					MTLS: &models.DomainMTLSConfig{
+						Enabled:                       true,
+						AcceptMLDSAClientCertificates: true,
+						CACerts: []models.MTLSCACert{
+							{ID: "ca-1", Name: "Corp Root", SecretName: "corp-root-ca", SecretKey: "ca.crt"},
+						},
+					},
+				}
+				return BuildClientTrafficPolicyConfig(fixtureDomain(), cfg, []kubernetes.SecretRefPolicyConfig{
+					caRef("corp-root-ca"),
+				})
+			},
+		},
 		// mTLS, several CAs, plus SAN matchers and certificate hashes -- the
 		// full ClientValidation shape and its ordering. Optional is stored true
 		// (a config saved before that combination was rejected), so the golden

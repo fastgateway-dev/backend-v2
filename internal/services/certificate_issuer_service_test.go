@@ -288,3 +288,44 @@ func TestDNSCredentialService_Delete_BlockedWhenReferenced(t *testing.T) {
 	assert.Contains(t, err.Error(), "in use")
 	dnsRepo.AssertNotCalled(t, "Delete", mock.Anything)
 }
+
+func newKeySpecIssuerService(repo *mocks.MockCertificateIssuerRepository, applier *mocks.MockCertInfraApplier) *services.CertificateIssuerService {
+	cfg := &config.Config{EncryptionKey: "test-encryption-key-32-bytes-xx!"}
+	dnsSvc := services.NewDNSCredentialService(services.DNSCredentialServiceDeps{Repo: new(mocks.MockDNSProviderCredentialRepository), Config: cfg, IssuerRepo: repo, ZoneRepo: new(mocks.MockDNSHostedZoneRepository)})
+	return services.NewCertificateIssuerService(services.CertificateIssuerServiceDeps{
+		Repo: repo, DNSCreds: dnsSvc, ControlPlane: applier, Config: cfg, ManagedCertRepo: new(mocks.MockManagedCertificateRepository),
+	})
+}
+
+func TestCertificateIssuerService_CreateSelfSignedCA_DefaultsECDSAKeySize(t *testing.T) {
+	repo := new(mocks.MockCertificateIssuerRepository)
+	applier := new(mocks.MockCertInfraApplier)
+	svc := newKeySpecIssuerService(repo, applier)
+
+	applier.On("Namespace").Return("fastgateway-system")
+	applier.On("ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	repo.On("Create", mock.AnythingOfType("*models.CertificateIssuer")).Return(nil)
+	repo.On("Update", mock.AnythingOfType("*models.CertificateIssuer")).Return(nil)
+
+	out, err := svc.Create(&services.CreateIssuerInput{
+		Type: "self_signed_ca", Name: "root", CommonName: "FGW Root", KeyAlgorithm: "ECDSA",
+	}, uuid.New())
+	require.NoError(t, err)
+	assert.Equal(t, "ECDSA", out.Config.KeyAlgorithm)
+	assert.Equal(t, 256, out.Config.KeySize)
+}
+
+func TestCertificateIssuerService_CreateSelfSignedCA_InvalidKeySpec(t *testing.T) {
+	repo := new(mocks.MockCertificateIssuerRepository)
+	applier := new(mocks.MockCertInfraApplier)
+	svc := newKeySpecIssuerService(repo, applier)
+	applier.On("Namespace").Return("fastgateway-system")
+
+	out, err := svc.Create(&services.CreateIssuerInput{
+		Type: "self_signed_ca", Name: "root", CommonName: "FGW Root", KeyAlgorithm: "MLDSA", KeySize: 2048,
+	}, uuid.New())
+	require.ErrorIs(t, err, services.ErrInvalidKeySpec)
+	assert.Nil(t, out)
+	repo.AssertNotCalled(t, "Create", mock.Anything)
+	applier.AssertNotCalled(t, "ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything)
+}

@@ -425,7 +425,11 @@ HTTP3Config:
   properties:
     enabled:
       type: boolean
-      description: Enable HTTP/3
+      description: |
+        Enable HTTP/3. Refused with 400 while the domain's managed certificate
+        is ML-DSA (Envoy's QUIC listener accepts only RSA and ECDSA
+        certificates). Only a BYO TLS secret that isn't a FastGateway managed
+        certificate's goes unchecked.
 
 TLSSettingsConfig:
   type: object
@@ -482,6 +486,18 @@ DomainMTLSConfig:
       items:
         type: string
       description: Certificate hash whitelist
+    acceptMLDSAClientCertificates:
+      type: boolean
+      description: |
+        Accept ML-DSA client certificates. Renders a fixed
+        `signatureAlgorithms` list that adds ML-DSA to the classical
+        algorithms. Newly turning it on needs `enabled` and Envoy Gateway 1.10
+        or later. Can't be combined with a custom `tls.signatureAlgorithms`.
+        Has no effect while mTLS is off, or when `tls.maxVersion` is TLS1.2
+        (ML-DSA signatures are TLS 1.3 only). With the switch on, the forwarded
+        `x-forwarded-client-cert` header carries Subject, DNS, URI, Hash and By
+        but not the full certificate, because an ML-DSA certificate (~8 KB
+        URL-encoded) exceeds common 8 KB header limits.
 
 MTLSCACert:
   type: object

@@ -94,10 +94,10 @@ CreateCertificateIssuerRequest:
       description: Required when type is self_signed_ca.
     keyAlgorithm:
       type: string
-      description: Defaults to RSA when type is self_signed_ca.
+      description: "Key algorithm of the CA when type is self_signed_ca: RSA, ECDSA or MLDSA. Defaults to RSA."
     keySize:
       type: integer
-      description: Defaults to 4096 when type is self_signed_ca.
+      description: "Key size when type is self_signed_ca. RSA: 2048, 3072 or 4096 (default 4096). ECDSA: 256, 384 or 521 (default 256). MLDSA: 44, 65 or 87 (default 65)."
     durationDays:
       type: integer
       description: Defaults to 3650 when type is self_signed_ca.

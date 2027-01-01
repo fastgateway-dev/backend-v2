@@ -107,3 +107,28 @@ func TestEvaluate_HTTP3WithClientValidation(t *testing.T) {
 		t.Errorf("%q must exist and not be Exposed; got %+v ok=%v", CapHTTP3WithClientValidation, c, ok)
 	}
 }
+
+func TestEvaluate_MLDSACertificates(t *testing.T) {
+	cases := []struct {
+		envoyGateway string
+		want         bool
+	}{
+		{"1.9.1", false},
+		{"1.10.1", true},
+		{"", false},
+		{"unknown", false},
+	}
+	for _, c := range cases {
+		t.Run("eg="+c.envoyGateway, func(t *testing.T) {
+			got := Evaluate(Versions{EnvoyGateway: c.envoyGateway, GatewayAPI: "2.0.0"})
+			v, ok := got[CapMLDSACertificates]
+			if !ok || v != c.want {
+				t.Errorf("cap %q = %v (registered %v), want %v", CapMLDSACertificates, v, ok, c.want)
+			}
+		})
+	}
+	c, ok := Lookup(CapMLDSACertificates)
+	if !ok || !c.Exposed || c.DefaultWhenUnknown || c.MinMajor != 1 || c.MinMinor != 10 {
+		t.Errorf("%q must be exposed, EG >= 1.10, off when unknown; got %+v ok=%v", CapMLDSACertificates, c, ok)
+	}
+}

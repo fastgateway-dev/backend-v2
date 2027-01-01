@@ -1176,6 +1176,62 @@ func TestDomainHandler_AttachCertificate_NotReady(t *testing.T) {
 	mockDomain.AssertExpectations(t)
 }
 
+func TestDomainHandler_AttachCertificate_HTTP3WithMLDSA(t *testing.T) {
+	mockDomain := new(mocks.MockDomainService)
+	h := handlers.NewDomainHandler(mockDomain, new(mocks.MockAuditService), domainPermChecker(), nil)
+
+	user := testUser()
+	projectID := uuid.New()
+	domainID := uuid.New()
+	certID := uuid.New()
+	mockDomain.On("AttachCertificate", domainID, certID, projectID).Return(nil, services.ErrHTTP3WithMLDSA)
+
+	body, _ := json.Marshal(map[string]string{"certificateId": certID.String()})
+
+	router := gin.New()
+	router.PUT("/projects/:projectId/domains/:domainId/certificate", func(c *gin.Context) {
+		c.Set("user", user)
+		h.AttachCertificate(c)
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("PUT", "/projects/"+projectID.String()+"/domains/"+domainID.String()+"/certificate", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var resp map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "HTTP/3 doesn't support ML-DSA server certificates: Envoy's QUIC listener accepts only RSA and ECDSA certificates.", resp["error"])
+	mockDomain.AssertExpectations(t)
+}
+
+func TestDomainHandler_DetachCertificate_HTTP3WithMLDSA(t *testing.T) {
+	mockDomain := new(mocks.MockDomainService)
+	h := handlers.NewDomainHandler(mockDomain, new(mocks.MockAuditService), domainPermChecker(), nil)
+
+	user := testUser()
+	projectID := uuid.New()
+	domainID := uuid.New()
+	mockDomain.On("DetachCertificate", domainID, projectID).Return(nil, services.ErrHTTP3WithMLDSA)
+
+	router := gin.New()
+	router.DELETE("/projects/:projectId/domains/:domainId/certificate", func(c *gin.Context) {
+		c.Set("user", user)
+		h.DetachCertificate(c)
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("DELETE", "/projects/"+projectID.String()+"/domains/"+domainID.String()+"/certificate", nil)
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	var resp map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "HTTP/3 doesn't support ML-DSA server certificates: Envoy's QUIC listener accepts only RSA and ECDSA certificates.", resp["error"])
+	mockDomain.AssertExpectations(t)
+}
+
 // TestDomainHandler_AttachCertificate_GenericError exercises the error-shape
 // gotcha: AttachCertificate can return a non-nil domain alongside a non-nil
 // error (the applyGateway failure path in DomainService.AttachCertificate).

@@ -435,6 +435,7 @@ func main() {
 			ClientRepo:      clientRepo,
 			TenantSecrets:   k8sService,
 			ExportGrantRepo: certExportGrantRepo,
+			Capabilities:    capabilityService,
 		})
 		managedCertHandler = handlers.NewManagedCertificateHandler(managedCertService, permChecker, auditService)
 		approvalEngine.Register(models.ApprovalEntityCertificate, managedCertService)

@@ -64,6 +64,7 @@ func TestGetCapabilities_EG110Keys(t *testing.T) {
 		"corsOriginRegexAvailable":    "corsOriginRegex",
 		"udpClientIPRulesAvailable":   "udpClientIPRules",
 		"wasmVMSharingAvailable":      "wasmVMSharing",
+		"mldsaCertificatesAvailable":  "mldsaCertificates",
 		"envoyGatewayVersionKnown":    "",
 	}
 	// Turn on one source at a time so a crossed mapping cannot pass.

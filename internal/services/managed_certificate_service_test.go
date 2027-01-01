@@ -1,8 +1,12 @@
 package services_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -22,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	approvalpkg "github.com/fastgateway-dev/backend-v2/internal/approval"
+	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
@@ -133,6 +138,7 @@ func newTestManagedCertificateServiceWithClientRepo(
 		TenantSecrets:   tenantSecrets,
 		ExportGrantRepo: exportGrantRepo,
 		ClientRepo:      clientRepo,
+		Capabilities:    fakeCertCaps{mldsa: true},
 	})
 }
 
@@ -2566,4 +2572,312 @@ func TestManagedCertificateService_ExportBundle_GrantUnavailable_PropagatesAndSk
 	issuerRepo.AssertNotCalled(t, "GetByID", mock.Anything)
 	applier.AssertNotCalled(t, "Get", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	exportGrantRepo.AssertExpectations(t)
+}
+
+func TestManagedCertificateService_Create_KeySpec(t *testing.T) {
+	tests := []struct {
+		name     string
+		alg      string
+		size     int
+		wantAlg  string
+		wantSize int
+		wantErr  bool
+	}{
+		{name: "mldsa 44", alg: "MLDSA", size: 44, wantAlg: "MLDSA", wantSize: 44},
+		{name: "ecdsa default", alg: "ECDSA", wantAlg: "ECDSA", wantSize: 256},
+		{name: "invalid", alg: "ECDSA", size: 2048, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := new(mocks.MockManagedCertificateRepository)
+			issuerRepo := new(mocks.MockCertificateIssuerRepository)
+			grantRepo := new(mocks.MockIssuerProjectGrantRepository)
+			projectRepo := new(mocks.MockProjectRepository)
+			applier := new(mocks.MockCertInfraApplier)
+			submitter := &fakeCertApprovalSubmitter{}
+			svc := newTestManagedCertificateService(repo, issuerRepo, grantRepo, projectRepo, applier, submitter,
+				new(mocks.MockCertificateDistributionRepository), new(mocks.MockDomainRepository), new(mocks.MockTenantSecretDeleter))
+
+			projectID, issuerID := uuid.New(), uuid.New()
+			grantRepo.On("Exists", issuerID, projectID).Return(true, nil)
+			issuerRepo.On("GetByID", issuerID).Return(&models.CertificateIssuer{
+				ID: issuerID, Type: models.IssuerTypeSelfSignedCA, Config: models.IssuerConfig{IssuerName: "iss-abc"},
+			}, nil)
+			projectRepo.On("GetByID", projectID).Return(&models.Project{ID: projectID, ApprovalEnabled: true}, nil)
+			repo.On("Create", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
+			repo.On("Update", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
+
+			cert, _, err := svc.Create(projectID, &services.CreateCertificateInput{
+				Name: "example", IssuerID: issuerID, Usage: models.ManagedCertUsageServer,
+				DNSNames: []string{"example.com"}, KeyAlgorithm: tt.alg, KeySize: tt.size,
+			}, uuid.New())
+
+			if tt.wantErr {
+				require.ErrorIs(t, err, services.ErrInvalidKeySpec)
+				assert.Nil(t, cert)
+				repo.AssertNotCalled(t, "Create", mock.Anything)
+				applier.AssertNotCalled(t, "ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything)
+				assert.False(t, submitter.submitCalled)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAlg, cert.Config.KeyAlgorithm)
+			assert.Equal(t, tt.wantSize, cert.Config.KeySize)
+		})
+	}
+}
+
+// =============================================================================
+// ML-DSA: Envoy Gateway 1.10 gate and CSR key specs
+// =============================================================================
+
+// fakeCertCaps reports whether the project has the ML-DSA certificate
+// capability; every other capability is absent.
+type fakeCertCaps struct{ mldsa bool }
+
+func (f fakeCertCaps) Has(_ context.Context, _ uuid.UUID, name string) bool {
+	return f.mldsa && name == capabilities.CapMLDSACertificates
+}
+
+const errMLDSANeedsEG110 = "ML-DSA certificates requires Envoy Gateway 1.10 or later"
+
+func generateTestMLDSACSR(t *testing.T) []byte {
+	t.Helper()
+
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	require.NoError(t, err)
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "client-a"},
+	}, priv)
+	require.NoError(t, err)
+
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+}
+
+type mldsaCreateFixture struct {
+	svc       *services.ManagedCertificateService
+	repo      *mocks.MockManagedCertificateRepository
+	applier   *mocks.MockCertInfraApplier
+	submitter *fakeCertApprovalSubmitter
+	projectID uuid.UUID
+	issuerID  uuid.UUID
+	issuer    *models.CertificateIssuer
+	// configs records the Config of every repo.Update, in order.
+	configs []models.ManagedCertConfig
+	applied *unstructured.Unstructured
+}
+
+// newMLDSACreateFixture wires a create against a self-signed-CA issuer (set
+// issuerType before creating to change that). With
+// approvals disabled, OnApproved reloads the row Create persisted.
+func newMLDSACreateFixture(mldsaCapable, approvalEnabled bool) *mldsaCreateFixture {
+	f := &mldsaCreateFixture{
+		repo:      new(mocks.MockManagedCertificateRepository),
+		applier:   new(mocks.MockCertInfraApplier),
+		submitter: &fakeCertApprovalSubmitter{},
+		projectID: uuid.New(),
+		issuerID:  uuid.New(),
+	}
+	issuerRepo := new(mocks.MockCertificateIssuerRepository)
+	grantRepo := new(mocks.MockIssuerProjectGrantRepository)
+	projectRepo := new(mocks.MockProjectRepository)
+
+	f.svc = services.NewManagedCertificateService(services.ManagedCertificateServiceDeps{
+		Repo:            f.repo,
+		IssuerRepo:      issuerRepo,
+		GrantRepo:       grantRepo,
+		ProjectRepo:     projectRepo,
+		ControlPlane:    f.applier,
+		Approvals:       f.submitter,
+		Config:          &config.Config{},
+		DistRepo:        new(mocks.MockCertificateDistributionRepository),
+		DomainRepo:      new(mocks.MockDomainRepository),
+		ClientRepo:      new(mocks.MockClientRepository),
+		TenantSecrets:   new(mocks.MockTenantSecretDeleter),
+		ExportGrantRepo: new(mocks.MockCertificateExportGrantRepository),
+		Capabilities:    fakeCertCaps{mldsa: mldsaCapable},
+	})
+
+	grantRepo.On("Exists", f.issuerID, f.projectID).Return(true, nil)
+	f.issuer = &models.CertificateIssuer{
+		ID:     f.issuerID,
+		Type:   models.IssuerTypeSelfSignedCA,
+		Config: models.IssuerConfig{IssuerName: "iss-ca"},
+	}
+	issuerRepo.On("GetByID", f.issuerID).Return(f.issuer, nil)
+	projectRepo.On("GetByID", f.projectID).Return(&models.Project{ID: f.projectID, ApprovalEnabled: approvalEnabled}, nil)
+
+	var row *models.ManagedCertificate
+	f.repo.On("Create", mock.AnythingOfType("*models.ManagedCertificate")).Run(func(args mock.Arguments) {
+		row = args.Get(0).(*models.ManagedCertificate)
+		row.ID = uuid.New()
+	}).Return(nil)
+	f.repo.On("Update", mock.AnythingOfType("*models.ManagedCertificate")).Run(func(args mock.Arguments) {
+		f.configs = append(f.configs, args.Get(0).(*models.ManagedCertificate).Config)
+	}).Return(nil)
+	f.repo.On("GetByID", mock.AnythingOfType("uuid.UUID")).Return(func(uuid.UUID) *models.ManagedCertificate {
+		return row
+	}, nil)
+	f.applier.On("Namespace").Return("fastgateway-system")
+	f.applier.On("ApplyNamespaced", mock.Anything, mock.Anything, mock.AnythingOfType("*unstructured.Unstructured")).Run(func(args mock.Arguments) {
+		f.applied = args.Get(2).(*unstructured.Unstructured)
+	}).Return(nil)
+	return f
+}
+
+func (f *mldsaCreateFixture) create(keyMode models.ManagedCertKeyMode, keyAlgorithm string, csr []byte) (*models.ManagedCertificate, error) {
+	cert, _, err := f.svc.Create(f.projectID, &services.CreateCertificateInput{
+		Name:         "client-a",
+		IssuerID:     f.issuerID,
+		Usage:        models.ManagedCertUsageClient,
+		Subject:      "CN=client-a",
+		KeyMode:      keyMode,
+		KeyAlgorithm: keyAlgorithm,
+		CSR:          string(csr),
+	}, uuid.New())
+	return cert, err
+}
+
+func TestManagedCertificateService_Create_MLDSA_RequiresEnvoyGateway110(t *testing.T) {
+	csr := generateTestMLDSACSR(t)
+	for name, tc := range map[string]struct {
+		keyMode      models.ManagedCertKeyMode
+		keyAlgorithm string
+		csr          []byte
+	}{
+		"managed":                   {models.ManagedCertKeyModeManaged, "MLDSA", nil},
+		"csr, no key algorithm":     {models.ManagedCertKeyModeCSR, "", csr},
+		"csr, request claims RSA":   {models.ManagedCertKeyModeCSR, "RSA", csr},
+		"csr, request claims ECDSA": {models.ManagedCertKeyModeCSR, "ECDSA", csr},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMLDSACreateFixture(false, false)
+
+			cert, err := f.create(tc.keyMode, tc.keyAlgorithm, tc.csr)
+
+			require.EqualError(t, err, errMLDSANeedsEG110)
+			assert.ErrorIs(t, err, services.ErrNeedsEnvoyGateway110)
+			assert.Nil(t, cert)
+			f.repo.AssertNotCalled(t, "Create", mock.Anything)
+			f.repo.AssertNotCalled(t, "Update", mock.Anything)
+			f.applier.AssertNotCalled(t, "ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything)
+			assert.False(t, f.submitter.submitCalled)
+		})
+	}
+}
+
+func TestManagedCertificateService_Create_ManagedMLDSA_Capable(t *testing.T) {
+	f := newMLDSACreateFixture(true, true)
+
+	_, err := f.create(models.ManagedCertKeyModeManaged, "MLDSA", nil)
+
+	require.NoError(t, err)
+	require.NotEmpty(t, f.configs)
+	assert.Equal(t, "MLDSA", f.configs[0].KeyAlgorithm)
+	assert.Equal(t, 65, f.configs[0].KeySize)
+	assert.True(t, f.submitter.submitCalled)
+}
+
+func TestManagedCertificateService_Create_CSR_StoresKeySpecFromCSR(t *testing.T) {
+	for name, tc := range map[string]struct {
+		csr     []byte
+		capable bool
+		alg     string
+		size    int
+		usages  []interface{}
+	}{
+		"ML-DSA-65": {generateTestMLDSACSR(t), true, "MLDSA", 65,
+			[]interface{}{"client auth", "digital signature"}},
+		// Not gated: a cluster without the ML-DSA capability still signs ECDSA.
+		"ECDSA P-256": {generateTestCSR(t, "client-a"), false, "ECDSA", 256,
+			[]interface{}{"client auth", "digital signature", "key encipherment"}},
+		"Ed25519": {generateTestEd25519CSR(t), false, "Ed25519", 0,
+			[]interface{}{"client auth", "digital signature", "key encipherment"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMLDSACreateFixture(tc.capable, false)
+
+			_, err := f.create(models.ManagedCertKeyModeCSR, "RSA", tc.csr)
+
+			require.NoError(t, err)
+			require.NotEmpty(t, f.configs)
+			assert.Equal(t, tc.alg, f.configs[0].KeyAlgorithm)
+			assert.Equal(t, tc.size, f.configs[0].KeySize)
+			require.NotNil(t, f.applied)
+			assert.Equal(t, tc.usages, f.applied.Object["spec"].(map[string]interface{})["usages"])
+		})
+	}
+}
+
+// Managed server certificates only: client certificates and CSR mode already
+// require a self-signed CA issuer whatever the key.
+func TestManagedCertificateService_Create_MLDSA_NeedsSelfSignedCA(t *testing.T) {
+	f := newMLDSACreateFixture(true, true)
+	f.issuer.Type = models.IssuerTypeACME
+
+	cert, _, err := f.svc.Create(f.projectID, &services.CreateCertificateInput{
+		Name: "web", IssuerID: f.issuerID, Usage: models.ManagedCertUsageServer,
+		DNSNames: []string{"example.com"}, KeyAlgorithm: "MLDSA",
+	}, uuid.New())
+
+	require.EqualError(t, err, "ML-DSA certificates need a self-signed CA issuer")
+	assert.ErrorIs(t, err, services.ErrInvalidKeySpec)
+	assert.Nil(t, cert)
+	f.repo.AssertNotCalled(t, "Create", mock.Anything)
+	f.repo.AssertNotCalled(t, "Update", mock.Anything)
+	f.applier.AssertNotCalled(t, "ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything)
+	assert.False(t, f.submitter.submitCalled)
+}
+
+// A CSR row pending approval since before ML-DSA support stored whatever the
+// request claimed, so the CSR itself must decide the usages.
+func TestManagedCertificateService_OnApproved_CSRKeyAlgorithmComesFromCSR(t *testing.T) {
+	f := newMLDSACreateFixture(false, false)
+	id := uuid.New()
+	require.NoError(t, f.repo.Create(&models.ManagedCertificate{}))
+	row, err := f.repo.GetByID(id)
+	require.NoError(t, err)
+	*row = models.ManagedCertificate{
+		ID: id, ProjectID: f.projectID, IssuerID: f.issuerID, Usage: models.ManagedCertUsageClient,
+		Config: models.ManagedCertConfig{
+			KeyMode: models.ManagedCertKeyModeCSR, KeyAlgorithm: "RSA",
+			CSRPEM: string(generateTestMLDSACSR(t)),
+		},
+	}
+
+	require.NoError(t, f.svc.OnApproved(&models.Approval{EntityID: id, Action: models.ApprovalActionCreate}))
+
+	require.NotNil(t, f.applied)
+	assert.Equal(t, []interface{}{"client auth", "digital signature"},
+		f.applied.Object["spec"].(map[string]interface{})["usages"])
+}
+
+func generateTestEd25519CSR(t *testing.T) []byte {
+	t.Helper()
+
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "client-a"},
+	}, priv)
+	require.NoError(t, err)
+
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+}
+
+func TestManagedCertificateService_Create_CSRUnsupportedKey(t *testing.T) {
+	// Go can't sign a CSR with a key type FastGateway rejects, so rewrite the
+	// public key OID of an Ed25519 one (1.3.101.112) to one x509 doesn't
+	// know. Parsing doesn't check the signature.
+	block, _ := pem.Decode(generateTestEd25519CSR(t))
+	der := bytes.Replace(block.Bytes, []byte{0x06, 0x03, 0x2b, 0x65, 0x70}, []byte{0x06, 0x03, 0x2b, 0x65, 0x7f}, 1)
+	require.NotEqual(t, block.Bytes, der)
+	f := newMLDSACreateFixture(true, false)
+
+	_, err := f.create(models.ManagedCertKeyModeCSR, "",
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
+
+	assert.ErrorIs(t, err, services.ErrInvalidKeySpec)
+	assert.ErrorContains(t, err, `unsupported key algorithm "unknown": use RSA, ECDSA or MLDSA`)
+	f.repo.AssertNotCalled(t, "Create", mock.Anything)
 }

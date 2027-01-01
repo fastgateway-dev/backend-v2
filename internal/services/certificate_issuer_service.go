@@ -116,11 +116,10 @@ func (s *CertificateIssuerService) Create(input *CreateIssuerInput, createdBy uu
 		if input.CommonName == "" {
 			return nil, errors.New("commonName is required for a self-signed CA")
 		}
-		if input.KeyAlgorithm == "" {
-			input.KeyAlgorithm = "RSA"
-		}
-		if input.KeySize == 0 {
-			input.KeySize = 4096
+		var err error
+		input.KeyAlgorithm, input.KeySize, err = resolveKeySpec(input.KeyAlgorithm, input.KeySize, true)
+		if err != nil {
+			return nil, err
 		}
 		if input.DurationDays == 0 {
 			input.DurationDays = 3650
