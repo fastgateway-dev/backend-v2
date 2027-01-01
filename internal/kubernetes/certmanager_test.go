@@ -110,6 +110,19 @@ func TestLeafCertificate_MLDSA_Golden(t *testing.T) {
 	assertGolden(t, "certmanager", "leaf-certificate-mldsa", obj)
 }
 
+// RFC 9881 section 5 forbids key encipherment on ML-DSA certificates, and
+// cert-manager rejects it.
+func TestLeafCertificate_MLDSA_NoKeyEncipherment(t *testing.T) {
+	for usage, want := range map[models.ManagedCertUsage]string{
+		models.ManagedCertUsageServer: "server auth",
+		models.ManagedCertUsageClient: "client auth",
+	} {
+		obj := kubernetes.LeafCertificate(kubernetes.LeafCertConfig{KeyAlgorithm: "MLDSA", KeySize: 65, Usage: usage})
+		spec := obj.Object["spec"].(map[string]interface{})
+		assert.Equal(t, []interface{}{want, "digital signature"}, spec["usages"], "usage %q", usage)
+	}
+}
+
 func TestCertificateRequest_Golden(t *testing.T) {
 	csr := []byte(sampleCSRPEM)
 	obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{

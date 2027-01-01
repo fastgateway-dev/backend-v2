@@ -100,12 +100,17 @@ func LeafCertificate(cfg LeafCertConfig) *unstructured.Unstructured {
 		}
 		spec["uris"] = uris
 	}
-	switch cfg.Usage {
-	case models.ManagedCertUsageClient:
-		spec["usages"] = []interface{}{"client auth", "digital signature", "key encipherment"}
-	default:
-		spec["usages"] = []interface{}{"server auth", "digital signature", "key encipherment"}
+	extUsage := "server auth"
+	if cfg.Usage == models.ManagedCertUsageClient {
+		extUsage = "client auth"
 	}
+	usages := []interface{}{extUsage, "digital signature"}
+	// ML-DSA keys only sign: RFC 9881 section 5 forbids key encipherment, and
+	// cert-manager rejects a Certificate that asks for it.
+	if cfg.KeyAlgorithm != "MLDSA" {
+		usages = append(usages, "key encipherment")
+	}
+	spec["usages"] = usages
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
 		"metadata": map[string]interface{}{"name": cfg.Name, "namespace": cfg.Namespace, "labels": managedByLabels()},

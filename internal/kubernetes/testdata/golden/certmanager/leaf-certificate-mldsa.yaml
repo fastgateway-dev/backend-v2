@@ -23,4 +23,3 @@ spec:
   usages:
   - server auth
   - digital signature
-  - key encipherment
