@@ -212,9 +212,11 @@ func (w *portWorld) domainOwners() []services.DomainPortOwner {
 
 // fakeGatewayReader answers GetGateway from a map of stream Gateway name to
 // address ("" means the Gateway exists with no address yet). A name in errs
-// fails with that error; any other name is NotFound.
+// fails with that error; any other name is NotFound. The address type is
+// IPAddress unless types overrides it for that name.
 type fakeGatewayReader struct {
 	addrs map[string]string
+	types map[string]string
 	errs  map[string]error
 	calls []string
 }
@@ -230,7 +232,11 @@ func (f *fakeGatewayReader) GetGateway(_ context.Context, _ uuid.UUID, _, name s
 	}
 	obj := &unstructured.Unstructured{Object: map[string]interface{}{"metadata": map[string]interface{}{"name": name}}}
 	if addr != "" {
-		obj.Object["status"] = map[string]interface{}{"addresses": []interface{}{map[string]interface{}{"type": "IPAddress", "value": addr}}}
+		addrType := "IPAddress"
+		if t, ok := f.types[name]; ok {
+			addrType = t
+		}
+		obj.Object["status"] = map[string]interface{}{"addresses": []interface{}{map[string]interface{}{"type": addrType, "value": addr}}}
 	}
 	return obj, nil
 }
@@ -329,6 +335,19 @@ func TestStreamEntrypoint_Dedicated(t *testing.T) {
 		{Transport: "TCP", Port: 19001, Reason: "envoy_internal"}, {Transport: "UDP", Port: 19001, Reason: "envoy_internal"},
 	}, ep.Reserved, "dedicated: no template_listener reservations")
 	assert.Equal(t, []string{"str-test-stream"}, gw.calls, "dedicated reads only its own Gateway")
+}
+
+func TestStreamEntrypoint_NamedAddressOnlyIsNoAddress(t *testing.T) {
+	w, self, _, _ := newPortWorld(false)
+	gw := &fakeGatewayReader{
+		addrs: map[string]string{"str-test-stream": "my-lb"},
+		types: map[string]string{"str-test-stream": "NamedAddress"},
+	}
+
+	ep, err := newViewService(w, gw).StreamEntrypoint(context.Background(), self)
+	require.NoError(t, err)
+
+	assert.Equal(t, "", ep.Address)
 }
 
 func TestStreamEntrypoint_ReservedHasNoPlaceholder(t *testing.T) {
