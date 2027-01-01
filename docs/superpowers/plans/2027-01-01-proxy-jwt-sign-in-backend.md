@@ -35,10 +35,10 @@ Task 1 has no code. It gates release 0.7.0.
 - Repository tests need Postgres and are skipped without `INTEGRATION_DB_URL`. Run them against your own container, never another one that is running:
 
 ```bash
-docker run -d --name fg-proxyjwt-pg -p 127.0.0.1:55432:5432 -e POSTGRES_USER=fastgateway -e POSTGRES_PASSWORD=fastgateway -e POSTGRES_DB=fastgateway postgres:17
+docker run -d --name fg-proxyjwt-pg -p 127.0.0.1:55433:5432 -e POSTGRES_USER=fastgateway -e POSTGRES_PASSWORD=fastgateway -e POSTGRES_DB=fastgateway postgres:17
 ```
 
-Migrate it with `cmd/migrate`, then set `INTEGRATION_DB_URL=postgres://fastgateway:fastgateway@localhost:55432/fastgateway?sslmode=disable`. Remove it at the end.
+Migrate it with `cmd/migrate`, then set `INTEGRATION_DB_URL=postgres://fastgateway:fastgateway@localhost:55433/fastgateway?sslmode=disable`. Remove it at the end.
 
 ## Review Focus
 
