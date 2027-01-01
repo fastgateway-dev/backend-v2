@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -20,9 +21,14 @@ import (
 // repositories' own transactions become savepoints inside it.
 func signInTx(t *testing.T) *gorm.DB {
 	t.Helper()
-	tx := requirePostgres(t).Begin()
+	db := requirePostgres(t)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, pool.Close()) })
+	tx := db.Begin()
 	require.NoError(t, tx.Error)
-	t.Cleanup(func() { require.NoError(t, tx.Rollback().Error) })
+	// Cleanups run last first, so this is before the pool closes.
+	t.Cleanup(func() { assert.NoError(t, tx.Rollback().Error) })
 	return tx
 }
 
@@ -49,13 +55,15 @@ func storedSSOConfig(t *testing.T, db *gorm.DB) models.SSOConfig {
 }
 
 // assertStored compares the whole sso_config row with want. updated_at must
-// have moved on from the seeded one, and is otherwise left out.
+// have moved on from the seeded one, and is otherwise left out. It is then set
+// back, so that the next save has to write it too.
 func assertStored(t *testing.T, db *gorm.DB, want models.SSOConfig) {
 	t.Helper()
 	got := storedSSOConfig(t, db)
 	assert.True(t, got.UpdatedAt.After(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)), "updated_at is written")
 	want.UpdatedAt = got.UpdatedAt
 	assert.Equal(t, want, got)
+	require.NoError(t, db.Exec(`UPDATE sso_config SET updated_at = '2020-01-01T00:00:00Z'`).Error)
 }
 
 func jwtProvider(name string) models.SignInJWTProvider {
@@ -211,23 +219,34 @@ func TestSSOConfigRepository_UpdateJWT_ReplacesTheList(t *testing.T) {
 }
 
 func TestSSOConfigRepository_UpdateJWT_FailureKeepsEverything(t *testing.T) {
-	db := signInTx(t)
-	repo := repository.NewSSOConfigRepository(db)
-	user := signInUser(t, db, "ana@failed-save.example.com", nil)
-	require.NoError(t, repo.UpdateJWT(false, []models.SignInJWTProvider{jwtProvider("one"), jwtProvider("two")}, false))
-	before, err := repo.ListJWTProviders()
-	require.NoError(t, err)
+	var eleven []models.SignInJWTProvider
+	for i := range 11 {
+		eleven = append(eleven, jwtProvider(fmt.Sprintf("new%d", i+1)))
+	}
+	for name, refused := range map[string][]models.SignInJWTProvider{
+		"an issuer used twice": {jwtProvider("three"), jwtProvider("three")},
+		"11 providers":         eleven,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := signInTx(t)
+			repo := repository.NewSSOConfigRepository(db)
+			user := signInUser(t, db, "ana@failed-save.example.com", nil)
+			require.NoError(t, repo.UpdateJWT(false, []models.SignInJWTProvider{jwtProvider("one"), jwtProvider("two")}, false))
+			before, err := repo.ListJWTProviders()
+			require.NoError(t, err)
+			require.Len(t, before, 2)
 
-	// The failing insert is expected, so keep it out of the test output.
-	quiet := repository.NewSSOConfigRepository(db.Session(&gorm.Session{Logger: logger.Discard}))
-	err = quiet.UpdateJWT(true, []models.SignInJWTProvider{jwtProvider("three"), jwtProvider("three")}, true)
-	require.Error(t, err)
+			// The failing insert is expected, so keep it out of the test output.
+			quiet := repository.NewSSOConfigRepository(db.Session(&gorm.Session{Logger: logger.Discard}))
+			require.Error(t, quiet.UpdateJWT(true, refused, true))
 
-	after, err := repo.ListJWTProviders()
-	require.NoError(t, err)
-	assert.Equal(t, before, after)
-	assert.False(t, storedSSOConfig(t, db).JWTEnabled)
-	assert.Equal(t, 0, tokenVersion(t, db, user))
+			after, err := repo.ListJWTProviders()
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+			assert.False(t, storedSSOConfig(t, db).JWTEnabled)
+			assert.Equal(t, 0, tokenVersion(t, db, user))
+		})
+	}
 }
 
 func TestSSOConfigRepository_EndForced(t *testing.T) {
