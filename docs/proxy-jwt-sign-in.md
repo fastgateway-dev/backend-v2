@@ -13,6 +13,10 @@ Do the steps in this order:
 3. [Test](#3-test)
 4. [Turn it on](#4-turn-it-on)
 
+If you upgrade from an older release, first read
+[What changes when you upgrade](#what-changes-when-you-upgrade) and
+[Roll back](#roll-back).
+
 ## 1. Restrict the network
 
 Make sure FastGateway can be reached **only through the proxy**. Do this for
@@ -67,12 +71,16 @@ In **Who may sign in**, set these and save:
 
 - **Allowed domains** and **allowed emails**. When both are set, a person must
   match both. When both are empty, everyone the proxy lets through may sign in.
+  Write a domain as `example.com`, not `@example.com` or `*.example.com`. It does
+  not include subdomains: add each one. An allowed email is one plain address.
 - **Auto-register**. When it is on, a person with no account gets one, with the
   role `user`. They see nothing until they join a team. When it is off, create
   accounts before people sign in.
-- **Force SSO** is optional. It stops password sign-in for everyone it covers,
-  except owners. It does nothing until OIDC or JWT sign-in is on. When it starts,
-  it ends the current sessions of the people it covers.
+- **Force SSO** is optional. It stops password sign-in for the people it covers:
+  everyone in the allowed domains, or everyone when there are no allowed domains.
+  Owners are never covered. Allowed emails make no difference here. It does
+  nothing until OIDC or JWT sign-in is on. When it starts, it ends the current
+  sessions of the people it covers.
 
 These rules are shared with OIDC.
 
@@ -142,12 +150,21 @@ Key errors:
 
 | Error | What it means | What to fix |
 | --- | --- | --- |
-| `unreachable` | No connection to the JWKS URL. | Check the address, DNS, firewall and certificate, from the backend's side. A fetch stops after 5 seconds. Redirects must stay on HTTPS. |
+| `unreachable` | No connection to the JWKS URL. | The [server log](#why-the-keys-could-not-be-fetched) says why. Check the address, DNS, firewall and certificate, from the backend's side. A fetch stops after 5 seconds. Redirects must stay on HTTPS. |
 | `bad_status` | The server did not answer `200`. | Check the path of the URL. |
 | `bad_format` | The answer is not a key list, or is larger than 1 MiB. | Check that the URL ends with the JWKS path, not a login page. |
 | `no_keys` | The list has no public signing key. | Check that you use the proxy's JWT keys. |
 
 ## 4. Turn it on
+
+**After an upgrade, wait until every backend replica runs the new release.** An
+older replica does not know JWT sign-in, and the load balancer can send any
+request to it. It would:
+
+- let people in by password although Force SSO covers them, when OIDC is off;
+- turn a JWT session into an ordinary one when the person changes their password,
+  and that session is no longer checked against the proxy;
+- sign people with a JWT session out when it gets their refresh.
 
 Turn on JWT sign-in in **JWT from a proxy** and save.
 
@@ -185,7 +202,12 @@ with auto-register on, because the person can get a new one.
 **Keys can't be fetched.** Nobody is let in without a check, and no session is
 ended because of it.
 
-- Keys that FastGateway already has keep working.
+- Keys that FastGateway already has keep working, but only until the backend
+  restarts. They are only in memory. After a restart, nobody can sign in through
+  the proxy until the keys can be fetched again.
+- FastGateway fetches keys again when they are an hour old. If that fails, it
+  keeps the old ones, also a key that the proxy has withdrawn. The server log
+  then shows a [failed fetch](#why-the-keys-could-not-be-fetched), so watch for it.
 - When it needs a key it does not have, people see "Can't check your sign-in"
   with **Try again**. This can also happen for up to 30 seconds after the proxy
   changes its key.
@@ -198,9 +220,111 @@ ended because of it.
 | --- | --- | --- |
 | The login page | No usable JWT, or JWT sign-in is off. | Check that JWT sign-in is on. Run **Test**. |
 | The login page with a reason | The JWT is valid, but the person may not sign in. | Check **Who may sign in**, auto-register and the account. |
-| "Can't check your sign-in" | Keys or the database are unavailable. | Run **Test** for the key error. Check the server log. |
+| "Can't check your sign-in" | Keys or the database are unavailable. | Check the server log for the cause. Run **Test** for the key error. |
 
 The server log names the failed check only when a request has a provider's
 header. A request without one is not logged, and nothing is logged while JWT
 sign-in is off. **Test** shows `no_header` for a request without the header. A
 wrong header name is the usual cause.
+
+### Why the keys could not be fetched
+
+Each failed fetch writes one line to the server log, also when people can still
+sign in with the keys that FastGateway has:
+
+```text
+Failed to fetch the signing keys from "teleport.example.com": certificate: x509: certificate has expired or is not yet valid: ...
+```
+
+It names the host of the JWKS URL and the cause:
+
+| The cause starts with | What failed |
+| --- | --- |
+| `DNS:` | The host name was not found. |
+| `connection:` | The connection was refused, or closed too early. |
+| `certificate:` | The backend does not trust the server's certificate, or it has expired. |
+| `TLS:` | The port does not use HTTPS. |
+| `timeout:` | There was no complete answer within 5 seconds. |
+| `redirect:` | The server sent FastGateway to a plain HTTP address, or redirected too often. |
+| `the server answered` | The status was not `200`. |
+| `the server did not give` | The answer was not HTTP, or its redirect could not be read. |
+| `the response` or `the list` | The answer is too large, is not a key list, or has no usable key. |
+
+There is at most one line for each JWKS URL in 30 seconds, and **Test** counts
+too. So a request or a test within 30 seconds of a failure can add no line: look
+a little further back. The line never has a user name, path or query from the URL,
+or the content of the answer.
+
+## What changes when you upgrade
+
+These changes come with the upgrade, also when you never turn on JWT sign-in.
+
+- **OIDC refuses an unverified email.** When the identity provider sends
+  `email_verified` as false, the person can't sign in with OIDC. This also
+  applies to owners and to accounts that used OIDC before. A provider that does
+  not send the claim is not affected. Check this before you upgrade, and keep an
+  [owner with a local password](#keep-a-way-in).
+- **Force SSO that is already active ends no sessions.** Password sessions from
+  before the upgrade stay until they end, and they can keep renewing themselves.
+  To end them now, turn Force SSO off and save, then turn it on and save.
+- **SQL in the server log has no values.** It shows `$1$`, `$2$` and so on.
+
+Scripts that call the API may need a change:
+
+| Endpoint | What changed |
+| --- | --- |
+| `GET /settings/sso` | No longer returns `allowedDomains`, `allowedEmails`, `autoRegister` and `forceSSO`. They are at `/settings/sign-in/policy`. |
+| `PUT /settings/sso` | Answers 400 when the body has one of those four fields. `enabled` now works; it was ignored, and a save always turned OIDC on. Without `clientSecret`, the stored one is kept, but a new `issuerUrl` needs it again. |
+| `PUT /settings/sign-in/policy` | New. Needs all four fields. It refuses an entry that is not a domain or not one plain email address. An older release may have saved such entries: they are still shown, and you must correct them at the next save. |
+| `PUT /auth/password` | Continues only the session whose `fg_refresh` cookie is on the request. Without that cookie, the password changes and the answer is 204 with no token: sign in again. |
+| `POST /auth/refresh` | Answers 503 and keeps the cookie when the session could not be checked. Try again; the session may still be valid. |
+
+These endpoints now answer 500, or 503 where the table says so, when the database
+fails. Before, that was a 400, 401 or 403.
+
+### During the rolling update
+
+The first new backend pod changes the database (migration `000055`). From then on,
+**an older pod that restarts can't start any more.** Older pods that keep running
+are fine. So let the update finish, and do not pause it halfway.
+
+## Roll back
+
+An older release does not start on the changed database. Its log says
+`no migration found for version 55`. Putting the old image back is not enough.
+
+This **deletes the JWT providers** and the JWT switch. Write the providers down
+first, if you want them back later.
+
+1. **Stop every backend pod of the new release.** One that starts again would
+   change the database again.
+2. In a checkout of the **new** release, set the `DATABASE_*` variables that the
+   backend uses, and take the migration down. This needs Go, and a connection to
+   the database:
+
+   ```bash
+   export DATABASE_HOST=... DATABASE_PORT=5432 DATABASE_NAME=... \
+     DATABASE_USER=... DATABASE_PASSWORD=... DATABASE_SSLMODE=...
+   make db-migrate-down
+   ```
+
+   - Each run goes down **exactly one** migration. This release adds one,
+     `000055`, so run it **once** to return to the release just before it. For a
+     still older release, run it once more for each migration that release does
+     not have.
+   - A checkout of the older release can't do this. It does not have the file.
+   - A `.env` file in the checkout wins over the variables in your shell.
+   - The default for `DATABASE_SSLMODE` is `disable`.
+3. Start the older release, backend and frontend.
+
+What people notice:
+
+- **People who signed in through the proxy are signed out** within one
+  access-token lifetime, and must sign in another way: with OIDC, if it is on, or
+  with a password. An account that was created by a JWT sign-in has no password,
+  so an owner must set one.
+- **Force SSO works only while OIDC is on.** When OIDC is off, it has no effect
+  in the older release, and everyone with a password can sign in with it. The
+  setting itself stays. If that is not what you want, restrict the network before
+  you start the older release.
+- Accounts, teams, the sign-in policy and the OIDC settings stay.

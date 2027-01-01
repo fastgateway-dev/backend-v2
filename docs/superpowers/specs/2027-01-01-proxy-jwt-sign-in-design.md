@@ -12,7 +12,7 @@ FastGateway should check that JWT against the proxy's JWKS, take the email from 
 - A person who arrives with a valid JWT is signed in with no login page.
 - Losing access in the proxy ends the FastGateway session within one access-token lifetime (15 minutes by default).
 - OIDC, JWT and password sign-in can all be on at once. The same email is the same account.
-- Existing OIDC and password setups keep working with no change.
+- Existing OIDC and password setups keep working with no change, except that OIDC refuses an email the provider calls unverified.
 
 ## Non-goals
 
@@ -121,7 +121,8 @@ Logout works as today and revokes all of the user's sessions. The browser also s
   - Keys are cached per JWKS URL, in each replica.
   - An unknown key ID causes at most one fetch every 30 seconds per URL. Concurrent requests share it.
   - A fetch times out after 5 seconds, reads at most 1 MiB, and follows redirects only to https.
-  - A failed fetch keeps the cached keys. A token signed by a cached key still passes during an outage.
+  - A failed fetch keeps the cached keys. A token signed by a cached key still passes during an outage. The keys are only in memory, so a restart loses them.
+  - A failed fetch is logged once where it happens, also one in the background: the host of the JWKS URL and the cause, at most one line per URL in 30 seconds. The line has no user name, path or query of the URL, and nothing from the content of the answer.
   - Keys older than an hour are fetched again in the background when they are used, so a key withdrawn from the proxy stops working. A failed fetch keeps the old keys.
   - An unknown key is "invalid" only after a successful fetch that did not list it. When the fetch failed, or the 30-second limit does not allow one yet, the result is "keys unavailable".
 
@@ -189,7 +190,9 @@ Each save gets the rule that decides whether sessions end as a function of the r
 | `GET /settings/audit`, `GET /settings/audit/export`, `DELETE /settings/audit/cleanup` | Owner | The system audit log |
 
 - `PUT /settings/sso` answers 400 when it gets a policy field. Ignoring it would let a caller believe an allowlist was saved.
-- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in. Blank entries are dropped, but a list with only blank entries gives 400 for the same reason. An empty list means everyone. An entry with control or invisible characters also gives 400: it looks right but matches nobody, so Force SSO would not cover that domain.
+- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in. Blank entries are dropped, but a list with only blank entries gives 400 for the same reason. An empty list means everyone. An entry with control or invisible characters also gives 400: it looks right but matches nobody, so Force SSO would not cover that domain. For the same reason, an allowed domain must be a domain name (not `@example.com` or `*.example.com`) and an allowed email one plain address. The error names the entry: `allowedDomains[2] ...`. Entries saved before this rule stay readable.
+- Domains match ignoring the case of ASCII letters only, as emails do. The SQL that ends sessions follows the same rule.
+- `PUT /settings/sso` keeps the stored client secret when none is sent, but only for the same issuer. With a new `issuerUrl`, a blank secret gives 400, decided on the locked row. Otherwise an owner's session would be enough to have the secret sent to another server.
 - `PUT /settings/sign-in/jwt` needs `enabled` and `providers`. `null` counts as missing. Reading a missing field as false or empty would turn JWT sign-in off or remove every provider.
 - JWT does not need the HTTPS base URL that OIDC needs.
 - `GET /settings/sign-in/policy` also says whether any active owner can use a password.
@@ -269,7 +272,9 @@ CI has no browser tests. The repo gets a small test proxy in `e2e/servers/auth-p
 3. The backend, then the frontend, for 0.8.0. Release them together, since the policy moves to a new endpoint. JWT sign-in is off until an owner turns it on.
 4. The system audit log page, as its own PR in each repo.
 
-**Rollback:** an older release does not know the `refresh-jwt` type and refuses it, so people who came in by JWT are signed out. Nobody skips the proxy check. The new table and column are ignored.
+**Rollback:** an older release does not know the `refresh-jwt` type and refuses it, so people who came in by JWT are signed out. Nobody skips the proxy check.
+
+The older release does not start on the new database: every start runs the migrations, and it has no file for version 55. So the new release must be stopped and migration 55 taken down first, which deletes the providers. An older pod that restarts during a rolling update can't start either, once a new pod has migrated. The older release applies Force SSO only while OIDC is on. The steps are in [the guide](../../proxy-jwt-sign-in.md#roll-back).
 
 ## Setup notes for the docs
 
