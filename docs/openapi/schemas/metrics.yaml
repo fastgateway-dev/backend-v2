@@ -10,6 +10,9 @@ TestConnectionResult:
     error:
       type: string
       description: Failure reason, present when ok is false
+    warning:
+      type: string
+      description: Present when the connection works but no Envoy metrics match the project's label filter
 
 PromPoint:
   type: object

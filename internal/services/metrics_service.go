@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/config"
@@ -28,6 +29,9 @@ type TestConnectionResult struct {
 	OK      bool   `json:"ok"`
 	Version string `json:"prometheusVersion,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Warning is set when the connection works but the label filter matches
+	// no Envoy metrics, which would leave every panel empty.
+	Warning string `json:"warning,omitempty"`
 }
 
 // MetricsTimeRange describes the resolved time range for a query.
@@ -169,8 +173,21 @@ func (s *MetricsService) TestConnection(ctx context.Context, projectID uuid.UUID
 	testCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	if _, err := client.QueryInstant(testCtx, "1"); err != nil {
+	// Not "1": Prometheus answers that with a scalar, which is not the list of
+	// samples QueryInstant reads. VictoriaMetrics answers both with a list.
+	if _, err := client.QueryInstant(testCtx, "vector(1)"); err != nil {
 		return &TestConnectionResult{OK: false, Error: err.Error()}, nil
+	}
+
+	if len(project.MetricsLabelFilters) > 0 {
+		matchers := strings.TrimPrefix(metricsFilterMatchers(project.MetricsLabelFilters), ",")
+		res, err := client.QueryInstant(testCtx, fmt.Sprintf("count(envoy_server_live{%s})", matchers))
+		if err != nil {
+			return &TestConnectionResult{OK: false, Error: err.Error()}, nil
+		}
+		if len(res.Samples) == 0 {
+			return &TestConnectionResult{OK: true, Warning: "No Envoy metrics match the label filter."}, nil
+		}
 	}
 
 	return &TestConnectionResult{OK: true}, nil
@@ -211,13 +228,16 @@ func (s *MetricsService) GetRouteMetrics(ctx context.Context, projectID, routeID
 	if err != nil {
 		return nil, fmt.Errorf("get domain: %w", err)
 	}
+	if domain.ProjectID != projectID {
+		return nil, ErrRouteNotFound
+	}
 
 	client, err := s.clientFactory(project, s.config.EncryptionKey)
 	if err != nil {
 		return nil, err
 	}
 
-	selector := buildRouteClusterSelector(domain.Namespace, *route)
+	selector := routesClusterSelector(domain.Namespace, []models.Route{*route}, project.MetricsLabelFilters)
 	queries := buildRouteQueries(selector)
 
 	results, err := fanOutQueries(ctx, client, queries, start, end, step)
@@ -266,6 +286,9 @@ func (s *MetricsService) GetDomainMetrics(ctx context.Context, projectID, domain
 	if err != nil {
 		return nil, fmt.Errorf("get domain: %w", err)
 	}
+	if domain.ProjectID != projectID {
+		return nil, ErrDomainNotFound
+	}
 
 	routes, _, err := s.routeRepo.ListByDomainID(domainID, 1, 10000, nil, "", "", "", nil)
 	if err != nil {
@@ -277,39 +300,27 @@ func (s *MetricsService) GetDomainMetrics(ctx context.Context, projectID, domain
 		return nil, err
 	}
 
-	selector := buildDomainClusterSelector(domain.Namespace)
-	rangeQueries := buildRouteQueries(selector)
+	results := map[string]*PromRangeResult{}
+	topRps, topErr := []TopRouteEntry{}, []TopRouteEntry{}
+	// Without routes there is nothing to select; an empty pattern would match
+	// clusters that are not this domain's.
+	if len(routes) > 0 {
+		selector := routesClusterSelector(domain.Namespace, routes, project.MetricsLabelFilters)
+		results, err = fanOutQueries(ctx, client, buildRouteQueries(selector), start, end, step)
+		if err != nil {
+			return nil, err
+		}
 
-	results, err := fanOutQueries(ctx, client, rangeQueries, start, end, step)
-	if err != nil {
-		return nil, err
-	}
-
-	// Top-5 tables use instant queries (topk) since we only need current values.
-	queryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	topRpsQL := fmt.Sprintf(
-		`topk(5, sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{%s}[5m])))`,
-		selector,
-	)
-	topRps, err := client.QueryInstant(queryCtx, topRpsQL)
-	if err != nil {
-		return nil, fmt.Errorf("top rps query: %w", err)
-	}
-
-	topErrQL := fmt.Sprintf(
-		`topk(5, 100 * sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{%s,envoy_response_code_class=~"4|5"}[5m])) / sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{%s}[5m])))`,
-		selector, selector,
-	)
-	topErr, err := client.QueryInstant(queryCtx, topErrQL)
-	if err != nil {
-		return nil, fmt.Errorf("top error rate query: %w", err)
-	}
-
-	nameByCluster := make(map[string]models.Route, len(routes))
-	for _, r := range routes {
-		nameByCluster[routeClusterName(domain.Namespace, r)] = r
+		// The top-5 tables only need current values.
+		current, err := fanOutInstant(ctx, client, map[string]string{
+			"all":    fmt.Sprintf(`sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{%s}[5m]))`, selector),
+			"errors": fmt.Sprintf(`sum by (envoy_cluster_name) (rate(envoy_cluster_upstream_rq_xx{%s,envoy_response_code_class=~"4|5"}[5m]))`, selector),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("top routes query: %w", err)
+		}
+		topRps = topRoutes(current["all"], nil, domain.Namespace, routes)
+		topErr = topRoutes(current["errors"], current["all"], domain.Namespace, routes)
 	}
 
 	return &DomainMetricsResult{
@@ -331,27 +342,9 @@ func (s *MetricsService) GetDomainMetrics(ctx context.Context, projectID, domain
 			P95: firstSeriesPoints(results["p95"]),
 			P99: firstSeriesPoints(results["p99"]),
 		},
-		TopRoutesByRps:       mapTopSamples(topRps, nameByCluster),
-		TopRoutesByErrorRate: mapTopSamples(topErr, nameByCluster),
+		TopRoutesByRps:       topRps,
+		TopRoutesByErrorRate: topErr,
 	}, nil
-}
-
-func mapTopSamples(res *PromInstantResult, lookup map[string]models.Route) []TopRouteEntry {
-	if res == nil {
-		return []TopRouteEntry{}
-	}
-	out := make([]TopRouteEntry, 0, len(res.Samples))
-	for _, s := range res.Samples {
-		clusterName := s.Labels["envoy_cluster_name"]
-		if route, ok := lookup[clusterName]; ok {
-			out = append(out, TopRouteEntry{
-				RouteID:   route.ID,
-				RouteName: route.Name,
-				Value:     s.Value,
-			})
-		}
-	}
-	return out
 }
 
 // resolveTimeRange turns "15m"/"1h"/"6h"/"24h"/"7d" into (start, end, step).
@@ -371,62 +364,6 @@ func resolveTimeRange(spec string) (time.Time, time.Time, time.Duration, string,
 	default:
 		return time.Time{}, time.Time{}, 0, "", fmt.Errorf("invalid range: %q (allowed: 15m,1h,6h,24h,7d)", spec)
 	}
-}
-
-// routeClusterKind is the lowercased Gateway API route kind Envoy Gateway
-// puts at the front of a cluster name. It comes from
-// internal/gatewayapi/helpers.go's irRoutePrefix:
-//
-//	fmt.Sprintf("%s/%s/%s/", strings.ToLower(string(route.GetRouteType())),
-//	            route.GetNamespace(), route.GetName())
-//
-// so a gRPC route's clusters are "grpcroute/...", never "httproute/...".
-func routeClusterKind(protocol models.RouteProtocol) string {
-	if protocol == models.RouteProtocolGRPC {
-		return "grpcroute"
-	}
-	return "httproute"
-}
-
-// routeClusterName returns the Envoy cluster-name prefix for one route's
-// rule 0, matching what Envoy Gateway actually emits.
-//
-// The name segment is the KUBERNETES OBJECT name (models.Route.K8sRouteName,
-// "<name>-<8 hex of the route UUID>", see kubernetes.RouteK8sName), NOT
-// models.Route.Name. Envoy Gateway builds the cluster from
-// route.GetName(), which is the object it reconciled. Using the model name
-// produced a selector that matched nothing, so every metrics panel came
-// back empty and both top-route lists were always [] -- silently, because
-// an empty Prometheus result is indistinguishable from "no traffic yet".
-//
-// K8sRouteName is empty only for rows written before that column existed;
-// falling back to Name keeps those from selecting on an empty segment
-// (which would match every route in the namespace).
-func routeClusterName(namespace string, route models.Route) string {
-	name := route.K8sRouteName
-	if name == "" {
-		name = route.Name
-	}
-	return fmt.Sprintf("%s/%s/%s/rule/0", routeClusterKind(route.Protocol), namespace, name)
-}
-
-// buildRouteClusterSelector returns the Envoy cluster selector for a single
-// route. See routeClusterName for why this uses the Kubernetes object name
-// and a protocol-dependent kind.
-func buildRouteClusterSelector(namespace string, route models.Route) string {
-	name := route.K8sRouteName
-	if name == "" {
-		name = route.Name
-	}
-	return fmt.Sprintf(`envoy_cluster_name=~"%s/%s/%s/rule/.*"`, routeClusterKind(route.Protocol), namespace, name)
-}
-
-// buildDomainClusterSelector returns the selector for all routes in a domain
-// namespace, across both route kinds -- a domain can carry HTTP and gRPC
-// routes at once, and an "httproute/"-only selector silently dropped every
-// gRPC route from the domain's aggregate panels.
-func buildDomainClusterSelector(namespace string) string {
-	return fmt.Sprintf(`envoy_cluster_name=~"(httproute|grpcroute)/%s/.*/rule/.*"`, namespace)
 }
 
 // buildRouteQueries constructs the seven PromQL queries needed for Tier A panels.
@@ -578,7 +515,7 @@ func (s *MetricsService) StreamL4Metrics(ctx context.Context, projectID, streamI
 
 	queries := make(map[string]string, len(routes)*4)
 	for i, r := range routes {
-		for stat, q := range buildL4Queries(stream.Namespace, r) {
+		for stat, q := range buildL4Queries(stream.Namespace, r, project.MetricsLabelFilters) {
 			queries[fmt.Sprintf("%d/%s", i, stat)] = q
 		}
 	}
@@ -622,13 +559,10 @@ func (s *MetricsService) StreamL4Metrics(ctx context.Context, projectID, streamI
 // tcp_proxy has no active-connection gauge of its own, so TCP active
 // connections come from the route's upstream cluster (1:1 with downstream
 // connections for a TCP proxy); udp_proxy exposes downstream_sess_active.
-func buildL4Queries(namespace string, route models.Route) map[string]string {
-	name := route.K8sRouteName
-	if name == "" {
-		name = route.Name
-	}
+func buildL4Queries(namespace string, route models.Route, filters models.Labels) map[string]string {
+	name, matchers := routeObjectName(route), metricsFilterMatchers(filters)
 	if route.Protocol == models.RouteProtocolUDP {
-		sel := fmt.Sprintf(`envoy_udp_prefix=~"udproute/%s/%s(/.*)?"`, namespace, name)
+		sel := fmt.Sprintf(`envoy_udp_prefix=~"udproute/%s/%s(/.*)?"`, namespace, name) + matchers
 		return map[string]string{
 			"active":    fmt.Sprintf(`sum(envoy_udp_downstream_sess_active{%s})`, sel),
 			"rate":      fmt.Sprintf(`sum(rate(envoy_udp_downstream_sess_total{%s}[5m]))`, sel),
@@ -636,9 +570,9 @@ func buildL4Queries(namespace string, route models.Route) map[string]string {
 			"bytes_out": fmt.Sprintf(`sum(rate(envoy_udp_downstream_sess_tx_bytes{%s}[5m]))`, sel),
 		}
 	}
-	sel := fmt.Sprintf(`envoy_tcp_prefix=~"tcproute/%s/%s(/.*)?"`, namespace, name)
+	sel := fmt.Sprintf(`envoy_tcp_prefix=~"tcproute/%s/%s(/.*)?"`, namespace, name) + matchers
 	return map[string]string{
-		"active":    fmt.Sprintf(`sum(envoy_cluster_upstream_cx_active{envoy_cluster_name=~"tcproute/%s/%s/rule/.*"})`, namespace, name),
+		"active":    fmt.Sprintf(`sum(envoy_cluster_upstream_cx_active{envoy_cluster_name=~"tcproute/%s/%s/rule/.*"%s})`, namespace, name, matchers),
 		"rate":      fmt.Sprintf(`sum(rate(envoy_tcp_downstream_cx_total{%s}[5m]))`, sel),
 		"bytes_in":  fmt.Sprintf(`sum(rate(envoy_tcp_downstream_cx_rx_bytes_total{%s}[5m]))`, sel),
 		"bytes_out": fmt.Sprintf(`sum(rate(envoy_tcp_downstream_cx_tx_bytes_total{%s}[5m]))`, sel),

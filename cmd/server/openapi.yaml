@@ -7098,6 +7098,14 @@ components:
         metricsCaCert:
           type: string
           description: Custom CA certificate PEM for the metrics endpoint
+        metricsLabelFilters:
+          type: object
+          maxProperties: 10
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 256
+          description: 'Labels added to every metrics query, compared for equality, such as `cluster: prod`. Use it when several clusters share one Prometheus. An update replaces the whole filter; an empty object clears it.'
     ProjectList:
       type: object
       properties:
@@ -7203,6 +7211,14 @@ components:
         metricsCaCert:
           type: string
           description: Custom CA certificate PEM for the metrics endpoint
+        metricsLabelFilters:
+          type: object
+          maxProperties: 10
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 256
+          description: 'Labels added to every metrics query, compared for equality, such as `cluster: prod`. Use it when several clusters share one Prometheus. An update replaces the whole filter; an empty object clears it.'
     ConnectionTestResult:
       type: object
       properties:
@@ -11530,6 +11546,9 @@ components:
         error:
           type: string
           description: Failure reason, present when ok is false
+        warning:
+          type: string
+          description: Present when the connection works but no Envoy metrics match the project's label filter
     PromPoint:
       type: object
       properties:

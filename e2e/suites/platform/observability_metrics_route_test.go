@@ -67,7 +67,7 @@ func TestMetricsRouteReturnsTierAPanels(t *testing.T) {
 	// display name, so a selector built from the display name matches no
 	// series in a real Prometheus and every panel silently reads zero.
 	objectName := k8sRouteObjectName(t, ctx, "http", route.ID.String())
-	wantCluster := "httproute/" + env.Cfg.Namespace + "/" + objectName + "/rule/"
+	wantCluster := "(httproute/" + env.Cfg.Namespace + "/" + objectName + ")"
 	queries := mockPromQueries(t, ctx)
 	if len(queries) == 0 {
 		t.Fatalf("route %s (%s) metrics: mock-prometheus recorded no queries at all", route.Name, route.ID)

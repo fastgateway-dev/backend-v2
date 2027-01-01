@@ -18,6 +18,8 @@ import (
 const (
 	defaultTimeout   = 10 * time.Second
 	maxResponseBytes = 50 * 1024 * 1024
+	// maxQueryStringBytes is the longest query sent in the URL.
+	maxQueryStringBytes = 4096
 )
 
 // PromClientConfig configures a PromClient instance.
@@ -208,11 +210,21 @@ func (c *PromClient) QueryInstant(ctx context.Context, query string) (*PromInsta
 
 func (c *PromClient) doRequest(ctx context.Context, path string, params url.Values) ([]byte, error) {
 	base := strings.TrimRight(c.cfg.EndpointURL, "/")
-	fullURL := base + path + "?" + params.Encode()
+	encoded := params.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
+	// A domain's query names each of its routes, which can outgrow the URL
+	// length that proxies accept. Prometheus and VictoriaMetrics take the same
+	// parameters as a form.
+	method, fullURL, form := http.MethodGet, base+path+"?"+encoded, io.Reader(nil)
+	if len(encoded) > maxQueryStringBytes {
+		method, fullURL, form = http.MethodPost, base+path, strings.NewReader(encoded)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, fullURL, form)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
 	switch c.cfg.AuthType {
