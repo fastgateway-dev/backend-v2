@@ -31,6 +31,17 @@ WafPolicyConfig:
       items:
         type: string
       description: Raw SecRule directives (advanced escape hatch)
+    vmSharingScope:
+      type: string
+      enum: [Policy, Namespace]
+      default: Policy
+      description: >-
+        Which routes share the Wasm VM that runs the WAF. Policy gives each
+        route its own VM. With Namespace, all WAF routes in the same Kubernetes
+        namespace that also set it share one VM per Envoy worker. This uses less
+        memory, and each route keeps its own rules, but if the shared VM crashes,
+        all of its routes fail. Setting Namespace requires Envoy Gateway 1.10 or
+        later.
 
 WafPolicy:
   type: object

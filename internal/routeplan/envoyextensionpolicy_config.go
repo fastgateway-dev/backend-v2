@@ -110,6 +110,11 @@ func BuildEnvoyExtensionPolicyK8sConfig(route *models.Route, domain *models.Doma
 				},
 				Config: &corazaConfig,
 			}
+			// Left out for the default: Envoy Gateway before 1.10 does not
+			// know the field.
+			if wafPolicy.Config.VMSharingScope == models.WasmVMSharingNamespace {
+				wasmConfig.VMSharingScope = models.WasmVMSharingNamespace
+			}
 			config.Wasm = append(config.Wasm, wasmConfig)
 		}
 	}

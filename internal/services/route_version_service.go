@@ -334,5 +334,6 @@ func mapWafPolicyConfigToInput(cfg *models.WafPolicyConfig) *routeplan.WafPolicy
 		ParanoiaLevel:    cfg.ParanoiaLevel,
 		DisabledRuleIDs:  cfg.DisabledRuleIDs,
 		CustomDirectives: cfg.CustomDirectives,
+		VMSharingScope:   cfg.VMSharingScope,
 	}
 }
