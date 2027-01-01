@@ -40,6 +40,16 @@ func newSignInSettings(t *testing.T) signInSettings {
 	return s
 }
 
+// theRule matches mustEndForcedSessions, which a save hands to the repository.
+// Functions can't be compared, so it asks about cases that other rules, such as
+// always or never, get wrong. TestMustEndForcedSessions tests the rule itself.
+var theRule = mock.MatchedBy(func(rule func(before, after *models.SSOConfig) bool) bool {
+	off := models.SSOConfig{Enabled: true}
+	on := models.SSOConfig{Enabled: true, ForceSSO: true, AllowedDomains: pq.StringArray{"example.com"}}
+	otherDomain := models.SSOConfig{Enabled: true, ForceSSO: true, AllowedDomains: pq.StringArray{"example.org"}}
+	return rule(&off, &on) && rule(&on, &otherDomain) && !rule(&on, &on) && !rule(&on, &off)
+})
+
 func assertInvalid(t *testing.T, err error, reason string) {
 	t.Helper()
 	var invalid *services.InvalidSettingError
@@ -102,10 +112,6 @@ func TestSignInSettings_ReadFailures(t *testing.T) {
 		for call, run := range map[string]func(*services.SignInSettingsService) (any, error){
 			"GetPolicy": func(s *services.SignInSettingsService) (any, error) { return s.GetPolicy() },
 			"GetJWT":    func(s *services.SignInSettingsService) (any, error) { return s.GetJWT() },
-			"UpdatePolicy": func(s *services.SignInSettingsService) (any, error) {
-				return s.UpdatePolicy(policyInput(nil, nil, true, false))
-			},
-			"UpdateJWT": func(s *services.SignInSettingsService) (any, error) { return s.UpdateJWT(services.JWTSettings{}) },
 		} {
 			t.Run(call+", "+name, func(t *testing.T) {
 				s := newSignInSettings(t)
@@ -132,7 +138,6 @@ func TestSignInSettings_ReadFailures(t *testing.T) {
 	// Counting after the save would answer with an error although it is saved.
 	t.Run("UpdatePolicy, owners: nothing is saved", func(t *testing.T) {
 		s := newSignInSettings(t)
-		s.repo.On("Get").Return(&models.SSOConfig{}, nil).Maybe()
 		s.users.On("CountPasswordOwners").Return(0, errDatabase)
 		_, err := s.service.UpdatePolicy(policyInput(nil, nil, true, false))
 		assert.ErrorIs(t, err, errDatabase)
@@ -149,7 +154,6 @@ func TestSignInSettings_ReadFailures(t *testing.T) {
 
 func TestSignInSettings_SaveFailures(t *testing.T) {
 	s := newSignInSettings(t)
-	s.repo.On("Get").Return(&models.SSOConfig{}, nil)
 	s.users.On("CountPasswordOwners").Return(1, nil)
 	s.repo.On("UpdatePolicy", mock.Anything, mock.Anything).Return(errDatabase)
 	s.repo.On("UpdateJWT", mock.Anything, mock.Anything, mock.Anything).Return(errDatabase)
@@ -159,7 +163,7 @@ func TestSignInSettings_SaveFailures(t *testing.T) {
 	assert.ErrorIs(t, err, errDatabase)
 	assertNotInvalid(t, err)
 
-	jwt, err := s.service.UpdateJWT(services.JWTSettings{})
+	jwt, err := s.service.UpdateJWT(jwtInput(false))
 	assert.Nil(t, jwt)
 	assert.ErrorIs(t, err, errDatabase)
 	assertNotInvalid(t, err)
@@ -190,6 +194,24 @@ func TestSignInSettings_UpdatePolicy_NeedsEveryField(t *testing.T) {
 	}
 }
 
+// Dropping every entry would turn a list that was meant to limit who gets in
+// into one that lets everyone in.
+func TestSignInSettings_UpdatePolicy_OnlyBlankEntries(t *testing.T) {
+	for _, blank := range [][]string{{""}, {" ", "\t\n"}} {
+		for field, in := range map[string]services.SignInPolicyInput{
+			"allowedDomains": policyInput(blank, []string{"ana@example.com"}, true, true),
+			"allowedEmails":  policyInput([]string{"example.com"}, blank, true, true),
+		} {
+			t.Run(fmt.Sprintf("%s %q", field, blank), func(t *testing.T) {
+				s := newSignInSettings(t)
+				view, err := s.service.UpdatePolicy(in)
+				assert.Nil(t, view)
+				assertInvalid(t, err, field+" must not contain only blank entries")
+			})
+		}
+	}
+}
+
 func TestSignInSettings_UpdatePolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -208,68 +230,13 @@ func TestSignInSettings_UpdatePolicy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSignInSettings(t)
-			s.repo.On("Get").Return(&models.SSOConfig{AllowedDomains: pq.StringArray{"old.example.com"}, AutoRegister: true}, nil)
 			s.users.On("CountPasswordOwners").Return(1, nil)
-			s.repo.On("UpdatePolicy", tc.want, false).Return(nil).Once()
+			s.repo.On("UpdatePolicy", tc.want, theRule).Return(nil).Once()
 
 			view, err := s.service.UpdatePolicy(tc.in)
 
 			require.NoError(t, err)
 			assertJSON(t, tc.body, view)
-		})
-	}
-}
-
-// Each section passes on whether its own change makes Force SSO cover more
-// people. The saves of the OIDC section are in sso_service_test.go.
-func TestSignInSettings_EndForcedSessions(t *testing.T) {
-	forced := models.SSOConfig{ForceSSO: true, AllowedDomains: pq.StringArray{"example.com"}}
-	forcedWithOIDC := forced
-	forcedWithOIDC.Enabled = true
-	forcedWithJWT := forced
-	forcedWithJWT.JWTEnabled = true
-
-	for _, tc := range []struct {
-		name   string
-		before models.SSOConfig
-		in     services.SignInPolicyInput
-		want   bool
-	}{
-		{"Force SSO turned on", models.SSOConfig{Enabled: true}, policyInput(nil, nil, true, true), true},
-		{"Force SSO turned on with only JWT", models.SSOConfig{JWTEnabled: true}, policyInput(nil, nil, true, true), true},
-		{"Force SSO turned on without a method", models.SSOConfig{}, policyInput(nil, nil, true, true), false},
-		{"other domains", forcedWithOIDC, policyInput([]string{"example.org"}, nil, true, true), true},
-		{"the same domains", forcedWithOIDC, policyInput([]string{" EXAMPLE.com "}, []string{"ana@example.com"}, true, true), false},
-		{"Force SSO turned off", forcedWithOIDC, policyInput(nil, nil, true, false), false},
-	} {
-		t.Run("policy: "+tc.name, func(t *testing.T) {
-			s := newSignInSettings(t)
-			s.repo.On("Get").Return(&tc.before, nil)
-			s.users.On("CountPasswordOwners").Return(1, nil)
-			s.repo.On("UpdatePolicy", mock.Anything, tc.want).Return(nil).Once()
-			_, err := s.service.UpdatePolicy(tc.in)
-			require.NoError(t, err)
-		})
-	}
-
-	for _, tc := range []struct {
-		name    string
-		before  models.SSOConfig
-		enabled bool
-		want    bool
-	}{
-		{"turned on with Force SSO", forced, true, true},
-		{"turned on next to OIDC", forcedWithOIDC, true, false},
-		{"still on", forcedWithJWT, true, false},
-		{"turned off", forcedWithJWT, false, false},
-		{"turned on without Force SSO", models.SSOConfig{}, true, false},
-	} {
-		t.Run("JWT: "+tc.name, func(t *testing.T) {
-			s := newSignInSettings(t)
-			s.repo.On("Get").Return(&tc.before, nil)
-			s.repo.On("UpdateJWT", tc.enabled, mock.Anything, tc.want).Return(nil).Once()
-			_, err := s.service.UpdateJWT(services.JWTSettings{Enabled: tc.enabled, Providers: []services.JWTProviderInput{teleport()}})
-			require.NoError(t, err)
 		})
 	}
 }
@@ -315,22 +282,48 @@ func teleports(n int) []services.JWTProviderInput {
 	return list
 }
 
+func jwtInput(enabled bool, providers ...services.JWTProviderInput) services.JWTSettingsInput {
+	providers = append([]services.JWTProviderInput{}, providers...)
+	return services.JWTSettingsInput{Enabled: &enabled, Providers: &providers}
+}
+
+// Reading a missing field as false or empty would turn JWT sign-in off or
+// remove every provider.
+func TestSignInSettings_UpdateJWT_NeedsEveryField(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   services.JWTSettingsInput
+		want string
+	}{
+		{"neither", services.JWTSettingsInput{}, "enabled is required"},
+		{"no enabled", services.JWTSettingsInput{Providers: jwtInput(true, teleport()).Providers}, "enabled is required"},
+		{"no providers while on", services.JWTSettingsInput{Enabled: new(true)}, "providers is required"},
+		{"no providers while off", services.JWTSettingsInput{Enabled: new(false)}, "providers is required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newSignInSettings(t)
+			got, err := s.service.UpdateJWT(tc.in)
+			assert.Nil(t, got)
+			assertInvalid(t, err, tc.want)
+		})
+	}
+}
+
 func TestSignInSettings_UpdateJWT(t *testing.T) {
 	t.Run("values are trimmed and defaults filled in", func(t *testing.T) {
 		s := newSignInSettings(t)
-		s.repo.On("Get").Return(&models.SSOConfig{}, nil)
 		s.repo.On("UpdateJWT", true, []models.SignInJWTProvider{
 			{Label: "Teleport", Header: "Teleport-Jwt-Assertion", Issuer: "proxy.example.com",
 				Audience: "https://fastgateway.example.com", JWKSURL: "https://proxy.example.com/jwks.json", EmailClaim: "username"},
 			{Label: "JWT 2", Header: "X-Second", Issuer: "second", Audience: "fastgateway",
 				JWKSURL: "https://second.example.com:8443/keys?set=1", EmailClaim: "email"},
-		}, false).Return(nil).Once()
+		}, theRule).Return(nil).Once()
 
-		got, err := s.service.UpdateJWT(services.JWTSettings{Enabled: true, Providers: []services.JWTProviderInput{
-			{Label: " Teleport ", Header: " Teleport-Jwt-Assertion ", Issuer: "\tproxy.example.com ", Audience: " https://fastgateway.example.com\n",
+		got, err := s.service.UpdateJWT(jwtInput(true,
+			services.JWTProviderInput{Label: " Teleport ", Header: " Teleport-Jwt-Assertion ", Issuer: "\tproxy.example.com ", Audience: " https://fastgateway.example.com\n",
 				JWKSURL: " https://proxy.example.com/jwks.json ", EmailClaim: " username "},
-			{Label: "  ", Header: "X-Second", Issuer: "second", Audience: "fastgateway", JWKSURL: "https://second.example.com:8443/keys?set=1", EmailClaim: " "},
-		}})
+			services.JWTProviderInput{Label: "  ", Header: "X-Second", Issuer: "second", Audience: "fastgateway", JWKSURL: "https://second.example.com:8443/keys?set=1", EmailClaim: " "},
+		))
 
 		require.NoError(t, err)
 		assertJSON(t, `{"enabled":true,"providers":[
@@ -340,10 +333,9 @@ func TestSignInSettings_UpdateJWT(t *testing.T) {
 
 	t.Run("no providers while disabled", func(t *testing.T) {
 		s := newSignInSettings(t)
-		s.repo.On("Get").Return(&models.SSOConfig{JWTEnabled: true}, nil)
-		s.repo.On("UpdateJWT", false, []models.SignInJWTProvider{}, false).Return(nil).Once()
+		s.repo.On("UpdateJWT", false, []models.SignInJWTProvider{}, theRule).Return(nil).Once()
 
-		got, err := s.service.UpdateJWT(services.JWTSettings{})
+		got, err := s.service.UpdateJWT(jwtInput(false))
 
 		require.NoError(t, err)
 		assertJSON(t, `{"enabled":false,"providers":[]}`, got)
@@ -359,10 +351,9 @@ func TestSignInSettings_UpdateJWT(t *testing.T) {
 		list[0].Audience = strings.Repeat("a", 500)
 		list[0].JWKSURL = "https://proxy.example.com/" + strings.Repeat("k", 500-len("https://proxy.example.com/"))
 		list[0].EmailClaim = strings.Repeat("c", 255)
-		s.repo.On("Get").Return(&models.SSOConfig{}, nil)
-		s.repo.On("UpdateJWT", true, mock.Anything, false).Return(nil).Once()
+		s.repo.On("UpdateJWT", true, mock.Anything, theRule).Return(nil).Once()
 
-		got, err := s.service.UpdateJWT(services.JWTSettings{Enabled: true, Providers: list})
+		got, err := s.service.UpdateJWT(jwtInput(true, list...))
 
 		require.NoError(t, err)
 		assert.Equal(t, list, got.Providers)
@@ -417,7 +408,7 @@ func TestSignInSettings_UpdateJWT_InvalidProvider(t *testing.T) {
 				list := teleports(3)
 				tc.change(&list[2])
 
-				got, err := s.service.UpdateJWT(services.JWTSettings{Enabled: enabled, Providers: list})
+				got, err := s.service.UpdateJWT(jwtInput(enabled, list...))
 
 				assert.Nil(t, got)
 				assertInvalid(t, err, "providers[2]."+tc.want)
@@ -431,13 +422,13 @@ func TestSignInSettings_UpdateJWT_InvalidList(t *testing.T) {
 	sameIssuer[0].Issuer, sameIssuer[2].Issuer = "proxy.example.com ", " proxy.example.com"
 	for _, tc := range []struct {
 		name string
-		in   services.JWTSettings
+		in   services.JWTSettingsInput
 		want string
 	}{
-		{"none while enabled", services.JWTSettings{Enabled: true}, "providers must have at least 1 entry when JWT sign-in is on"},
-		{"11", services.JWTSettings{Enabled: true, Providers: teleports(11)}, "providers can have at most 10 entries"},
-		{"11 while disabled", services.JWTSettings{Providers: teleports(11)}, "providers can have at most 10 entries"},
-		{"an issuer used twice", services.JWTSettings{Enabled: true, Providers: sameIssuer}, "providers[2].issuer is already used by providers[0]"},
+		{"none while enabled", jwtInput(true), "providers must have at least 1 entry when JWT sign-in is on"},
+		{"11", jwtInput(true, teleports(11)...), "providers can have at most 10 entries"},
+		{"11 while disabled", jwtInput(false, teleports(11)...), "providers can have at most 10 entries"},
+		{"an issuer used twice", jwtInput(true, sameIssuer...), "providers[2].issuer is already used by providers[0]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSignInSettings(t)
@@ -451,9 +442,8 @@ func TestSignInSettings_UpdateJWT_InvalidList(t *testing.T) {
 		s := newSignInSettings(t)
 		list := teleports(2)
 		list[1].Issuer = strings.ToUpper(list[0].Issuer)
-		s.repo.On("Get").Return(&models.SSOConfig{}, nil)
-		s.repo.On("UpdateJWT", true, mock.Anything, false).Return(nil).Once()
-		_, err := s.service.UpdateJWT(services.JWTSettings{Enabled: true, Providers: list})
+		s.repo.On("UpdateJWT", true, mock.Anything, theRule).Return(nil).Once()
+		_, err := s.service.UpdateJWT(jwtInput(true, list...))
 		assert.NoError(t, err)
 	})
 }

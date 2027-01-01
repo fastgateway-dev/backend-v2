@@ -104,16 +104,26 @@ func tokenVersion(t *testing.T, db *gorm.DB, id uuid.UUID) int {
 	return user.TokenVersion
 }
 
-// signInSaves runs each of the three saves with valid values. Only
+// endForcedRule decides whether a save ends the forced sessions.
+type endForcedRule = func(before, after *models.SSOConfig) bool
+
+func always(_, _ *models.SSOConfig) bool { return true }
+func never(_, _ *models.SSOConfig) bool  { return false }
+
+// signInSaves runs each of the saves with valid values. Only
 // UpdatePolicy uses the domains; the others must leave the stored ones alone.
-var signInSaves = map[string]func(r *repository.SSOConfigRepository, domains pq.StringArray, endForced bool) error{
-	"UpdateOIDC": func(r *repository.SSOConfigRepository, _ pq.StringArray, endForced bool) error {
-		return r.UpdateOIDC(&models.SSOConfig{Scopes: pq.StringArray{"openid"}}, endForced)
+var signInSaves = map[string]func(r *repository.SSOConfigRepository, domains pq.StringArray, endForced endForcedRule) error{
+	"UpdateOIDC": func(r *repository.SSOConfigRepository, _ pq.StringArray, endForced endForcedRule) error {
+		_, err := r.UpdateOIDC(&models.SSOConfig{ClientSecretEncrypted: "secret", Scopes: pq.StringArray{"openid"}}, endForced)
+		return err
 	},
-	"UpdatePolicy": func(r *repository.SSOConfigRepository, domains pq.StringArray, endForced bool) error {
+	"DisableOIDC": func(r *repository.SSOConfigRepository, _ pq.StringArray, endForced endForcedRule) error {
+		return r.DisableOIDC(endForced)
+	},
+	"UpdatePolicy": func(r *repository.SSOConfigRepository, domains pq.StringArray, endForced endForcedRule) error {
 		return r.UpdatePolicy(models.SignInPolicy{AllowedDomains: domains, ForceSSO: true}, endForced)
 	},
-	"UpdateJWT": func(r *repository.SSOConfigRepository, _ pq.StringArray, endForced bool) error {
+	"UpdateJWT": func(r *repository.SSOConfigRepository, _ pq.StringArray, endForced endForcedRule) error {
 		return r.UpdateJWT(true, []models.SignInJWTProvider{jwtProvider("one")}, endForced)
 	},
 }
@@ -125,14 +135,20 @@ func TestSSOConfigRepository_EachSaveWritesOnlyItsOwnColumns(t *testing.T) {
 		want := seedSSOConfig(t, db)
 
 		// The other sections' fields are set too, to prove they are ignored.
-		require.NoError(t, repo.UpdateOIDC(&models.SSOConfig{
+		saved, err := repo.UpdateOIDC(&models.SSOConfig{
 			ID: uuid.New(), Enabled: true, ProviderName: "Okta", IssuerURL: "https://okta.example.com",
 			ClientID: "id", ClientSecretEncrypted: "secret", Scopes: pq.StringArray{"openid", "email"},
 			AllowedDomains: pq.StringArray{"wrong.example.com"}, AllowedEmails: pq.StringArray{"wrong@example.com"},
-		}, false))
+		}, never)
+		require.NoError(t, err)
+		assert.Equal(t, storedSSOConfig(t, db), *saved, "the whole row as saved")
 		want.ProviderName, want.IssuerURL = "Okta", "https://okta.example.com"
 		want.ClientID, want.ClientSecretEncrypted = "id", "secret"
 		want.Scopes = pq.StringArray{"openid", "email"}
+		assertStored(t, db, want)
+
+		require.NoError(t, repo.DisableOIDC(never))
+		want.Enabled = false
 		assertStored(t, db, want)
 
 		require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{
@@ -140,13 +156,13 @@ func TestSSOConfigRepository_EachSaveWritesOnlyItsOwnColumns(t *testing.T) {
 			AllowedEmails:  pq.StringArray{"ana@example.com"},
 			AutoRegister:   false,
 			ForceSSO:       true,
-		}, false))
+		}, never))
 		want.AllowedDomains = pq.StringArray{"example.com", "example.org"}
 		want.AllowedEmails = pq.StringArray{"ana@example.com"}
 		want.AutoRegister = false
 		assertStored(t, db, want)
 
-		require.NoError(t, repo.UpdateJWT(false, nil, false))
+		require.NoError(t, repo.UpdateJWT(false, nil, never))
 		want.JWTEnabled = false
 		assertStored(t, db, want)
 	})
@@ -156,20 +172,22 @@ func TestSSOConfigRepository_EachSaveWritesOnlyItsOwnColumns(t *testing.T) {
 		repo := repository.NewSSOConfigRepository(db)
 		want := seedSSOConfig(t, db)
 
-		require.NoError(t, repo.UpdateOIDC(&models.SSOConfig{Scopes: pq.StringArray{}}, false))
+		// An empty secret is the exception: it keeps the stored one.
+		_, err := repo.UpdateOIDC(&models.SSOConfig{Scopes: pq.StringArray{}}, never)
+		require.NoError(t, err)
 		want.Enabled = false
-		want.ProviderName, want.IssuerURL, want.ClientID, want.ClientSecretEncrypted = "", "", "", ""
+		want.ProviderName, want.IssuerURL, want.ClientID = "", "", ""
 		want.Scopes = pq.StringArray{}
 		assertStored(t, db, want)
 
 		require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{
 			AllowedDomains: pq.StringArray{}, AllowedEmails: pq.StringArray{},
-		}, false))
+		}, never))
 		want.AllowedDomains, want.AllowedEmails = pq.StringArray{}, pq.StringArray{}
 		want.AutoRegister, want.ForceSSO = false, false
 		assertStored(t, db, want)
 
-		require.NoError(t, repo.UpdateJWT(false, []models.SignInJWTProvider{}, false))
+		require.NoError(t, repo.UpdateJWT(false, []models.SignInJWTProvider{}, never))
 		want.JWTEnabled = false
 		assertStored(t, db, want)
 	})
@@ -182,7 +200,7 @@ func TestSSOConfigRepository_SavesFailWithoutTheRow(t *testing.T) {
 			user := signInUser(t, db, "ana@no-row.example.com", nil)
 			require.NoError(t, db.Exec(`DELETE FROM sso_config`).Error)
 
-			err := save(repository.NewSSOConfigRepository(db), nil, true)
+			err := save(repository.NewSSOConfigRepository(db), nil, always)
 
 			assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
 			assert.Equal(t, 0, tokenVersion(t, db, user), "a failed save ends no session")
@@ -196,7 +214,7 @@ func TestSSOConfigRepository_UpdateJWT_ReplacesTheList(t *testing.T) {
 
 	first := []models.SignInJWTProvider{jwtProvider("one"), jwtProvider("two"), jwtProvider("three")}
 	first[0].Position = 7 // the order of the list decides, not this
-	require.NoError(t, repo.UpdateJWT(true, first, false))
+	require.NoError(t, repo.UpdateJWT(true, first, never))
 	assert.Equal(t, 7, first[0].Position, "the caller's list is not changed")
 
 	one, two, three := jwtProvider("one"), jwtProvider("two"), jwtProvider("three")
@@ -207,13 +225,13 @@ func TestSSOConfigRepository_UpdateJWT_ReplacesTheList(t *testing.T) {
 	assert.True(t, storedSSOConfig(t, db).JWTEnabled)
 
 	// Reordering reuses issuers the old list held.
-	require.NoError(t, repo.UpdateJWT(true, []models.SignInJWTProvider{three, one}, false))
+	require.NoError(t, repo.UpdateJWT(true, []models.SignInJWTProvider{three, one}, never))
 	three.Position, one.Position = 1, 2
 	got, err = repo.ListJWTProviders()
 	require.NoError(t, err)
 	assert.Equal(t, []models.SignInJWTProvider{three, one}, got)
 
-	require.NoError(t, repo.UpdateJWT(false, nil, false))
+	require.NoError(t, repo.UpdateJWT(false, nil, never))
 	got, err = repo.ListJWTProviders()
 	require.NoError(t, err)
 	assert.Empty(t, got)
@@ -232,14 +250,14 @@ func TestSSOConfigRepository_UpdateJWT_FailureKeepsEverything(t *testing.T) {
 			db := signInTx(t)
 			repo := repository.NewSSOConfigRepository(db)
 			user := signInUser(t, db, "ana@failed-save.example.com", nil)
-			require.NoError(t, repo.UpdateJWT(false, []models.SignInJWTProvider{jwtProvider("one"), jwtProvider("two")}, false))
+			require.NoError(t, repo.UpdateJWT(false, []models.SignInJWTProvider{jwtProvider("one"), jwtProvider("two")}, never))
 			before, err := repo.ListJWTProviders()
 			require.NoError(t, err)
 			require.Len(t, before, 2)
 
 			// The failing insert is expected, so keep it out of the test output.
 			quiet := repository.NewSSOConfigRepository(db.Session(&gorm.Session{Logger: logger.Discard}))
-			require.Error(t, quiet.UpdateJWT(true, refused, true))
+			require.Error(t, quiet.UpdateJWT(true, refused, always))
 
 			after, err := repo.ListJWTProviders()
 			require.NoError(t, err)
@@ -258,19 +276,19 @@ func TestSSOConfigRepository_EndForced(t *testing.T) {
 			for _, tc := range []struct {
 				name      string
 				domains   pq.StringArray
-				endForced bool
+				endForced endForcedRule
 				inDomain  int
 				other     int
 			}{
-				{"only the allowed domains", pq.StringArray{"Forced.Example.com"}, true, 1, 0},
-				{"everyone when the list is empty", pq.StringArray{}, true, 1, 1},
-				{"everyone when the list is null", nil, true, 1, 1},
-				{"nobody when not asked", nil, false, 0, 0},
+				{"only the allowed domains", pq.StringArray{"Forced.Example.com"}, always, 1, 0},
+				{"everyone when the list is empty", pq.StringArray{}, always, 1, 1},
+				{"everyone when the list is null", nil, always, 1, 1},
+				{"nobody when the rule says no", nil, never, 0, 0},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					db := signInTx(t)
 					repo := repository.NewSSOConfigRepository(db)
-					require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: tc.domains}, false))
+					require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: tc.domains}, never))
 
 					covered := signInUser(t, db, "Ana@forced.EXAMPLE.com", nil)
 					quoted := signInUser(t, db, `"ana@home"@forced.example.com`, nil)
@@ -302,7 +320,7 @@ func TestSSOConfigRepository_EndForcedFailureUndoesTheSave(t *testing.T) {
 			require.NoError(t, db.Exec(`UPDATE users SET token_version = 2147483647 WHERE id = ?`, user).Error)
 
 			quiet := repository.NewSSOConfigRepository(db.Session(&gorm.Session{Logger: logger.Discard}))
-			require.Error(t, save(quiet, want.AllowedDomains, true))
+			require.Error(t, save(quiet, want.AllowedDomains, always))
 
 			assert.Equal(t, want, storedSSOConfig(t, db))
 			providers, err := quiet.ListJWTProviders()
@@ -317,14 +335,63 @@ func TestSSOConfigRepository_EndForcedFailureUndoesTheSave(t *testing.T) {
 func TestSSOConfigRepository_UpdatePolicy_EndForcedUsesTheNewDomains(t *testing.T) {
 	db := signInTx(t)
 	repo := repository.NewSSOConfigRepository(db)
-	require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: pq.StringArray{"old.example.com"}}, false))
+	require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: pq.StringArray{"old.example.com"}}, never))
 	before := signInUser(t, db, "ana@old.example.com", nil)
 	after := signInUser(t, db, "ana@new.example.com", nil)
 
-	require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: pq.StringArray{"new.example.com"}}, true))
+	require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: pq.StringArray{"new.example.com"}}, always))
 
 	assert.Equal(t, 0, tokenVersion(t, db, before))
 	assert.Equal(t, 1, tokenVersion(t, db, after))
+}
+
+func TestSSOConfigRepository_UpdateOIDC_NeedsASecret(t *testing.T) {
+	db := signInTx(t)
+	repo := repository.NewSSOConfigRepository(db)
+	seedSSOConfig(t, db)
+	require.NoError(t, db.Exec(`UPDATE sso_config SET client_secret_encrypted = ''`).Error)
+	want := storedSSOConfig(t, db)
+	user := signInUser(t, db, "ana@seed.example.com", nil)
+
+	saved, err := repo.UpdateOIDC(&models.SSOConfig{ProviderName: "Okta", Scopes: pq.StringArray{"openid"}}, always)
+
+	assert.Nil(t, saved)
+	assert.ErrorIs(t, err, repository.ErrNoClientSecret)
+	assert.Equal(t, want, storedSSOConfig(t, db))
+	assert.Equal(t, 0, tokenVersion(t, db, user))
+}
+
+// The rule gets the row before and after the save. Only the saved section
+// differs between them.
+func TestSSOConfigRepository_RuleSeesTheStoredRow(t *testing.T) {
+	db := signInTx(t)
+	repo := repository.NewSSOConfigRepository(db)
+	seeded := seedSSOConfig(t, db)
+	calls := 0
+
+	require.NoError(t, repo.UpdatePolicy(models.SignInPolicy{AllowedDomains: pq.StringArray{"new.example.com"}}, func(before, after *models.SSOConfig) bool {
+		calls++
+		assert.Equal(t, seeded, *before)
+		want := seeded
+		want.AllowedDomains, want.AllowedEmails = pq.StringArray{"new.example.com"}, nil
+		want.AutoRegister, want.ForceSSO = false, false
+		want.UpdatedAt = after.UpdatedAt
+		assert.Equal(t, want, *after)
+		return false
+	}))
+
+	assert.Equal(t, 1, calls)
+}
+
+func TestSSOConfigRepository_SavesNeedARule(t *testing.T) {
+	for name, save := range signInSaves {
+		t.Run(name, func(t *testing.T) {
+			// Without a database: it fails before it writes anything.
+			repo := repository.NewSSOConfigRepository(nil)
+			assert.PanicsWithValue(t, "repository.SSOConfigRepository: a save needs a rule for ending sessions",
+				func() { _ = save(repo, nil, nil) })
+		})
+	}
 }
 
 func TestUserRepository_FindByEmailFold(t *testing.T) {

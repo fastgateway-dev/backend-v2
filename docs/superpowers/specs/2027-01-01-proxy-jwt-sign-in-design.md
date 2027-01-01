@@ -144,7 +144,7 @@ An empty allowlist with auto-register on gives an account to everyone the proxy 
 
 ### Force SSO
 
-Force SSO counts as on when it is set and OIDC or JWT is on. It blocks new password sign-ins, but a password session could otherwise renew itself forever. So when Force SSO becomes active, or its allowed domains change while it is active, the save also ends every session of the users it covers. This happens in the same transaction. JWT users are signed back in by the proxy, and OIDC users sign in once.
+Force SSO counts as on when it is set and OIDC or JWT is on. It blocks new password sign-ins, but a password session could otherwise renew itself forever. So when Force SSO becomes active, or its allowed domains change while it is active, the save also ends every session of the users it covers. This happens in the same transaction, which locks the settings before it compares them from before and after the save. Two owners can save different sections at the same moment, and only the two together may turn Force SSO on. JWT users are signed back in by the proxy, and OIDC users sign in once.
 
 Owners stay exempt. The sign-in page warns when no active owner can use a password, because a wrong setting or a proxy outage would then lock every owner out. An owner can use a password when the account is active, has a password, and is not linked to OIDC: signing in with OIDC once turns password sign-in off for that account, as today.
 
@@ -172,7 +172,9 @@ ALTER TABLE sso_config ADD COLUMN jwt_enabled BOOLEAN NOT NULL DEFAULT false;
 
 `users.auth_provider` gains the value `jwt`; it has no constraint to change. The policy stays in its `sso_config` columns, so no data moves. A save replaces the whole provider list in one transaction.
 
-`SSOConfigRepository.Update` writes the whole row. With three sections saved separately, one save could undo another, so each save writes only its own columns.
+`SSOConfigRepository.Update` writes the whole row. With three sections saved separately, one save could undo another, so each save writes only its own columns. A save never writes back a value from an earlier read: a blank client secret leaves its column alone, and turning OIDC off writes only the switch.
+
+Each save gets the rule that decides whether sessions end as a function of the row before and after. It runs inside the transaction, on the locked row.
 
 ## API
 
@@ -187,7 +189,8 @@ ALTER TABLE sso_config ADD COLUMN jwt_enabled BOOLEAN NOT NULL DEFAULT false;
 | `GET /settings/audit`, `GET /settings/audit/export`, `DELETE /settings/audit/cleanup` | Owner | The system audit log |
 
 - `PUT /settings/sso` answers 400 when it gets a policy field. Ignoring it would let a caller believe an allowlist was saved.
-- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in.
+- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in. Blank entries are dropped, but a list with only blank entries gives 400 for the same reason. An empty list means everyone.
+- `PUT /settings/sign-in/jwt` needs `enabled` and `providers`. `null` counts as missing. Reading a missing field as false or empty would turn JWT sign-in off or remove every provider.
 - JWT does not need the HTTPS base URL that OIDC needs.
 - `GET /settings/sign-in/policy` also says whether any active owner can use a password.
 

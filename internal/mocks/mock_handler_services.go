@@ -16972,7 +16972,7 @@ func (_c *MockSignInSettingsService_TestJWT_Call) RunAndReturn(run func(ctx cont
 }
 
 // UpdateJWT provides a mock function for the type MockSignInSettingsService
-func (_mock *MockSignInSettingsService) UpdateJWT(in services.JWTSettings) (*services.JWTSettings, error) {
+func (_mock *MockSignInSettingsService) UpdateJWT(in services.JWTSettingsInput) (*services.JWTSettings, error) {
 	ret := _mock.Called(in)
 
 	if len(ret) == 0 {
@@ -16981,17 +16981,17 @@ func (_mock *MockSignInSettingsService) UpdateJWT(in services.JWTSettings) (*ser
 
 	var r0 *services.JWTSettings
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(services.JWTSettings) (*services.JWTSettings, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(services.JWTSettingsInput) (*services.JWTSettings, error)); ok {
 		return returnFunc(in)
 	}
-	if returnFunc, ok := ret.Get(0).(func(services.JWTSettings) *services.JWTSettings); ok {
+	if returnFunc, ok := ret.Get(0).(func(services.JWTSettingsInput) *services.JWTSettings); ok {
 		r0 = returnFunc(in)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*services.JWTSettings)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(services.JWTSettings) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(services.JWTSettingsInput) error); ok {
 		r1 = returnFunc(in)
 	} else {
 		r1 = ret.Error(1)
@@ -17005,16 +17005,16 @@ type MockSignInSettingsService_UpdateJWT_Call struct {
 }
 
 // UpdateJWT is a helper method to define mock.On call
-//   - in services.JWTSettings
+//   - in services.JWTSettingsInput
 func (_e *MockSignInSettingsService_Expecter) UpdateJWT(in any) *MockSignInSettingsService_UpdateJWT_Call {
 	return &MockSignInSettingsService_UpdateJWT_Call{Call: _e.mock.On("UpdateJWT", in)}
 }
 
-func (_c *MockSignInSettingsService_UpdateJWT_Call) Run(run func(in services.JWTSettings)) *MockSignInSettingsService_UpdateJWT_Call {
+func (_c *MockSignInSettingsService_UpdateJWT_Call) Run(run func(in services.JWTSettingsInput)) *MockSignInSettingsService_UpdateJWT_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 services.JWTSettings
+		var arg0 services.JWTSettingsInput
 		if args[0] != nil {
-			arg0 = args[0].(services.JWTSettings)
+			arg0 = args[0].(services.JWTSettingsInput)
 		}
 		run(
 			arg0,
@@ -17028,7 +17028,7 @@ func (_c *MockSignInSettingsService_UpdateJWT_Call) Return(jWTSettings *services
 	return _c
 }
 
-func (_c *MockSignInSettingsService_UpdateJWT_Call) RunAndReturn(run func(in services.JWTSettings) (*services.JWTSettings, error)) *MockSignInSettingsService_UpdateJWT_Call {
+func (_c *MockSignInSettingsService_UpdateJWT_Call) RunAndReturn(run func(in services.JWTSettingsInput) (*services.JWTSettings, error)) *MockSignInSettingsService_UpdateJWT_Call {
 	_c.Call.Return(run)
 	return _c
 }

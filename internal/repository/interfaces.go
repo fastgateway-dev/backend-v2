@@ -321,10 +321,11 @@ type SecurityPolicyRepositoryInterface interface {
 // SSOConfigRepositoryInterface defines the interface for SSO config repository operations
 type SSOConfigRepositoryInterface interface {
 	Get() (*models.SSOConfig, error)
-	UpdateOIDC(cfg *models.SSOConfig, endForced bool) error
-	UpdatePolicy(p models.SignInPolicy, endForced bool) error
+	UpdateOIDC(cfg *models.SSOConfig, endForced func(before, after *models.SSOConfig) bool) (*models.SSOConfig, error)
+	DisableOIDC(endForced func(before, after *models.SSOConfig) bool) error
+	UpdatePolicy(p models.SignInPolicy, endForced func(before, after *models.SSOConfig) bool) error
 	ListJWTProviders() ([]models.SignInJWTProvider, error)
-	UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced bool) error
+	UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced func(before, after *models.SSOConfig) bool) error
 }
 
 // SystemSettingsRepositoryInterface defines the interface for system settings repository operations

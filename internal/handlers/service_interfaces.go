@@ -373,7 +373,7 @@ type SignInSettingsServiceInterface interface {
 	GetPolicy() (*services.SignInPolicyView, error)
 	UpdatePolicy(in services.SignInPolicyInput) (*services.SignInPolicyView, error)
 	GetJWT() (*services.JWTSettings, error)
-	UpdateJWT(in services.JWTSettings) (*services.JWTSettings, error)
+	UpdateJWT(in services.JWTSettingsInput) (*services.JWTSettings, error)
 	TestJWT(ctx context.Context, h http.Header, p services.JWTProviderInput) (*proxyjwt.ProbeResult, error)
 }
 

@@ -12368,6 +12368,57 @@ func (_m *MockSSOConfigRepository) EXPECT() *MockSSOConfigRepository_Expecter {
 	return &MockSSOConfigRepository_Expecter{mock: &_m.Mock}
 }
 
+// DisableOIDC provides a mock function for the type MockSSOConfigRepository
+func (_mock *MockSSOConfigRepository) DisableOIDC(endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) error {
+	ret := _mock.Called(endForced)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DisableOIDC")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(func(before *models.SSOConfig, after *models.SSOConfig) bool) error); ok {
+		r0 = returnFunc(endForced)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSSOConfigRepository_DisableOIDC_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DisableOIDC'
+type MockSSOConfigRepository_DisableOIDC_Call struct {
+	*mock.Call
+}
+
+// DisableOIDC is a helper method to define mock.On call
+//   - endForced func(before *models.SSOConfig, after *models.SSOConfig) bool
+func (_e *MockSSOConfigRepository_Expecter) DisableOIDC(endForced any) *MockSSOConfigRepository_DisableOIDC_Call {
+	return &MockSSOConfigRepository_DisableOIDC_Call{Call: _e.mock.On("DisableOIDC", endForced)}
+}
+
+func (_c *MockSSOConfigRepository_DisableOIDC_Call) Run(run func(endForced func(before *models.SSOConfig, after *models.SSOConfig) bool)) *MockSSOConfigRepository_DisableOIDC_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 func(before *models.SSOConfig, after *models.SSOConfig) bool
+		if args[0] != nil {
+			arg0 = args[0].(func(before *models.SSOConfig, after *models.SSOConfig) bool)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_DisableOIDC_Call) Return(err error) *MockSSOConfigRepository_DisableOIDC_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_DisableOIDC_Call) RunAndReturn(run func(endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) error) *MockSSOConfigRepository_DisableOIDC_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Get provides a mock function for the type MockSSOConfigRepository
 func (_mock *MockSSOConfigRepository) Get() (*models.SSOConfig, error) {
 	ret := _mock.Called()
@@ -12479,7 +12530,7 @@ func (_c *MockSSOConfigRepository_ListJWTProviders_Call) RunAndReturn(run func()
 }
 
 // UpdateJWT provides a mock function for the type MockSSOConfigRepository
-func (_mock *MockSSOConfigRepository) UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced bool) error {
+func (_mock *MockSSOConfigRepository) UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) error {
 	ret := _mock.Called(enabled, ps, endForced)
 
 	if len(ret) == 0 {
@@ -12487,7 +12538,7 @@ func (_mock *MockSSOConfigRepository) UpdateJWT(enabled bool, ps []models.SignIn
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(bool, []models.SignInJWTProvider, bool) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(bool, []models.SignInJWTProvider, func(before *models.SSOConfig, after *models.SSOConfig) bool) error); ok {
 		r0 = returnFunc(enabled, ps, endForced)
 	} else {
 		r0 = ret.Error(0)
@@ -12503,12 +12554,12 @@ type MockSSOConfigRepository_UpdateJWT_Call struct {
 // UpdateJWT is a helper method to define mock.On call
 //   - enabled bool
 //   - ps []models.SignInJWTProvider
-//   - endForced bool
+//   - endForced func(before *models.SSOConfig, after *models.SSOConfig) bool
 func (_e *MockSSOConfigRepository_Expecter) UpdateJWT(enabled any, ps any, endForced any) *MockSSOConfigRepository_UpdateJWT_Call {
 	return &MockSSOConfigRepository_UpdateJWT_Call{Call: _e.mock.On("UpdateJWT", enabled, ps, endForced)}
 }
 
-func (_c *MockSSOConfigRepository_UpdateJWT_Call) Run(run func(enabled bool, ps []models.SignInJWTProvider, endForced bool)) *MockSSOConfigRepository_UpdateJWT_Call {
+func (_c *MockSSOConfigRepository_UpdateJWT_Call) Run(run func(enabled bool, ps []models.SignInJWTProvider, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool)) *MockSSOConfigRepository_UpdateJWT_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 bool
 		if args[0] != nil {
@@ -12518,9 +12569,9 @@ func (_c *MockSSOConfigRepository_UpdateJWT_Call) Run(run func(enabled bool, ps 
 		if args[1] != nil {
 			arg1 = args[1].([]models.SignInJWTProvider)
 		}
-		var arg2 bool
+		var arg2 func(before *models.SSOConfig, after *models.SSOConfig) bool
 		if args[2] != nil {
-			arg2 = args[2].(bool)
+			arg2 = args[2].(func(before *models.SSOConfig, after *models.SSOConfig) bool)
 		}
 		run(
 			arg0,
@@ -12536,26 +12587,37 @@ func (_c *MockSSOConfigRepository_UpdateJWT_Call) Return(err error) *MockSSOConf
 	return _c
 }
 
-func (_c *MockSSOConfigRepository_UpdateJWT_Call) RunAndReturn(run func(enabled bool, ps []models.SignInJWTProvider, endForced bool) error) *MockSSOConfigRepository_UpdateJWT_Call {
+func (_c *MockSSOConfigRepository_UpdateJWT_Call) RunAndReturn(run func(enabled bool, ps []models.SignInJWTProvider, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) error) *MockSSOConfigRepository_UpdateJWT_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UpdateOIDC provides a mock function for the type MockSSOConfigRepository
-func (_mock *MockSSOConfigRepository) UpdateOIDC(cfg *models.SSOConfig, endForced bool) error {
+func (_mock *MockSSOConfigRepository) UpdateOIDC(cfg *models.SSOConfig, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) (*models.SSOConfig, error) {
 	ret := _mock.Called(cfg, endForced)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateOIDC")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*models.SSOConfig, bool) error); ok {
+	var r0 *models.SSOConfig
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*models.SSOConfig, func(before *models.SSOConfig, after *models.SSOConfig) bool) (*models.SSOConfig, error)); ok {
+		return returnFunc(cfg, endForced)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*models.SSOConfig, func(before *models.SSOConfig, after *models.SSOConfig) bool) *models.SSOConfig); ok {
 		r0 = returnFunc(cfg, endForced)
 	} else {
-		r0 = ret.Error(0)
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*models.SSOConfig)
+		}
 	}
-	return r0
+	if returnFunc, ok := ret.Get(1).(func(*models.SSOConfig, func(before *models.SSOConfig, after *models.SSOConfig) bool) error); ok {
+		r1 = returnFunc(cfg, endForced)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // MockSSOConfigRepository_UpdateOIDC_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateOIDC'
@@ -12565,20 +12627,20 @@ type MockSSOConfigRepository_UpdateOIDC_Call struct {
 
 // UpdateOIDC is a helper method to define mock.On call
 //   - cfg *models.SSOConfig
-//   - endForced bool
+//   - endForced func(before *models.SSOConfig, after *models.SSOConfig) bool
 func (_e *MockSSOConfigRepository_Expecter) UpdateOIDC(cfg any, endForced any) *MockSSOConfigRepository_UpdateOIDC_Call {
 	return &MockSSOConfigRepository_UpdateOIDC_Call{Call: _e.mock.On("UpdateOIDC", cfg, endForced)}
 }
 
-func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Run(run func(cfg *models.SSOConfig, endForced bool)) *MockSSOConfigRepository_UpdateOIDC_Call {
+func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Run(run func(cfg *models.SSOConfig, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool)) *MockSSOConfigRepository_UpdateOIDC_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *models.SSOConfig
 		if args[0] != nil {
 			arg0 = args[0].(*models.SSOConfig)
 		}
-		var arg1 bool
+		var arg1 func(before *models.SSOConfig, after *models.SSOConfig) bool
 		if args[1] != nil {
-			arg1 = args[1].(bool)
+			arg1 = args[1].(func(before *models.SSOConfig, after *models.SSOConfig) bool)
 		}
 		run(
 			arg0,
@@ -12588,18 +12650,18 @@ func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Run(run func(cfg *models.SSOC
 	return _c
 }
 
-func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Return(err error) *MockSSOConfigRepository_UpdateOIDC_Call {
-	_c.Call.Return(err)
+func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Return(sSOConfig *models.SSOConfig, err error) *MockSSOConfigRepository_UpdateOIDC_Call {
+	_c.Call.Return(sSOConfig, err)
 	return _c
 }
 
-func (_c *MockSSOConfigRepository_UpdateOIDC_Call) RunAndReturn(run func(cfg *models.SSOConfig, endForced bool) error) *MockSSOConfigRepository_UpdateOIDC_Call {
+func (_c *MockSSOConfigRepository_UpdateOIDC_Call) RunAndReturn(run func(cfg *models.SSOConfig, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) (*models.SSOConfig, error)) *MockSSOConfigRepository_UpdateOIDC_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UpdatePolicy provides a mock function for the type MockSSOConfigRepository
-func (_mock *MockSSOConfigRepository) UpdatePolicy(p models.SignInPolicy, endForced bool) error {
+func (_mock *MockSSOConfigRepository) UpdatePolicy(p models.SignInPolicy, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) error {
 	ret := _mock.Called(p, endForced)
 
 	if len(ret) == 0 {
@@ -12607,7 +12669,7 @@ func (_mock *MockSSOConfigRepository) UpdatePolicy(p models.SignInPolicy, endFor
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(models.SignInPolicy, bool) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(models.SignInPolicy, func(before *models.SSOConfig, after *models.SSOConfig) bool) error); ok {
 		r0 = returnFunc(p, endForced)
 	} else {
 		r0 = ret.Error(0)
@@ -12622,20 +12684,20 @@ type MockSSOConfigRepository_UpdatePolicy_Call struct {
 
 // UpdatePolicy is a helper method to define mock.On call
 //   - p models.SignInPolicy
-//   - endForced bool
+//   - endForced func(before *models.SSOConfig, after *models.SSOConfig) bool
 func (_e *MockSSOConfigRepository_Expecter) UpdatePolicy(p any, endForced any) *MockSSOConfigRepository_UpdatePolicy_Call {
 	return &MockSSOConfigRepository_UpdatePolicy_Call{Call: _e.mock.On("UpdatePolicy", p, endForced)}
 }
 
-func (_c *MockSSOConfigRepository_UpdatePolicy_Call) Run(run func(p models.SignInPolicy, endForced bool)) *MockSSOConfigRepository_UpdatePolicy_Call {
+func (_c *MockSSOConfigRepository_UpdatePolicy_Call) Run(run func(p models.SignInPolicy, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool)) *MockSSOConfigRepository_UpdatePolicy_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 models.SignInPolicy
 		if args[0] != nil {
 			arg0 = args[0].(models.SignInPolicy)
 		}
-		var arg1 bool
+		var arg1 func(before *models.SSOConfig, after *models.SSOConfig) bool
 		if args[1] != nil {
-			arg1 = args[1].(bool)
+			arg1 = args[1].(func(before *models.SSOConfig, after *models.SSOConfig) bool)
 		}
 		run(
 			arg0,
@@ -12650,7 +12712,7 @@ func (_c *MockSSOConfigRepository_UpdatePolicy_Call) Return(err error) *MockSSOC
 	return _c
 }
 
-func (_c *MockSSOConfigRepository_UpdatePolicy_Call) RunAndReturn(run func(p models.SignInPolicy, endForced bool) error) *MockSSOConfigRepository_UpdatePolicy_Call {
+func (_c *MockSSOConfigRepository_UpdatePolicy_Call) RunAndReturn(run func(p models.SignInPolicy, endForced func(before *models.SSOConfig, after *models.SSOConfig) bool) error) *MockSSOConfigRepository_UpdatePolicy_Call {
 	_c.Call.Return(run)
 	return _c
 }

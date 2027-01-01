@@ -139,12 +139,13 @@ var settingsSaves = []struct {
 		a.settings.On("UpdatePolicy", in).Return(signInPolicy(), nil).Once()
 	}, "sign_in_policy", "Sign-in policy", policyBody},
 	{"JWT", "PUT", "/jwt", jwtBody, func(a settingsAPI, err error) {
-		in := jwtSettings()
+		saved := jwtSettings()
+		in := services.JWTSettingsInput{Enabled: new(true), Providers: &saved.Providers}
 		if err != nil {
 			a.settings.On("UpdateJWT", in).Return(nil, err).Once()
 			return
 		}
-		a.settings.On("UpdateJWT", in).Return(&in, nil).Once()
+		a.settings.On("UpdateJWT", in).Return(&saved, nil).Once()
 	}, "sign_in_jwt", "JWT sign-in", jwtBody},
 	{"OIDC", "PUT", "/sso", ssoBody, func(a settingsAPI, err error) {
 		in := services.SSOConfigInput{ProviderName: "Okta", IssuerURL: "https://okta.example.com", ClientID: "client-id", ClientSecret: "s3cret", Scopes: []string{"openid"}}
@@ -262,6 +263,27 @@ func TestSignInSettings_UpdatePolicy_MissingFields(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.JSONEq(t, `{"error":"allowedDomains is required"}`, w.Body.String())
+}
+
+// With the real service, over mocks that panic on a save.
+func TestSignInSettings_UpdateJWT_MissingFields(t *testing.T) {
+	for body, want := range map[string]string{
+		`{}`:                                 "enabled is required",
+		`{"providers":[]}`:                   "enabled is required",
+		`{"enabled":null,"providers":[]}`:    "enabled is required",
+		`{"enabled":false}`:                  "providers is required",
+		`{"enabled":false,"providers":null}`: "providers is required",
+	} {
+		t.Run(body, func(t *testing.T) {
+			settings := services.NewSignInSettingsService(mocks.NewMockSSOConfigRepository(t), mocks.NewMockUserRepository(t), mocks.NewMockProxyTokenProber(t))
+			router := gin.New()
+			router.PUT("/jwt", handlers.NewSignInHandler(new(mocks.MockProxyJWTService), settings, mocks.NewMockAuditService(t)).UpdateJWT)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest("PUT", "/jwt", strings.NewReader(body)))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, want), w.Body.String())
+		})
+	}
 }
 
 // The service mock panics on a call, so this also proves that nothing is saved.

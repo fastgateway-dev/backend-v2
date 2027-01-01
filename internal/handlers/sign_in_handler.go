@@ -107,7 +107,7 @@ func (h *SignInHandler) GetJWT(c *gin.Context) {
 
 // UpdateJWT saves the settings of JWT sign-in (owner only).
 func (h *SignInHandler) UpdateJWT(c *gin.Context) {
-	var input services.JWTSettings
+	var input services.JWTSettingsInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

@@ -62,6 +62,14 @@ type JWTSettings struct {
 	Providers []JWTProviderInput `json:"providers"`
 }
 
+// JWTSettingsInput are all the settings of JWT sign-in. A nil field was not
+// sent, and is refused: reading it as false or empty would turn JWT sign-in off
+// or remove every provider.
+type JWTSettingsInput struct {
+	Enabled   *bool               `json:"enabled"`
+	Providers *[]JWTProviderInput `json:"providers"`
+}
+
 // ProxyTokenProber tries out a provider on one request. *proxyjwt.Verifier
 // satisfies it.
 type ProxyTokenProber interface {
@@ -106,11 +114,17 @@ func (s *SignInSettingsService) GetPolicy() (*SignInPolicyView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policyView(cfg, hasPasswordOwner), nil
+	return policyView(models.SignInPolicy{
+		AllowedDomains: cfg.AllowedDomains,
+		AllowedEmails:  cfg.AllowedEmails,
+		AutoRegister:   cfg.AutoRegister,
+		ForceSSO:       cfg.ForceSSO,
+	}, hasPasswordOwner), nil
 }
 
 // UpdatePolicy saves the sign-in policy and returns it as saved. Entries of the
-// lists are trimmed, and blank ones are dropped.
+// lists are trimmed, and blank ones are dropped. An empty list allows everyone;
+// one with only blank entries is refused.
 func (s *SignInSettingsService) UpdatePolicy(in SignInPolicyInput) (*SignInPolicyView, error) {
 	switch {
 	case in.AllowedDomains == nil:
@@ -123,6 +137,15 @@ func (s *SignInSettingsService) UpdatePolicy(in SignInPolicyInput) (*SignInPolic
 		return nil, invalidSetting("forceSSO is required")
 	}
 
+	domains, err := allowlist("allowedDomains", *in.AllowedDomains)
+	if err != nil {
+		return nil, err
+	}
+	emails, err := allowlist("allowedEmails", *in.AllowedEmails)
+	if err != nil {
+		return nil, err
+	}
+
 	// This comes before the save, because afterwards it could only fail a
 	// request whose policy is already in force.
 	hasPasswordOwner, err := s.hasPasswordOwner()
@@ -130,24 +153,16 @@ func (s *SignInSettingsService) UpdatePolicy(in SignInPolicyInput) (*SignInPolic
 		return nil, err
 	}
 
-	before, err := readSignInSettings(s.repo)
-	if err != nil {
-		return nil, err
+	policy := models.SignInPolicy{
+		AllowedDomains: domains,
+		AllowedEmails:  emails,
+		AutoRegister:   *in.AutoRegister,
+		ForceSSO:       *in.ForceSSO,
 	}
-	after := *before
-	after.AllowedDomains = trimmedEntries(*in.AllowedDomains)
-	after.AllowedEmails = trimmedEntries(*in.AllowedEmails)
-	after.AutoRegister = *in.AutoRegister
-	after.ForceSSO = *in.ForceSSO
-	if err := s.repo.UpdatePolicy(models.SignInPolicy{
-		AllowedDomains: after.AllowedDomains,
-		AllowedEmails:  after.AllowedEmails,
-		AutoRegister:   after.AutoRegister,
-		ForceSSO:       after.ForceSSO,
-	}, mustEndForcedSessions(before, &after)); err != nil {
+	if err := s.repo.UpdatePolicy(policy, mustEndForcedSessions); err != nil {
 		return nil, fmt.Errorf("save the sign-in policy: %w", err)
 	}
-	return policyView(&after, hasPasswordOwner), nil
+	return policyView(policy, hasPasswordOwner), nil
 }
 
 func (s *SignInSettingsService) hasPasswordOwner() (bool, error) {
@@ -185,18 +200,17 @@ func (s *SignInSettingsService) GetJWT() (*JWTSettings, error) {
 // UpdateJWT turns JWT sign-in on or off, replaces the whole provider list, and
 // returns both as saved. Values are trimmed and defaults filled in. Errors name
 // the entry, counted from 0: "providers[2].issuer is required".
-func (s *SignInSettingsService) UpdateJWT(in JWTSettings) (*JWTSettings, error) {
-	providers, err := validateJWTProviders(in)
+func (s *SignInSettingsService) UpdateJWT(in JWTSettingsInput) (*JWTSettings, error) {
+	if in.Enabled == nil {
+		return nil, invalidSetting("enabled is required")
+	}
+	if in.Providers == nil {
+		return nil, invalidSetting("providers is required")
+	}
+	providers, err := validateJWTProviders(*in.Enabled, *in.Providers)
 	if err != nil {
 		return nil, err
 	}
-
-	before, err := readSignInSettings(s.repo)
-	if err != nil {
-		return nil, err
-	}
-	after := *before
-	after.JWTEnabled = in.Enabled
 
 	rows := make([]models.SignInJWTProvider, len(providers))
 	for i, p := range providers {
@@ -209,10 +223,10 @@ func (s *SignInSettingsService) UpdateJWT(in JWTSettings) (*JWTSettings, error) 
 			EmailClaim: p.EmailClaim,
 		}
 	}
-	if err := s.repo.UpdateJWT(after.JWTEnabled, rows, mustEndForcedSessions(before, &after)); err != nil {
+	if err := s.repo.UpdateJWT(*in.Enabled, rows, mustEndForcedSessions); err != nil {
 		return nil, fmt.Errorf("save the JWT providers: %w", err)
 	}
-	return &JWTSettings{Enabled: after.JWTEnabled, Providers: providers}, nil
+	return &JWTSettings{Enabled: *in.Enabled, Providers: providers}, nil
 }
 
 // TestJWT checks a provider, saved or not, against the JWT in h. It saves
@@ -243,41 +257,45 @@ func readSignInSettings(repo repository.SSOConfigRepositoryInterface) (*models.S
 	return cfg, nil
 }
 
-func policyView(cfg *models.SSOConfig, hasPasswordOwner bool) *SignInPolicyView {
+func policyView(p models.SignInPolicy, hasPasswordOwner bool) *SignInPolicyView {
 	return &SignInPolicyView{
 		// The columns can be NULL, and the lists are never null in JSON.
-		AllowedDomains:   append([]string{}, cfg.AllowedDomains...),
-		AllowedEmails:    append([]string{}, cfg.AllowedEmails...),
-		AutoRegister:     cfg.AutoRegister,
-		ForceSSO:         cfg.ForceSSO,
+		AllowedDomains:   append([]string{}, p.AllowedDomains...),
+		AllowedEmails:    append([]string{}, p.AllowedEmails...),
+		AutoRegister:     p.AutoRegister,
+		ForceSSO:         p.ForceSSO,
 		HasPasswordOwner: hasPasswordOwner,
 	}
 }
 
-// trimmedEntries returns the entries without surrounding space, and without
-// those that are blank. It is never nil.
-func trimmedEntries(list []string) []string {
+// allowlist returns the entries without surrounding space, and without those
+// that are blank. It is never nil. A list with only blank entries is refused:
+// dropping them all would let everyone in.
+func allowlist(field string, list []string) ([]string, error) {
 	kept := []string{}
 	for _, entry := range list {
 		if entry = strings.TrimSpace(entry); entry != "" {
 			kept = append(kept, entry)
 		}
 	}
-	return kept
+	if len(kept) == 0 && len(list) > 0 {
+		return nil, invalidSetting("%s must not contain only blank entries", field)
+	}
+	return kept, nil
 }
 
 // validateJWTProviders returns the providers as they will be stored.
-func validateJWTProviders(in JWTSettings) ([]JWTProviderInput, error) {
-	if in.Enabled && len(in.Providers) == 0 {
+func validateJWTProviders(enabled bool, list []JWTProviderInput) ([]JWTProviderInput, error) {
+	if enabled && len(list) == 0 {
 		return nil, invalidSetting("providers must have at least 1 entry when JWT sign-in is on")
 	}
-	if len(in.Providers) > maxJWTProviders {
+	if len(list) > maxJWTProviders {
 		return nil, invalidSetting("providers can have at most %d entries", maxJWTProviders)
 	}
 
-	providers := make([]JWTProviderInput, len(in.Providers))
+	providers := make([]JWTProviderInput, len(list))
 	usedBy := map[string]int{} // by issuer
-	for i, p := range in.Providers {
+	for i, p := range list {
 		p, err := validateJWTProvider(p, fmt.Sprintf("providers[%d].", i), i+1)
 		if err != nil {
 			return nil, err

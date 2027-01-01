@@ -212,51 +212,39 @@ func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, erro
 		}
 	}
 
-	before, err := readSignInSettings(s.ssoConfigRepo)
-	if err != nil {
-		return nil, err
+	cfg := &models.SSOConfig{
+		Enabled:      enabled,
+		ProviderName: input.ProviderName,
+		IssuerURL:    input.IssuerURL,
+		ClientID:     input.ClientID,
+		Scopes:       input.Scopes,
 	}
-	after := *before
-	after.Enabled = enabled
-	after.ProviderName = input.ProviderName
-	after.IssuerURL = input.IssuerURL
-	after.ClientID = input.ClientID
-	after.Scopes = input.Scopes
-	if len(after.Scopes) == 0 {
-		after.Scopes = []string{"openid", "email", "profile"}
+	if len(cfg.Scopes) == 0 {
+		cfg.Scopes = []string{"openid", "email", "profile"}
 	}
+	// Without a new one, the secret stays empty and the stored one is kept.
 	if input.ChangesClientSecret() {
-		after.ClientSecretEncrypted, err = crypto.Encrypt(input.ClientSecret, s.config.EncryptionKey)
+		encrypted, err := crypto.Encrypt(input.ClientSecret, s.config.EncryptionKey)
 		if err != nil {
 			return nil, fmt.Errorf("encrypt the client secret: %w", err)
 		}
-	} else if before.ClientSecretEncrypted == "" {
-		return nil, invalidSetting("clientSecret is required")
+		cfg.ClientSecretEncrypted = encrypted
 	}
 
-	if err := s.saveOIDC(before, &after); err != nil {
-		return nil, err
+	saved, err := s.ssoConfigRepo.UpdateOIDC(cfg, mustEndForcedSessions)
+	if errors.Is(err, repository.ErrNoClientSecret) {
+		return nil, invalidSetting("clientSecret is required")
 	}
-	// The settings are not read again: that could fail although they are
-	// saved, or return someone else's later save.
-	after.UpdatedAt = time.Now()
-	return &after, nil
+	if err != nil {
+		return nil, fmt.Errorf("save the OIDC settings: %w", err)
+	}
+	return saved, nil
 }
 
 // DisableSSO turns OIDC off and keeps its settings.
 func (s *SSOService) DisableSSO() error {
-	before, err := readSignInSettings(s.ssoConfigRepo)
-	if err != nil {
-		return err
-	}
-	after := *before
-	after.Enabled = false
-	return s.saveOIDC(before, &after)
-}
-
-func (s *SSOService) saveOIDC(before, after *models.SSOConfig) error {
-	if err := s.ssoConfigRepo.UpdateOIDC(after, mustEndForcedSessions(before, after)); err != nil {
-		return fmt.Errorf("save the OIDC settings: %w", err)
+	if err := s.ssoConfigRepo.DisableOIDC(mustEndForcedSessions); err != nil {
+		return fmt.Errorf("turn OIDC off: %w", err)
 	}
 	return nil
 }
