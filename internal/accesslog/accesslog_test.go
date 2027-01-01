@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -239,12 +240,26 @@ func TestCursor_CanBeNeitherReadNorMade(t *testing.T) {
 	c := Cursor{Start: 1000, Last: 2000, Seen: []string{"abcdef012345"}}
 	sealed, err := c.Seal(testKey)
 	require.NoError(t, err)
-	raw, err := base64.StdEncoding.DecodeString(sealed)
+	raw, err := base64.RawURLEncoding.DecodeString(sealed)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "abcdef012345")
 	got, err := OpenCursor(sealed, testKey)
 	require.NoError(t, err)
 	assert.Equal(t, c, *got)
+
+	// It can be put into a URL as it is, whatever its length.
+	for i := 0; i < 200; i++ {
+		c.Seen = append(c.Seen, fmt.Sprint(i)[:1])
+		sealed, err := c.Seal(testKey)
+		require.NoError(t, err)
+		require.Equal(t, url.QueryEscape(sealed), sealed)
+		got, err := OpenCursor(sealed, testKey)
+		if len(c.Seen) > maxSeen {
+			break
+		}
+		require.NoError(t, err)
+		require.Equal(t, c, *got)
+	}
 
 	enc := func(s string) string {
 		out, err := crypto.Encrypt(s, testKey)

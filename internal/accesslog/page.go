@@ -45,17 +45,26 @@ type Cursor struct {
 // cursorPrefix keeps a cursor apart from anything else encrypted with the key.
 const cursorPrefix = "logs-cursor:"
 
+// A cursor goes into a URL, where "+" would be read as a space.
+var (
+	urlSafe   = strings.NewReplacer("+", "-", "/", "_", "=", "")
+	urlUnsafe = strings.NewReplacer("-", "+", "_", "/")
+)
+
 // Seal encrypts the cursor for a response.
 func (c Cursor) Seal(encryptionKey string) (string, error) {
 	b, err := json.Marshal(c)
 	if err != nil {
 		return "", err
 	}
-	return crypto.Encrypt(cursorPrefix+string(b), encryptionKey)
+	sealed, err := crypto.Encrypt(cursorPrefix+string(b), encryptionKey)
+	return urlSafe.Replace(sealed), err
 }
 
 // OpenCursor reads a cursor that Seal made.
 func OpenCursor(s, encryptionKey string) (*Cursor, error) {
+	s = urlUnsafe.Replace(s)
+	s += strings.Repeat("=", (4-len(s)%4)%4)
 	plain, err := crypto.Decrypt(s, encryptionKey)
 	if err != nil {
 		return nil, ErrInvalidCursor

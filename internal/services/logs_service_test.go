@@ -152,9 +152,10 @@ func TestLogs_CursorIsSealedAndKeepsTheSearchedTime(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, first.NextCursor)
 	assert.Equal(t, 15*time.Minute, first.End.Sub(first.Start))
-	plain, err := crypto.Decrypt(first.NextCursor, logsTestKey)
+	_, err = accesslog.OpenCursor(first.NextCursor, logsTestKey)
 	require.NoError(t, err)
-	assert.Contains(t, plain, `"s":[`)
+	_, err = accesslog.OpenCursor(first.NextCursor, "another-encryption-key-32-bytes!")
+	require.Error(t, err)
 
 	older, err := f.svc.RouteLogs(ctx, f.project, f.route, services.LogsRequest{Range: "nonsense", Cursor: first.NextCursor})
 	require.NoError(t, err)
