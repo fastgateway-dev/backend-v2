@@ -163,10 +163,13 @@ func NewSSOService(deps SSOServiceDeps) *SSOService {
 
 // GetPublicConfig returns the SSO configuration for the login page (no secrets)
 func (s *SSOService) GetPublicConfig() (*SSOPublicConfig, error) {
-	cfg, err := s.ssoConfigRepo.Get()
-	if err != nil {
+	cfg, err := readSignInSettings(s.ssoConfigRepo)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// No config row yet - return disabled
 		return &SSOPublicConfig{Enabled: false}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	return &SSOPublicConfig{

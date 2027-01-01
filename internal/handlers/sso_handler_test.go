@@ -48,7 +48,7 @@ func TestSSOHandler_GetPublicConfig_Error(t *testing.T) {
 	mockSettings := new(mocks.MockSystemSettingsService)
 	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
-	mockSSO.On("GetPublicConfig").Return(nil, errors.New("db error"))
+	mockSSO.On("GetPublicConfig").Return(nil, errors.New(`pq: password authentication failed for user "fastgateway"`))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -57,6 +57,8 @@ func TestSSOHandler_GetPublicConfig_Error(t *testing.T) {
 	h.GetPublicConfig(c)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	// The endpoint is public, so the database's text stays in the log.
+	assert.JSONEq(t, `{"error":"can't read the sign-in settings right now, try again"}`, w.Body.String())
 	mockSSO.AssertExpectations(t)
 }
 

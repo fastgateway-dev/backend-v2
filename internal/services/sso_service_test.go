@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // stubTokenIssuer stands in for *AuthService as SSOService's TokenIssuer.
@@ -105,13 +106,27 @@ func TestSSOService_GetPublicConfig_Success(t *testing.T) {
 func TestSSOService_GetPublicConfig_NoConfig(t *testing.T) {
 	svc, mockSSORepo, _, _, _ := newTestSSOService()
 
-	mockSSORepo.On("Get").Return(nil, errors.New("not found"))
+	mockSSORepo.On("Get").Return(nil, fmt.Errorf("get: %w", gorm.ErrRecordNotFound))
 
 	result, err := svc.GetPublicConfig()
 
 	require.NoError(t, err)
 	assert.False(t, result.Enabled)
 	assert.False(t, result.ProxyJWTEnabled)
+	mockSSORepo.AssertExpectations(t)
+}
+
+// A database error is not "sign-in is off": the login page would believe it.
+func TestSSOService_GetPublicConfig_DatabaseError(t *testing.T) {
+	svc, mockSSORepo, _, _, _ := newTestSSOService()
+
+	dbErr := errors.New("connection refused")
+	mockSSORepo.On("Get").Return(nil, dbErr)
+
+	result, err := svc.GetPublicConfig()
+
+	require.ErrorIs(t, err, dbErr)
+	assert.Nil(t, result)
 	mockSSORepo.AssertExpectations(t)
 }
 

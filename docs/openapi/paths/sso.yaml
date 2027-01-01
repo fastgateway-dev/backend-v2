@@ -10,6 +10,12 @@ sso-public-config:
           application/json:
             schema:
               $ref: '../schemas/sso.yaml#/SSOPublicConfig'
+      '500':
+        description: The settings could not be read; try again
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
 
 sso-authorize:
   get:
