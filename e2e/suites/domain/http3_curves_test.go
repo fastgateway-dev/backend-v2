@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -30,14 +31,19 @@ type http3ProbeResult struct {
 
 // TestHTTP3CurveProbe records whether a domain's ecdhCurves also applies to
 // HTTP/3: Envoy's QUIC code never sets a curve list on the handshake, so it
-// may only apply to HTTPS over TCP. It is a measurement, not an assertion: it
-// passes either way, logs an HTTP3_CURVE_RESULT line, skips when the gateway
-// can't answer the question, and fails only when the setup breaks.
+// may only apply to HTTPS over TCP. When HTTP/3 negotiates PQC by default it
+// restricts the list and looks for PQC to go away; when it doesn't, it lists
+// X25519MLKEM768 and looks for PQC to appear. It is a measurement, not an
+// assertion: it passes either way, logs an HTTP3_CURVE_RESULT line, skips
+// when the gateway can't answer the question, and fails only when the setup
+// breaks.
 func TestHTTP3CurveProbe(t *testing.T) {
 	harness.SkipIfBelowEG110(t, env.Cfg.EnvoyGatewayVersion)
 
-	// Room for each polling phase below to use its whole routeLiveTimeout.
-	ctx, cancel := context.WithTimeout(context.Background(), 4*routeLiveTimeout)
+	// Either path below has at most four polling phases, each of which can use
+	// its whole routeLiveTimeout. The fifth covers the probe build and the
+	// policy waits (a minute each, three at most).
+	ctx, cancel := context.WithTimeout(context.Background(), 5*routeLiveTimeout)
 	defer cancel()
 
 	probeBin := buildHTTP3Probe(t, ctx)
@@ -56,14 +62,30 @@ func TestHTTP3CurveProbe(t *testing.T) {
 		waitForDomainCTP(t, ctx)
 	}
 
-	// Default curves: HTTP/3 has to negotiate PQC here, or nothing measured
-	// after restricting the list would mean anything.
+	// Default curves decide which way the list can be tested.
 	setHTTP3(nil)
 	first := pollHTTP3Default(t, ctx, probeBin)
 	if !first.Connected {
 		// Tell "no QUIC at all" apart from "QUIC without PQC".
 		if classic := runHTTP3Probe(t, ctx, probeBin, "X25519"); classic.Connected {
-			skipHTTP3Probe(t, fmt.Sprintf("HTTP/3 is reachable with X25519 but a PQC-only handshake never connected with default curves: %s; docs keep the 'may not apply to HTTP/3' wording", first.Error))
+			// HTTP/3 has no PQC by default: see whether listing it adds it.
+			t.Logf("default PQC-only probe error: %s", first.Error)
+
+			// The TCP listener may offer PQC by default, so a PQC handshake
+			// alone wouldn't show that the explicit list arrived. Take PQC
+			// away first; getting it back then does.
+			setHTTP3(&models.TLSSettingsConfig{ECDHCurves: []string{"X25519", "P-256"}})
+			waitForPQCRejected(t, ctx, []tls.CurveID{tls.X25519})
+			setHTTP3(&models.TLSSettingsConfig{ECDHCurves: []string{"X25519MLKEM768", "X25519", "P-256"}})
+			waitForPQCHandshake(t, ctx)
+
+			connects, explicit := pollHTTP3PQC(t, ctx, probeBin, "listing X25519MLKEM768")
+			recordHTTP3Probe(t, fmt.Sprintf("HTTP3_CURVE_RESULT curve-list-applies=%t default=none explicit=%t/%s",
+				connects, explicit.Connected, explicit.Curve))
+			if !explicit.Connected {
+				t.Logf("explicit PQC-only probe error: %s", explicit.Error)
+			}
+			return
 		}
 		skipHTTP3Probe(t, fmt.Sprintf("HTTP/3 not reachable through kind: %s; docs keep the 'may not apply to HTTP/3' wording", first.Error))
 	}
@@ -73,9 +95,9 @@ func TestHTTP3CurveProbe(t *testing.T) {
 	// listener refusing PQC shows that it arrived.
 	waitForPQCRejected(t, ctx, []tls.CurveID{tls.X25519})
 
-	applies, restricted := pollHTTP3Restricted(t, ctx, probeBin)
+	connects, restricted := pollHTTP3PQC(t, ctx, probeBin, "restricting the curves")
 	recordHTTP3Probe(t, fmt.Sprintf("HTTP3_CURVE_RESULT curve-list-applies=%t default=%s restricted=%t/%s",
-		applies, first.Curve, restricted.Connected, restricted.Curve))
+		!connects, first.Curve, restricted.Connected, restricted.Curve))
 	if !restricted.Connected {
 		t.Logf("restricted PQC-only probe error: %s", restricted.Error)
 	}
@@ -95,12 +117,13 @@ func pollHTTP3Default(t *testing.T, ctx context.Context, probeBin string) http3P
 	}
 }
 
-// pollHTTP3Restricted decides whether the restricted curve list reaches QUIC.
-// It wants the same answer several times in a row: a PQC-only handshake that
-// connects (the list does not apply), or one that fails right after an X25519
-// one connects (it does; the X25519 success rules out an outage). It skips t
-// when neither settles within routeLiveTimeout.
-func pollHTTP3Restricted(t *testing.T, ctx context.Context, probeBin string) (applies bool, pqc http3ProbeResult) {
+// pollHTTP3PQC decides whether a PQC-only HTTP/3 handshake connects under the
+// curves just saved. It wants the same answer several times in a row: a
+// PQC-only handshake that connects, or one that fails right before an X25519
+// one connects (the X25519 success rules out an outage). It skips t when
+// neither settles within routeLiveTimeout; change names the update in that
+// message.
+func pollHTTP3PQC(t *testing.T, ctx context.Context, probeBin, change string) (connects bool, pqc http3ProbeResult) {
 	t.Helper()
 	const wantInARow = 5
 	deadline := time.Now().Add(routeLiveTimeout)
@@ -116,13 +139,13 @@ func pollHTTP3Restricted(t *testing.T, ctx context.Context, probeBin string) (ap
 			connected, rejected, last = 0, 0, "X25519 failed too: "+classic.Error
 		}
 		if connected == wantInARow {
-			return false, pqc
-		}
-		if rejected == wantInARow {
 			return true, pqc
 		}
+		if rejected == wantInARow {
+			return false, pqc
+		}
 		if time.Now().After(deadline) {
-			skipHTTP3Probe(t, fmt.Sprintf("HTTP/3 probe inconclusive after restricting the curves (last: %s); docs keep the 'may not apply to HTTP/3' wording", last))
+			skipHTTP3Probe(t, fmt.Sprintf("HTTP/3 probe inconclusive after %s (last: %s); docs keep the 'may not apply to HTTP/3' wording", change, last))
 		}
 		sleepHTTP3Probe(t, ctx)
 	}
@@ -166,7 +189,12 @@ func runHTTP3Probe(t *testing.T, ctx context.Context, probeBin, curve string) ht
 		"-timeout", "10s",
 	).Output()
 	if err != nil {
-		t.Fatalf("http3 probe: run: %v (output: %s)", err, out)
+		var stderr []byte
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			stderr = exitErr.Stderr
+		}
+		t.Fatalf("http3 probe: run: %v (stdout: %s, stderr: %s)", err, out, stderr)
 	}
 	var res http3ProbeResult
 	if err := json.Unmarshal(out, &res); err != nil {

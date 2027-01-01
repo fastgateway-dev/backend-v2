@@ -53,6 +53,12 @@ jobs:
       - name: Test
         run: go test ./... -count=1
 
+      # The HTTP/3 probe is its own module (so quic-go stays out of go.mod),
+      # which the steps above don't reach.
+      - name: Vet the HTTP/3 probe
+        working-directory: e2e/tools/http3probe
+        run: go vet ./...
+
       - name: Lint
         uses: golangci/golangci-lint-action@v8
         with:

@@ -1,6 +1,7 @@
 // Command http3probe makes one HTTP/3 (QUIC) handshake offering a single TLS
 // curve and prints one JSON line saying what happened. It exits 0 whether or
-// not it connected: the caller decides what the outcome means.
+// not it connected: the caller decides what the outcome means. Bad arguments
+// exit 2 with the error on stderr.
 //
 // It is its own module so that quic-go stays out of the backend's go.mod.
 package main
@@ -28,10 +29,24 @@ func main() {
 	sni := flag.String("sni", "", "TLS server name")
 	curve := flag.String("curve", "", "the only curve to offer: X25519MLKEM768 or X25519")
 	timeout := flag.Duration("timeout", 10*time.Second, "handshake timeout")
-	flag.Parse()
+	flag.Parse() // exits 2 on a parse error
+
+	curves := map[string]tls.CurveID{
+		"X25519MLKEM768": tls.X25519MLKEM768,
+		"X25519":         tls.X25519,
+	}
+	id, ok := curves[*curve]
+	switch {
+	case *addr == "":
+		usageError("-addr is required")
+	case *sni == "":
+		usageError("-sni is required")
+	case !ok:
+		usageError(fmt.Sprintf("unknown curve %q", *curve))
+	}
 
 	var res result
-	if negotiated, err := probe(*addr, *sni, *curve, *timeout); err != nil {
+	if negotiated, err := probe(*addr, *sni, id, *timeout); err != nil {
 		res.Error = err.Error()
 	} else {
 		res.Connected, res.Curve = true, negotiated
@@ -42,16 +57,13 @@ func main() {
 	}
 }
 
+func usageError(msg string) {
+	fmt.Fprintln(os.Stderr, "http3probe: "+msg)
+	os.Exit(2)
+}
+
 // probe returns the curve the handshake negotiated.
-func probe(addr, sni, curve string, timeout time.Duration) (string, error) {
-	curves := map[string]tls.CurveID{
-		"X25519MLKEM768": tls.X25519MLKEM768,
-		"X25519":         tls.X25519,
-	}
-	id, ok := curves[curve]
-	if !ok {
-		return "", fmt.Errorf("unknown curve %q", curve)
-	}
+func probe(addr, sni string, id tls.CurveID, timeout time.Duration) (string, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
