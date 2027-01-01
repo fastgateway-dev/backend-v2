@@ -11,12 +11,15 @@ import (
 // MLDSAClientSignatureAlgorithms is rendered for a domain that accepts ML-DSA
 // client certificates. Envoy applies the list both to what it signs with and to
 // what it verifies from clients, and its default verify list has no ML-DSA, so
-// the classical algorithms are listed too.
+// the classical algorithms are listed too: BoringSSL's default signing order
+// without its SHA-1 fallbacks. Leaving one out breaks handshakes for a server
+// certificate that needs it.
 var MLDSAClientSignatureAlgorithms = []string{
 	"mldsa65", "mldsa44", "mldsa87",
+	"ed25519",
 	"ecdsa_secp256r1_sha256", "rsa_pss_rsae_sha256", "rsa_pkcs1_sha256",
 	"ecdsa_secp384r1_sha384", "rsa_pss_rsae_sha384", "rsa_pkcs1_sha384",
-	"rsa_pss_rsae_sha512", "rsa_pkcs1_sha512",
+	"ecdsa_secp521r1_sha512", "rsa_pss_rsae_sha512", "rsa_pkcs1_sha512",
 }
 
 // BuildClientTrafficPolicyConfig builds a ClientTrafficPolicyConfig from domain and settings config
