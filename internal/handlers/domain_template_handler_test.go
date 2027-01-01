@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestDomainTemplateHandler_List_Success(t *testing.T) {
@@ -364,4 +367,35 @@ func TestDomainTemplateHandler_Update_PortCollisionIs409(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusConflict, w.Code)
+}
+
+// A config the cluster rejects is the caller's to fix (422); a cluster that
+// doesn't answer is not (502). Neither may look like a successful save.
+func TestDomainTemplateHandler_Update_ClusterFailureStatus(t *testing.T) {
+	invalid := k8serrors.NewInvalid(schema.GroupKind{Group: "gateway.envoyproxy.io", Kind: "EnvoyProxy"}, "tmpl-config", nil)
+	for name, tc := range map[string]struct {
+		cause error
+		want  int
+	}{
+		"rejected config":     {invalid, http.StatusUnprocessableEntity},
+		"unreachable cluster": {errors.New("connection refused"), http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockDT := new(mocks.MockDomainTemplateService)
+			h := handlers.NewDomainTemplateHandler(mockDT, new(mocks.MockAuditService), new(mocks.MockTemplateDomainLister))
+			dtID := uuid.New()
+			mockDT.On("Update", dtID, mock.AnythingOfType("*services.UpdateDomainTemplateInput")).
+				Return(nil, fmt.Errorf("%w: %w", services.ErrTemplateNotApplied, tc.cause))
+
+			router := gin.New()
+			router.PATCH("/projects/:projectId/domain-templates/:domainTemplateId", func(c *gin.Context) { c.Set("user", testUser()); h.Update(c) })
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest("PATCH", "/projects/"+uuid.NewString()+"/domain-templates/"+dtID.String(), bytes.NewReader([]byte(`{"description":"x"}`)))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, tc.want, w.Code)
+			assert.Contains(t, w.Body.String(), services.ErrTemplateNotApplied.Error())
+		})
+	}
 }
