@@ -2475,6 +2475,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DomainTemplate'
+        '422':
+          description: The cluster rejected the new settings. Nothing was saved and the previous settings stay in place.
+        '502':
+          description: The cluster could not be reached or did not take the change. Nothing was saved.
     delete:
       tags:
         - Domain Templates
