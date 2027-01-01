@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/fastgateway-dev/backend-v2/internal/dnsprovider"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -107,27 +106,33 @@ func (r *recZoneRepo) GetByID(uuid.UUID) (*models.DNSHostedZone, error) {
 	return r.zone, nil
 }
 
-// --- recApplier (CertInfraApplier embedding fake) ---------------------------
-//
-// Only Get is exercised by DNSRecordService; it returns a Gateway whose
-// status.addresses is driven by addrValue (empty => no address assigned).
+// --- recGateways (GatewayStatusReader fake) ---------------------------------
 
-type recApplier struct {
-	CertInfraApplier
+// gatewayRead is one GetGateway call, recorded so tests can check which
+// cluster, namespace and Gateway the service read.
+type gatewayRead struct {
+	projectID uuid.UUID
+	namespace string
+	name      string
+}
+
+type recGateways struct {
 	addrValue string // "" => no load-balancer address yet
 	addrType  string // "" => the entry carries no type
 	getErr    error
+	reads     []gatewayRead
 }
 
-func (a *recApplier) Get(_ context.Context, _ schema.GroupVersionResource, _ string, _ bool) (*unstructured.Unstructured, error) {
-	if a.getErr != nil {
-		return nil, a.getErr
+func (g *recGateways) GetGateway(_ context.Context, projectID uuid.UUID, namespace, name string) (*unstructured.Unstructured, error) {
+	g.reads = append(g.reads, gatewayRead{projectID: projectID, namespace: namespace, name: name})
+	if g.getErr != nil {
+		return nil, g.getErr
 	}
 	obj := &unstructured.Unstructured{Object: map[string]interface{}{}}
-	if a.addrValue != "" {
-		addr := map[string]interface{}{"value": a.addrValue}
-		if a.addrType != "" {
-			addr["type"] = a.addrType
+	if g.addrValue != "" {
+		addr := map[string]interface{}{"value": g.addrValue}
+		if g.addrType != "" {
+			addr["type"] = g.addrType
 		}
 		_ = unstructured.SetNestedSlice(obj.Object, []interface{}{addr}, "status", "addresses")
 	}
@@ -229,7 +234,8 @@ type recTestHarness struct {
 	userID    uuid.UUID
 	zoneID    uuid.UUID
 	repo      *fakeRecRepo
-	applier   *recApplier
+	applier   *recGateways
+	domain    *models.Domain
 	client    *recDNSClient
 }
 
@@ -252,32 +258,57 @@ func newRecHarness(t *testing.T, hostname, zoneName, addrValue, providerType str
 	credID := uuid.New()
 
 	repo := &fakeRecRepo{}
-	applier := &recApplier{addrValue: addrValue}
+	applier := &recGateways{addrValue: addrValue}
+	domain := &models.Domain{
+		ProjectID:      projectID,
+		Hostname:       hostname,
+		K8sGatewayName: "gw-" + domainID.String(),
+		Namespace:      "team-a-gateways",
+	}
 
 	svc := NewDNSRecordService(DNSRecordServiceDeps{
-		Repo: repo,
-		DomainRepo: &recDomainRepo{domain: &models.Domain{
-			ProjectID:      projectID,
-			Hostname:       hostname,
-			K8sGatewayName: "gw-" + domainID.String(),
-			Namespace:      "fastgateway-system",
-		}},
+		Repo:       repo,
+		DomainRepo: &recDomainRepo{domain: domain},
 		ZoneRepo: &recZoneRepo{zone: &models.DNSHostedZone{
 			Name:                 zoneName,
 			ProviderZoneID:       "zone123",
 			ProviderCredentialID: credID,
 		}},
-		Creds:        recCredReader{providerType: providerType, creds: map[string]string{"token": "x"}},
-		ControlPlane: applier,
+		Creds:    recCredReader{providerType: providerType, creds: map[string]string{"token": "x"}},
+		Gateways: applier,
 	})
 
 	return &recTestHarness{
 		svc: svc, domainID: domainID, projectID: projectID, userID: uuid.New(), zoneID: zoneID,
-		repo: repo, applier: applier, client: client,
+		repo: repo, applier: applier, domain: domain, client: client,
 	}
 }
 
 // --- tests -------------------------------------------------------------------
+
+// The Gateway is read from the domain's own project cluster and namespace, not
+// from the backend's cluster or a fixed namespace.
+func TestEnable_ReadsGatewayFromDomainProjectAndNamespace(t *testing.T) {
+	h := newRecHarness(t, "app.example.com", "example.com", "203.0.113.5", "faketest", &recDNSClient{})
+	_, err := h.svc.Enable(h.domainID, h.projectID, h.userID, DNSRecordInput{HostedZoneID: &h.zoneID})
+	require.NoError(t, err)
+	require.NotEmpty(t, h.applier.reads)
+	for _, r := range h.applier.reads {
+		assert.Equal(t, gatewayRead{projectID: h.projectID, namespace: "team-a-gateways", name: h.domain.K8sGatewayName}, r)
+	}
+}
+
+// A domain whose Gateway has not been created yet stays pending and the
+// cluster is not asked.
+func TestEnable_NoGatewayNameIsPendingWithoutRead(t *testing.T) {
+	h := newRecHarness(t, "app.example.com", "example.com", "203.0.113.5", "faketest", &recDNSClient{})
+	h.domain.K8sGatewayName = ""
+	rec, err := h.svc.Enable(h.domainID, h.projectID, h.userID, DNSRecordInput{HostedZoneID: &h.zoneID})
+	require.NoError(t, err)
+	assert.Equal(t, models.DNSRecordStatusPending, rec.Status)
+	assert.Equal(t, "waiting for the gateway", rec.StatusMessage)
+	assert.Empty(t, h.applier.reads)
+}
 
 func TestEnable_RequiresHostedZone(t *testing.T) {
 	h := newRecHarness(t, "app.example.com", "example.com", "203.0.113.5", "faketest", &recDNSClient{})

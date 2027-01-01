@@ -405,7 +405,7 @@ func main() {
 		// record handler stays nil and setupRouter skips registering its
 		// routes, same as the certificate handlers.
 		dnsRecordService := services.NewDNSRecordService(services.DNSRecordServiceDeps{
-			Repo: domainDNSRecordRepo, DomainRepo: domainRepo, ZoneRepo: dnsHostedZoneRepo, Creds: dnsCredentialService, ControlPlane: controlPlane,
+			Repo: domainDNSRecordRepo, DomainRepo: domainRepo, ZoneRepo: dnsHostedZoneRepo, Creds: dnsCredentialService, Gateways: k8sService,
 		})
 		dnsRecordHandler = handlers.NewDNSRecordHandler(dnsRecordService, permChecker, auditService)
 
