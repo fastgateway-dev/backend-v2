@@ -95,17 +95,17 @@ jobs:
           tar -xzf /tmp/cpk.tar.gz -C /tmp cloud-provider-kind
           chmod +x /tmp/cloud-provider-kind
           sudo mv /tmp/cloud-provider-kind /usr/local/bin/cloud-provider-kind
-          sudo nohup cloud-provider-kind > /tmp/cloud-provider-kind.log 2>&1 &
+          # --gateway-channel disabled: we only need LoadBalancer IPs. By default
+          # cloud-provider-kind also runs its own Gateway API controller and
+          # installs standard-channel Gateway API CRDs, which then conflict with
+          # the copy the Envoy Gateway chart server-side applies (Helm 4).
+          sudo nohup cloud-provider-kind --gateway-channel disabled > /tmp/cloud-provider-kind.log 2>&1 &
           sleep 3
 
-      # Same channel and apply mode as e2e.yml. cloud-provider-kind installs
-      # its own Gateway API CRDs, and the Envoy Gateway chart server-side
-      # applies its experimental-channel copy of them. A client-side
-      # standard-channel apply leaves cloud-provider-kind and
-      # kubectl-client-side-apply owning fields whose values differ from the
-      # chart's, so `helm install` fails with field-manager conflicts.
-      # Server-side applying the experimental bundle with --force-conflicts
-      # takes ownership with the values the chart sets, so its apply agrees.
+      # Same logic as e2e.yml. On Gateway API >= 1.5, server-side apply the
+      # experimental bundle, which has the same values the Envoy Gateway
+      # chart applies, so Helm 4's server-side CRD apply agrees with it.
+      # On 1.4 (EG 1.7), install nothing and use the chart's bundled CRDs.
       - name: Install Gateway API CRDs
         run: |
           MINOR="$(echo "$GATEWAY_API_VERSION" | cut -d. -f2)"
@@ -113,7 +113,12 @@ jobs:
             kubectl apply --server-side --force-conflicts \
               -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/experimental-install.yaml"
           else
-            kubectl apply -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${GATEWAY_API_VERSION}/standard-install.yaml"
+            # Gateway API 1.4 arm (EG 1.7): install nothing here and let the
+            # Envoy Gateway chart install its bundled CRDs (experimental channel
+            # of the same Gateway API release). Helm 4 server-side applies them,
+            # so any copy applied here with different values (the standard
+            # channel) makes `helm install` fail with field-manager conflicts.
+            echo "Gateway API ${GATEWAY_API_VERSION}: using the CRDs bundled with the Envoy Gateway chart"
           fi
 
       # Minimal install: no Redis / rate-limit backend. The certificate
