@@ -194,3 +194,76 @@ func TestUpdateDomainSettings_NoStrictLookupWithoutInlineLua(t *testing.T) {
 	})
 	require.NoError(t, err)
 }
+
+// stubHTTP3WithMTLS answers only the http3WithClientValidation capability.
+type stubHTTP3WithMTLS bool
+
+func (s stubHTTP3WithMTLS) Has(_ context.Context, _ uuid.UUID, name string) bool {
+	return bool(s) && name == capabilities.CapHTTP3WithClientValidation
+}
+
+func TestUpdateDomainSettings_HTTP3WithMTLS(t *testing.T) {
+	http3 := &models.HTTP3Config{Enabled: true}
+	mtls := &models.DomainMTLSConfig{Enabled: true}
+	optionalMTLS := &models.DomainMTLSConfig{Enabled: true, Optional: true}
+	stored := func(cfg models.DomainSettingsConfig) *models.DomainSettings {
+		return &models.DomainSettings{Config: cfg}
+	}
+	loadErr := errors.New("database down")
+
+	tests := []struct {
+		name       string
+		capable    bool // false means Envoy Gateway 1.7
+		input      services.UpdateDomainSettingsInput
+		stored     *models.DomainSettings
+		loadErr    error
+		wantReject bool
+		wantErr    error
+	}{
+		{name: "required mtls, no row", input: services.UpdateDomainSettingsInput{HTTP3: http3, MTLS: mtls}, loadErr: gorm.ErrRecordNotFound, wantReject: true},
+		{name: "optional mtls", input: services.UpdateDomainSettingsInput{HTTP3: http3, MTLS: optionalMTLS}, stored: stored(models.DomainSettingsConfig{}), wantReject: true},
+		{name: "http3 added to stored mtls", input: services.UpdateDomainSettingsInput{HTTP3: http3, MTLS: mtls}, stored: stored(models.DomainSettingsConfig{MTLS: mtls}), wantReject: true},
+		{name: "stored combination resubmitted", input: services.UpdateDomainSettingsInput{HTTP3: http3, MTLS: mtls}, stored: stored(models.DomainSettingsConfig{HTTP3: http3, MTLS: mtls})},
+		{name: "only http3", input: services.UpdateDomainSettingsInput{HTTP3: http3}, stored: stored(models.DomainSettingsConfig{})},
+		{name: "only mtls", input: services.UpdateDomainSettingsInput{MTLS: mtls}, stored: stored(models.DomainSettingsConfig{})},
+		{name: "EG 1.8+", capable: true, input: services.UpdateDomainSettingsInput{HTTP3: http3, MTLS: mtls}, stored: stored(models.DomainSettingsConfig{})},
+		{name: "unreadable settings", input: services.UpdateDomainSettingsInput{HTTP3: http3, MTLS: mtls}, loadErr: loadErr, wantErr: loadErr},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, domainRepo, settingsRepo, k8sSvc := newTestDomainServiceWithK8s()
+			svc.SetCapabilities(stubHTTP3WithMTLS(tt.capable))
+
+			domain := &models.Domain{ID: uuid.New(), ProjectID: uuid.New(), K8sGatewayName: "test-gw", Namespace: "ns"}
+			domainRepo.On("GetByID", domain.ID).Return(domain, nil)
+			// Some rows return before the stored row is needed.
+			settingsRepo.On("GetByDomainID", domain.ID).Return(tt.stored, tt.loadErr).Maybe()
+			rejected := tt.wantReject || tt.wantErr != nil
+			if !rejected {
+				settingsRepo.On("Upsert", mock.Anything).Return(nil)
+				k8sSvc.On("CreateClientTrafficPolicy", mock.Anything, domain.ProjectID, mock.Anything).Return(nil)
+				k8sSvc.On("DeleteBackendTrafficPolicy", mock.Anything, domain.ProjectID, "ns", "test-gw-btp").Return(nil).Maybe()
+				k8sSvc.On("DeleteEnvoyExtensionPolicy", mock.Anything, domain.ProjectID, "ns", "test-gw-eep").Return(nil).Maybe()
+				k8sSvc.On("DeleteBackend", mock.Anything, domain.ProjectID, "ns", "test-gw-eep-extproc").Return(nil).Maybe()
+			}
+
+			input := tt.input
+			_, _, err := svc.UpdateDomainSettings(domain.ID, &input)
+			if !rejected {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			if tt.wantReject {
+				assert.ErrorIs(t, err, services.ErrInvalidDomainSettings)
+				assert.ErrorIs(t, err, services.ErrHTTP3WithMTLSOnEG17)
+				assert.Contains(t, err.Error(), "HTTP/3 can't be combined with mutual TLS on Envoy Gateway 1.7: Envoy rejects the HTTP/3 listener. Turn one of them off, or upgrade to Envoy Gateway 1.8 or later.")
+			} else {
+				assert.ErrorIs(t, err, tt.wantErr)
+				assert.NotErrorIs(t, err, services.ErrInvalidDomainSettings)
+			}
+			settingsRepo.AssertNotCalled(t, "Upsert", mock.Anything)
+			k8sSvc.AssertNotCalled(t, "CreateClientTrafficPolicy", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}

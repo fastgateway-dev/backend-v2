@@ -902,3 +902,39 @@ func TestDomainMTLSConfig_OptionalWithMatchersRejected(t *testing.T) {
 
 	assert.NoError(t, (&DomainMTLSConfig{Enabled: true, Optional: true}).ValidateShape())
 }
+
+func TestTLSSettingsConfig_ValidateECDHCurves(t *testing.T) {
+	const use = ": use one of X25519MLKEM768, X25519, P-256, P-384, P-521"
+
+	tests := []struct {
+		name    string
+		curves  []string
+		wantErr string
+	}{
+		{name: "X25519MLKEM768", curves: []string{"X25519MLKEM768"}},
+		{name: "X25519", curves: []string{"X25519"}},
+		{name: "P-256", curves: []string{"P-256"}},
+		{name: "P-384", curves: []string{"P-384"}},
+		{name: "P-521", curves: []string{"P-521"}},
+		{name: "several", curves: []string{"X25519MLKEM768", "X25519", "P-256"}},
+		{name: "nil", curves: nil},
+		{name: "empty list", curves: []string{}},
+		{name: "wrong case", curves: []string{"x25519"}, wantErr: `invalid ecdhCurves entry "x25519"` + use},
+		{name: "openssl alias", curves: []string{"prime256v1"}, wantErr: `invalid ecdhCurves entry "prime256v1"` + use},
+		{name: "unsupported curve", curves: []string{"X448"}, wantErr: `invalid ecdhCurves entry "X448"` + use},
+		{name: "not trimmed", curves: []string{" X25519"}, wantErr: `invalid ecdhCurves entry " X25519"` + use},
+		{name: "empty entry", curves: []string{"X25519", ""}, wantErr: "ecdhCurves has an empty entry"},
+		{name: "duplicate", curves: []string{"X25519", "X25519"}, wantErr: `ecdhCurves lists "X25519" more than once`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := (&TLSSettingsConfig{ECDHCurves: tt.curves}).Validate()
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.EqualError(t, err, tt.wantErr)
+			}
+		})
+	}
+}

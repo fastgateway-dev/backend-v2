@@ -24,6 +24,10 @@ import (
 // input itself, so callers can report it as a client error.
 var ErrInvalidDomainSettings = errors.New("invalid domain settings")
 
+// ErrHTTP3WithMTLSOnEG17 rejects HTTP/3 with mutual TLS where Envoy Gateway is
+// too old to serve it.
+var ErrHTTP3WithMTLSOnEG17 = errors.New("HTTP/3 can't be combined with mutual TLS on Envoy Gateway 1.7: Envoy rejects the HTTP/3 listener. Turn one of them off, or upgrade to Envoy Gateway 1.8 or later.")
+
 // UpdateDomainSettingsInput represents input for updating domain settings
 type UpdateDomainSettingsInput struct {
 	ClientConnection     *models.ClientConnectionConfig     `json:"clientConnection,omitempty"`
@@ -46,8 +50,8 @@ func (s *DomainService) GetDomainSettings(domainID uuid.UUID) (*models.DomainSet
 // This is the gateway-agnostic API - internally translates to gateway-specific resources
 //
 // The second return value carries operator-facing warnings about the
-// settings just written -- currently just the mTLS no-CA-available warning
-// (mtls-warning-brief.md, Change 1). It is nil whenever there is nothing to
+// settings just written: the mTLS no-CA-available warning
+// (mtls-warning-brief.md, Change 1) and the HTTP/3 with mutual TLS warning. It is nil whenever there is nothing to
 // warn about, following the house pattern in route_validation.go
 // (BackendTLSWarnings, DirectResponsePercentWarnings).
 func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDomainSettingsInput) (*models.DomainSettings, []string, error) {
@@ -67,6 +71,9 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	}
 
 	if err := s.checkRetryAfterToggle(domain, input.Headers); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkHTTP3WithMTLS(domain, input); err != nil {
 		return nil, nil, err
 	}
 
@@ -177,6 +184,38 @@ func (s *DomainService) checkRetryAfterToggle(domain *models.Domain, headers *mo
 		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
 	}
 	return nil
+}
+
+// checkHTTP3WithMTLS rejects newly combining HTTP/3 with mutual TLS while the
+// project's cluster is older than Envoy Gateway 1.8. A domain that already
+// stores both stays editable.
+func (s *DomainService) checkHTTP3WithMTLS(domain *models.Domain, input *UpdateDomainSettingsInput) error {
+	if !http3WithMTLS(input.HTTP3, input.MTLS) {
+		return nil
+	}
+	stored, err := s.settingsRepo.GetByDomainID(domain.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("load domain settings for domain %s: %w", domain.ID, err)
+	}
+	if err == nil && stored != nil && http3WithMTLS(stored.Config.HTTP3, stored.Config.MTLS) {
+		return nil
+	}
+	if http3WithMTLSSupported(context.Background(), s.capabilities, domain.ProjectID) {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, ErrHTTP3WithMTLSOnEG17)
+}
+
+// http3WithMTLS reports whether both HTTP/3 and mutual TLS (optional or
+// required) are on.
+func http3WithMTLS(http3 *models.HTTP3Config, mtls *models.DomainMTLSConfig) bool {
+	return http3 != nil && http3.Enabled && mtls != nil && mtls.Enabled
+}
+
+// http3WithMTLSSupported reports whether the project's cluster can serve HTTP/3
+// with mutual TLS. No capability checker means no gate, as in checkGates.
+func http3WithMTLSSupported(ctx context.Context, caps l4VersionResolver, projectID uuid.UUID) bool {
+	return caps == nil || caps.Has(ctx, projectID, capabilities.CapHTTP3WithClientValidation)
 }
 
 // validateDomainSettingsInput checks the input alone; every error it returns is
@@ -295,11 +334,15 @@ func validateDomainSettingsInput(input *UpdateDomainSettingsInput) error {
 // than as an observed fact.
 const mtlsNoCAWarning = "mTLS is enabled but no CA certificates are available for this domain (none configured directly, and no active mTLS clients attached). The effect depends on the Envoy Gateway version. On 1.8.0 and later the gateway fails closed: requests get an HTTP 500 at the gateway (not a rejected TLS handshake) until a CA is added or an mTLS client is attached. On versions before 1.8.0 the ClientTrafficPolicy is not reconciled and the domain keeps serving traffic with NO client authentication -- it fails OPEN, so do not rely on mTLS on those versions until a CA is added or an mTLS client is attached. Because ClientTrafficPolicy is Gateway-scoped, this likely affects every route behind this domain's Gateway, not only this domain's routes."
 
+// http3MTLSWarning tells the operator that a domain storing both HTTP/3 and
+// mutual TLS is not served over HTTP/3.
+const http3MTLSWarning = "HTTP/3 is off for this domain while mutual TLS is on: Envoy Gateway serves it over HTTP/1.1 and HTTP/2 only, and clients still need a certificate."
+
 // applyEnvoyGatewayClientTrafficPolicy translates domain settings to Envoy
 // Gateway ClientTrafficPolicy CRD.
 //
 // The returned []string carries operator-facing warnings about the policy
-// just applied (currently just mtlsNoCAWarning); it is nil on any error path
+// just applied (mtlsNoCAWarning, http3MTLSWarning); it is nil on any error path
 // and whenever there is nothing to warn about.
 func (s *DomainService) applyEnvoyGatewayClientTrafficPolicy(ctx context.Context, domain *models.Domain, config *models.DomainSettingsConfig) ([]string, error) {
 	caSecretRefs, err := s.collectCASecretRefs(domain, config)
@@ -315,6 +358,9 @@ func (s *DomainService) applyEnvoyGatewayClientTrafficPolicy(ctx context.Context
 	var warnings []string
 	if config.MTLS != nil && config.MTLS.Enabled && len(caSecretRefs) == 0 {
 		warnings = append(warnings, mtlsNoCAWarning)
+	}
+	if http3WithMTLS(config.HTTP3, config.MTLS) {
+		warnings = append(warnings, http3MTLSWarning)
 	}
 	return warnings, nil
 }

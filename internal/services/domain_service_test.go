@@ -1157,6 +1157,51 @@ func TestDomainService_UpdateDomainSettings_MTLSNoCAAnywhere_ReturnsWarning(t *t
 	assert.Equal(t, mtlsNoCAWarningText, warnings[0])
 }
 
+const http3MTLSWarningText = "HTTP/3 is off for this domain while mutual TLS is on: Envoy Gateway serves it over HTTP/1.1 and HTTP/2 only, and clients still need a certificate."
+
+func mtlsWithDomainCA(optional bool) *models.DomainMTLSConfig {
+	return &models.DomainMTLSConfig{
+		Enabled:  true,
+		Optional: optional,
+		CACerts: []models.MTLSCACert{
+			{ID: "ca1", Name: "Root CA", SecretName: "my-ca-secret", SecretKey: "ca.crt"},
+		},
+	}
+}
+
+func TestDomainService_UpdateDomainSettings_HTTP3AndMTLSWarnings(t *testing.T) {
+	tests := []struct {
+		name  string
+		http3 bool
+		mtls  *models.DomainMTLSConfig
+		want  []string
+	}{
+		{"mTLS required with a CA", true, mtlsWithDomainCA(false), []string{http3MTLSWarningText}},
+		{"no CA anywhere", true, &models.DomainMTLSConfig{Enabled: true}, []string{mtlsNoCAWarningText, http3MTLSWarningText}},
+		{"mTLS off", true, &models.DomainMTLSConfig{Enabled: false}, nil},
+		{"mTLS optional with a CA", true, mtlsWithDomainCA(true), []string{http3MTLSWarningText}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, domainRepo, settingsRepo, k8sMock := newTestDomainServiceWithK8s()
+			domain := mtlsWarningTestDomain()
+			setupMTLSWarningTestMocks(domainRepo, settingsRepo, k8sMock, domain)
+
+			input := &services.UpdateDomainSettingsInput{
+				HTTP3: &models.HTTP3Config{Enabled: tt.http3},
+				MTLS:  tt.mtls,
+			}
+
+			result, warnings, err := svc.UpdateDomainSettings(domain.ID, input)
+
+			require.NoError(t, err)
+			assert.NotNil(t, result)
+			assert.Equal(t, tt.want, warnings)
+		})
+	}
+}
+
 // Test case 2 (mtls-warning-brief.md): mTLS enabled, no domain CAs, one
 // active mTLS client attachment supplying a CA -> NO warning. This is the
 // case that must not produce noise, and the whole reason the warning is

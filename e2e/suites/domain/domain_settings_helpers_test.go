@@ -4,10 +4,15 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/fastgateway-dev/backend-v2/e2e/harness"
+	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 )
@@ -54,6 +59,55 @@ func updateDomainSettings(ctx context.Context, projectID, domainID string, input
 		return models.DomainSettingsConfig{}, err
 	}
 	return out.Settings, nil
+}
+
+// updateDomainSettingsWithWarnings is updateDomainSettings that also returns
+// the response's top-level "warnings".
+func updateDomainSettingsWithWarnings(ctx context.Context, projectID, domainID string, input services.UpdateDomainSettingsInput) (models.DomainSettingsConfig, []string, error) {
+	var out struct {
+		domainSettingsEnvelope
+		Warnings []string `json:"warnings"`
+	}
+	path := "/projects/" + projectID + "/domains/" + domainID + "/settings"
+	if _, err := env.Admin.Do(ctx, http.MethodPut, path, input, &out); err != nil {
+		return models.DomainSettingsConfig{}, nil, err
+	}
+	return out.Settings, out.Warnings, nil
+}
+
+// requireBadRequest fails t unless err is an HTTP 400 whose "error" message
+// contains want. The body is decoded first: JSON escapes the quotes some
+// messages carry.
+func requireBadRequest(t *testing.T, err error, want string) {
+	t.Helper()
+	var statusErr *harness.StatusError
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("want HTTP 400 containing %q, got error: %v", want, err)
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	if jsonErr := json.Unmarshal([]byte(statusErr.Body), &body); jsonErr != nil {
+		t.Fatalf("decode error body %q: %v", statusErr.Body, jsonErr)
+	}
+	if statusErr.StatusCode != http.StatusBadRequest || !strings.Contains(body.Error, want) {
+		t.Fatalf("want HTTP 400 containing %q, got status %d: %s", want, statusErr.StatusCode, body.Error)
+	}
+}
+
+// waitForDomainCTP waits until the shared domain's ClientTrafficPolicy is
+// accepted and returns where it lives.
+func waitForDomainCTP(t *testing.T, ctx context.Context) (namespace, name string) {
+	t.Helper()
+	domain, err := env.Admin.GetDomainByName(ctx, env.ProjectID, env.Cfg.DomainName)
+	if err != nil {
+		t.Fatalf("resolve domain %q: %v", env.Cfg.DomainName, err)
+	}
+	name = domain.K8sGatewayName + "-ctp"
+	if err := harness.WaitForNamedPolicyAccepted(ctx, env.Kube, kubernetes.ClientTrafficPolicyGVR, domain.Namespace, name, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	return domain.Namespace, name
 }
 
 // addDomainMTLSCA mirrors api.py:add_domain_mtls_ca (POST

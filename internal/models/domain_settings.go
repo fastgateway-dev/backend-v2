@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -339,6 +341,9 @@ type HTTP3Config struct {
 	Enabled bool `json:"enabled"`
 }
 
+// AllowedECDHCurves are the key-exchange curve names accepted in TLSSettingsConfig.ECDHCurves.
+var AllowedECDHCurves = []string{"X25519MLKEM768", "X25519", "P-256", "P-384", "P-521"}
+
 // TLSSettingsConfig represents TLS settings for client connections
 type TLSSettingsConfig struct {
 	MinVersion          *string  `json:"minVersion,omitempty"`          // Minimum TLS version (e.g., "TLS1.2", "TLS1.3")
@@ -384,6 +389,20 @@ func (t *TLSSettingsConfig) Validate() error {
 		if !validVersions[*t.MaxVersion] {
 			return fmt.Errorf("invalid maxVersion: %s", *t.MaxVersion)
 		}
+	}
+
+	seenCurves := make(map[string]bool, len(t.ECDHCurves))
+	for _, curve := range t.ECDHCurves {
+		if curve == "" {
+			return fmt.Errorf("ecdhCurves has an empty entry")
+		}
+		if !slices.Contains(AllowedECDHCurves, curve) {
+			return fmt.Errorf("invalid ecdhCurves entry %q: use one of %s", curve, strings.Join(AllowedECDHCurves, ", "))
+		}
+		if seenCurves[curve] {
+			return fmt.Errorf("ecdhCurves lists %q more than once", curve)
+		}
+		seenCurves[curve] = true
 	}
 
 	return nil
