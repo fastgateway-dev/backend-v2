@@ -55,6 +55,8 @@ type managedCertificateResponse struct {
 	KeyMode       models.ManagedCertKeyMode `json:"keyMode,omitempty"`
 	Subject       string                    `json:"subject,omitempty"`
 	URISANs       []string                  `json:"uriSans,omitempty"`
+	KeyAlgorithm  string                    `json:"keyAlgorithm,omitempty"`
+	KeySize       int                       `json:"keySize,omitempty"`
 
 	// ExportAvailable reports whether the CURRENT caller has an approved,
 	// unconsumed, unexpired export grant for this certificate -- per-cert
@@ -81,6 +83,8 @@ func toManagedCertificateResponse(c *models.ManagedCertificate) managedCertifica
 		KeyMode:       c.Config.KeyMode,
 		Subject:       c.Config.Subject,
 		URISANs:       c.Config.URISANs,
+		KeyAlgorithm:  c.Config.KeyAlgorithm,
+		KeySize:       c.Config.KeySize,
 	}
 }
 

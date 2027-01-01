@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/fastgateway-dev/backend-v2/internal/handlers"
@@ -1181,6 +1182,42 @@ func TestManagedCertificateHandler_Get_IncludesKeyModeSubjectAndURISANs(t *testi
 	require.Equal("https://www.example.com", uriSans[1])
 
 	mockCert.AssertExpectations(t)
+}
+
+func TestManagedCertificateHandler_Get_KeyAlgorithmAndSize(t *testing.T) {
+	for name, tc := range map[string]struct {
+		config models.ManagedCertConfig
+		want   map[string]interface{}
+	}{
+		"ML-DSA":        {models.ManagedCertConfig{KeyAlgorithm: "MLDSA", KeySize: 65}, map[string]interface{}{"keyAlgorithm": "MLDSA", "keySize": float64(65)}},
+		"omitted empty": {models.ManagedCertConfig{}, map[string]interface{}{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockCert := new(mocks.MockManagedCertificateService)
+			pc := middleware.NewPermissionChecker(new(mocks.MockProjectRepository), new(mocks.MockTeamRepository))
+			h := handlers.NewManagedCertificateHandler(mockCert, pc, new(mocks.MockAuditService))
+
+			projectID, certID := uuid.New(), uuid.New()
+			mockCert.On("GetByID", certID).Return(&models.ManagedCertificate{ID: certID, ProjectID: projectID, Config: tc.config}, nil)
+
+			router := gin.New()
+			router.GET("/projects/:projectId/certificates/:certificateId", h.Get)
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest("GET", "/projects/"+projectID.String()+"/certificates/"+certID.String(), nil)
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code)
+			var resp map[string]interface{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			got := map[string]interface{}{}
+			for _, k := range []string{"keyAlgorithm", "keySize"} {
+				if v, ok := resp[k]; ok {
+					got[k] = v
+				}
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 // TestManagedCertificateHandler_Get_ExportAvailable_FromHasUsableExportGrant

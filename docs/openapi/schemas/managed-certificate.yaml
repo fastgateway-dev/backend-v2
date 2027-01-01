@@ -45,6 +45,12 @@ ManagedCertificate:
       items:
         type: string
       description: URI Subject Alternative Names, applicable to client-usage certificates.
+    keyAlgorithm:
+      type: string
+      description: "Leaf key algorithm: RSA, ECDSA, MLDSA, or Ed25519 (from an uploaded CSR only). Omitted when not recorded."
+    keySize:
+      type: integer
+      description: "Leaf key size: modulus bits (RSA), curve bits (ECDSA) or parameter set (MLDSA). Omitted when not recorded, and for Ed25519."
     exportAvailable:
       type: boolean
       description: Whether the CURRENT caller has an approved, unconsumed, unexpired export grant for this certificate (per-cert AND per-user). Always false on the Create response.
@@ -106,6 +112,12 @@ EnrichedManagedCertificate:
       items:
         type: string
       description: URI Subject Alternative Names, applicable to client-usage certificates.
+    keyAlgorithm:
+      type: string
+      description: "Leaf key algorithm: RSA, ECDSA, MLDSA, or Ed25519 (from an uploaded CSR only). Omitted when not recorded."
+    keySize:
+      type: integer
+      description: "Leaf key size: modulus bits (RSA), curve bits (ECDSA) or parameter set (MLDSA). Omitted when not recorded, and for Ed25519."
     exportAvailable:
       type: boolean
       description: Whether the CURRENT caller has an approved, unconsumed, unexpired export grant for this certificate (per-cert AND per-user).
