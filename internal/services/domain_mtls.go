@@ -184,7 +184,8 @@ func (s *DomainService) AddDomainMTLSCA(ctx context.Context, domainID uuid.UUID,
 	if settings.Config.MTLS.Enabled {
 		// Warnings discarded: this call always just added a CA to the
 		// resolved ref list, so mtlsNoCAWarning (empty resolved list) can
-		// never fire here -- there is nothing to surface.
+		// never fire here. http3MTLSWarning can, but this method has no
+		// warning return; UpdateDomainSettings is the path that surfaces it.
 		if _, err := s.applyEnvoyGatewayClientTrafficPolicy(ctx, domain, &settings.Config); err != nil {
 			return nil, err
 		}
@@ -252,6 +253,7 @@ func (s *DomainService) RemoveDomainMTLSCA(ctx context.Context, domainID uuid.UU
 	// resolved ref list, but the auto-disable three lines above already
 	// forces Enabled false whenever removing this CA empties the
 	// domain-level CACerts list, so that combination cannot occur here.
+	// http3MTLSWarning can fire, but this method has no warning return.
 	if _, err := s.applyEnvoyGatewayClientTrafficPolicy(ctx, domain, &settings.Config); err != nil {
 		return nil, err
 	}
