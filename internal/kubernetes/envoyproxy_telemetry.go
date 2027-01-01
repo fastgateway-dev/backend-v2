@@ -12,6 +12,11 @@ func BuildAccessLog(cfg *models.TelemetryAccessLogConfig) map[string]interface{}
 	if cfg == nil {
 		return nil
 	}
+	// Envoy Gateway switches access logs off with its own field. It has no
+	// "Disabled" format and rejects an EnvoyProxy that carries one.
+	if cfg.Format.Type == "disabled" {
+		return map[string]interface{}{"disable": true}
+	}
 	format := buildAccessLogFormat(cfg.Format)
 	sinks := buildAccessLogSinks(cfg.Sink)
 
@@ -34,8 +39,6 @@ func buildAccessLogFormat(f models.TelemetryAccessLogFormat) map[string]interfac
 		}
 		out["json"] = jsonMap
 		return out
-	case "disabled":
-		return map[string]interface{}{"type": "Disabled"}
 	default: // "text"
 		return map[string]interface{}{
 			"type": "Text",

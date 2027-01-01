@@ -153,3 +153,27 @@ func TestEnvoyProxyTelemetry(t *testing.T) {
 		t.Fatalf("EnvoyProxy %s: metrics.prometheus.disable=%v (found=%v err=%v), want false", dt.K8sEnvoyProxyName, promDisable, found, err)
 	}
 }
+
+// TestEnvoyProxyAccessLogDisabled checks that a template with access logs
+// switched off is accepted by Envoy Gateway's own schema. getEnvoyProxy fails
+// when the API server rejected the EnvoyProxy.
+func TestEnvoyProxyAccessLogDisabled(t *testing.T) {
+	t.Parallel()
+
+	dt := createDomainTemplate(t, services.CreateDomainTemplateInput{
+		Name: harness.UniqueName(t),
+		TelemetryAccessLog: &models.TelemetryAccessLogConfig{
+			Format: models.TelemetryAccessLogFormat{Type: "disabled"},
+			Sink: models.TelemetryAccessLogSink{
+				Type: "file",
+				File: &models.TelemetryAccessLogFileSink{Path: "/dev/stdout"},
+			},
+		},
+	})
+
+	ep := getEnvoyProxy(t, dt.K8sEnvoyProxyName)
+	disabled, found, err := unstructured.NestedBool(ep.Object, "spec", "telemetry", "accessLog", "disable")
+	if err != nil || !found || !disabled {
+		t.Fatalf("EnvoyProxy %s: accessLog.disable=%v (found=%v err=%v), want true", dt.K8sEnvoyProxyName, disabled, found, err)
+	}
+}
