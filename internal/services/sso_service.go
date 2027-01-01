@@ -336,9 +336,10 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 
 	// Extract claims
 	var claims struct {
-		Sub   string `json:"sub"`
-		Email string `json:"email"`
-		Name  string `json:"name"`
+		Sub           string `json:"sub"`
+		Email         string `json:"email"`
+		EmailVerified any    `json:"email_verified"`
+		Name          string `json:"name"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("failed to parse ID token claims: %w", err)
@@ -346,6 +347,12 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 
 	if claims.Email == "" {
 		return nil, errors.New("email claim is required but not present in ID token")
+	}
+
+	// Accounts are linked by email, so an unverified one could take over
+	// another person's account.
+	if emailExplicitlyUnverified(claims.EmailVerified) {
+		return nil, errors.New("the identity provider has not verified this email address")
 	}
 
 	// Check allowed domains
@@ -398,6 +405,19 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		RefreshToken: refreshToken,
 		IsNewUser:    isNew,
 	}, nil
+}
+
+// emailExplicitlyUnverified reports whether the email_verified claim says the
+// address was not verified. Some providers send it as a string. A missing claim
+// is not a refusal: many providers never send it.
+func emailExplicitlyUnverified(claim any) bool {
+	switch v := claim.(type) {
+	case bool:
+		return !v
+	case string:
+		return strings.EqualFold(v, "false")
+	}
+	return false
 }
 
 // findOrCreateUser finds an existing user or creates a new one based on OIDC claims.
