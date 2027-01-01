@@ -120,7 +120,7 @@ func TestMLDSAClientCertificateMTLS(t *testing.T) {
 	harness.SkipIfBelowEG110(t, env.Cfg.EnvoyGatewayVersion)
 	cleanupClientMTLSDomainSettings(t, false)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 
 	// Distinct CA common names: both CAs are in one trust bundle.
@@ -238,7 +238,7 @@ func TestMLDSAServerCertificateHTTP3(t *testing.T) {
 	harness.SkipIfBelowEG110(t, env.Cfg.EnvoyGatewayVersion)
 	cleanupClientMTLSDomainSettings(t, false)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 
 	probeBin := buildHTTP3Probe(t, ctx)
@@ -256,6 +256,7 @@ func TestMLDSAServerCertificateHTTP3(t *testing.T) {
 	}
 	waitForDomainCTPAccepted(t, ctx)
 	control := pollHTTP3Probe(t, ctx, probeBin, "RSA")
+	controlOK := control.Connected && control.LeafKeyAlgorithm == "RSA"
 
 	attachServerCert(t, ctx, certID)
 	// TCP serving the leaf shows that the certificate reached Envoy.
@@ -267,9 +268,12 @@ func TestMLDSAServerCertificateHTTP3(t *testing.T) {
 		leaf = "none"
 	}
 	line := fmt.Sprintf("HTTP3_MLDSA_RESULT connected=%t leaf=%s", res.Connected, leaf)
-	if !control.Connected {
-		line += " (inconclusive: HTTP/3 did not connect with the RSA certificate either)"
-		t.Logf("control probe error: %s", control.Error)
+	if !controlOK {
+		t.Logf("control probe: connected=%t leaf=%q error=%s", control.Connected, control.LeafKeyAlgorithm, control.Error)
+		// A connection with the ML-DSA certificate stands on its own.
+		if !res.Connected {
+			line += " (inconclusive: HTTP/3 did not connect with the RSA certificate either)"
+		}
 	}
 	if !res.Connected {
 		t.Logf("probe error: %s", res.Error)
