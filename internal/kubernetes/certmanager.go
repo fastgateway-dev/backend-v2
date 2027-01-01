@@ -104,18 +104,23 @@ func LeafCertificate(cfg LeafCertConfig) *unstructured.Unstructured {
 	if cfg.Usage == models.ManagedCertUsageClient {
 		extUsage = "client auth"
 	}
-	usages := []interface{}{extUsage, "digital signature"}
-	// ML-DSA keys only sign: RFC 9881 section 5 forbids key encipherment, and
-	// cert-manager rejects a Certificate that asks for it.
-	if cfg.KeyAlgorithm != "MLDSA" {
-		usages = append(usages, "key encipherment")
-	}
-	spec["usages"] = usages
+	spec["usages"] = keyUsages(extUsage, cfg.KeyAlgorithm)
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
 		"metadata": map[string]interface{}{"name": cfg.Name, "namespace": cfg.Namespace, "labels": managedByLabels()},
 		"spec":     spec,
 	}}
+}
+
+// keyUsages lists the usages of a leaf certificate with a key of keyAlgorithm.
+func keyUsages(extUsage, keyAlgorithm string) []interface{} {
+	usages := []interface{}{extUsage, "digital signature"}
+	// ML-DSA keys only sign: RFC 9881 section 5 forbids key encipherment, and
+	// cert-manager rejects a Certificate or CertificateRequest that asks for it.
+	if keyAlgorithm != "MLDSA" {
+		usages = append(usages, "key encipherment")
+	}
+	return usages
 }
 
 // CertificateRequestConfig configures the CertificateRequest built by
@@ -126,6 +131,7 @@ type CertificateRequestConfig struct {
 	IssuerName   string
 	Request      []byte // PEM-encoded CSR bytes
 	DurationDays int
+	KeyAlgorithm string // algorithm of the CSR's public key
 }
 
 // CertificateRequestObject builds a cert-manager CertificateRequest for
@@ -138,7 +144,7 @@ func CertificateRequestObject(config CertificateRequestConfig) *unstructured.Uns
 		"issuerRef": map[string]interface{}{
 			"name": config.IssuerName, "kind": "Issuer", "group": "cert-manager.io",
 		},
-		"usages": []interface{}{"client auth", "digital signature", "key encipherment"},
+		"usages": keyUsages("client auth", config.KeyAlgorithm),
 	}
 	if config.DurationDays > 0 {
 		spec["duration"] = hoursDuration(config.DurationDays)

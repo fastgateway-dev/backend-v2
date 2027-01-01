@@ -141,6 +141,17 @@ func TestCertificateRequest_Golden(t *testing.T) {
 	assertGolden(t, "certmanager", "certificate-request", obj)
 }
 
+func TestCertificateRequest_MLDSA_Golden(t *testing.T) {
+	obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{
+		Name: "csr-abc", Namespace: "fastgateway-system",
+		IssuerName:   "iss-1",
+		Request:      []byte(sampleCSRPEM),
+		DurationDays: 90,
+		KeyAlgorithm: "MLDSA",
+	})
+	assertGolden(t, "certmanager", "certificate-request-mldsa", obj)
+}
+
 func TestACMEIssuer_Golden(t *testing.T) {
 	obj := kubernetes.ACMEIssuer(kubernetes.ACMEIssuerConfig{
 		Name: "iss-acme", Namespace: "fastgateway-system", Server: "https://acme-v02.api.letsencrypt.org/directory",

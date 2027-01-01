@@ -25,6 +25,10 @@ func (e keySpecError) Error() string { return string(e) }
 
 func (e keySpecError) Is(target error) bool { return target == ErrInvalidKeySpec }
 
+func unsupportedKeyAlgorithm(alg string) error {
+	return keySpecError(fmt.Sprintf("unsupported key algorithm %q: use RSA, ECDSA or MLDSA", alg))
+}
+
 // resolveKeySpec applies the key algorithm and size defaults for a new
 // certificate (isCA selects the CA defaults) and validates the result. It is
 // for create paths only: stored rows that predate validation must stay usable.
@@ -46,7 +50,7 @@ func resolveKeySpec(alg string, size int, isCA bool) (string, int, error) {
 	case keyAlgorithmMLDSA:
 		sizes, defaultSize = []int{44, 65, 87}, 65
 	default:
-		return "", 0, keySpecError(fmt.Sprintf("unsupported key algorithm %q: use RSA, ECDSA or MLDSA", alg))
+		return "", 0, unsupportedKeyAlgorithm(alg)
 	}
 
 	if size == 0 {

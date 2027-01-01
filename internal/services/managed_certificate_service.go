@@ -2,6 +2,9 @@ package services
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/mldsa"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -17,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	approvalpkg "github.com/fastgateway-dev/backend-v2/internal/approval"
+	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
@@ -88,6 +92,7 @@ type ManagedCertificateService struct {
 	clientRepo    repository.ClientRepositoryInterface
 	tenantSecrets TenantSecretDeleter
 	exportGrants  repository.CertificateExportGrantRepositoryInterface
+	capabilities  l4VersionResolver
 }
 
 // ManagedCertificateServiceDeps are ManagedCertificateService's required
@@ -106,6 +111,7 @@ type ManagedCertificateServiceDeps struct {
 	ClientRepo      repository.ClientRepositoryInterface                 // referential guard (GetByManagedCertificateID)
 	TenantSecrets   TenantSecretDeleter                                  // tenant-cluster secret cleanup
 	ExportGrantRepo repository.CertificateExportGrantRepositoryInterface // issues one-time export grants (ApprovalActionExport)
+	Capabilities    l4VersionResolver                                    // gates ML-DSA certificates on the project's cluster
 }
 
 func NewManagedCertificateService(deps ManagedCertificateServiceDeps) *ManagedCertificateService {
@@ -146,6 +152,9 @@ func NewManagedCertificateService(deps ManagedCertificateServiceDeps) *ManagedCe
 	if deps.ExportGrantRepo == nil {
 		missing = append(missing, "ExportGrantRepo")
 	}
+	if deps.Capabilities == nil {
+		missing = append(missing, "Capabilities")
+	}
 	if len(missing) > 0 {
 		panic("services.NewManagedCertificateService: missing required dependency: " + strings.Join(missing, ", "))
 	}
@@ -162,6 +171,7 @@ func NewManagedCertificateService(deps ManagedCertificateServiceDeps) *ManagedCe
 		clientRepo:    deps.ClientRepo,
 		tenantSecrets: deps.TenantSecrets,
 		exportGrants:  deps.ExportGrantRepo,
+		capabilities:  deps.Capabilities,
 	}
 }
 
@@ -242,21 +252,25 @@ func (s *ManagedCertificateService) Create(projectID uuid.UUID, input *CreateCer
 		if err := validateCSRPEM(input.CSR); err != nil {
 			return nil, nil, fmt.Errorf("invalid CSR: %w", err)
 		}
-	}
-
-	if keyMode == models.ManagedCertKeyModeCSR {
-		// The key belongs to the CSR, so the request's spec is not validated.
-		if input.KeyAlgorithm == "" {
-			input.KeyAlgorithm = keyAlgorithmRSA
-		}
-		if input.KeySize == 0 {
-			input.KeySize = 2048
-		}
+		// The key belongs to the CSR, so the CSR decides the spec, whatever
+		// the request says.
+		input.KeyAlgorithm, input.KeySize, err = csrKeySpec(input.CSR)
 	} else {
 		input.KeyAlgorithm, input.KeySize, err = resolveKeySpec(input.KeyAlgorithm, input.KeySize, false)
-		if err != nil {
-			return nil, nil, err
-		}
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Gated at submit time only: an approved certificate is issued as is.
+	isMLDSA := input.KeyAlgorithm == keyAlgorithmMLDSA
+	if err := checkGates(context.Background(), s.capabilities, projectID, []gatedValue{{
+		Capability: capabilities.CapMLDSACertificates,
+		Field:      "ML-DSA certificates",
+		Set:        isMLDSA,
+		Changed:    isMLDSA,
+	}}); err != nil {
+		return nil, nil, err
 	}
 	if input.DurationDays == 0 {
 		input.DurationDays = 90
@@ -533,19 +547,52 @@ func validateCreateCertificateInput(input *CreateCertificateInput) error {
 	return nil
 }
 
-// validateCSRPEM checks that csrPEM decodes as a PEM block and parses as a
-// well-formed PKCS#10 certificate signing request. Used by Create for
-// keyMode=csr, where the caller supplies the CSR and cert-manager only
-// signs it.
-func validateCSRPEM(csrPEM string) error {
+// parseCSRPEM decodes csrPEM as a PEM block holding a PKCS#10 certificate
+// signing request.
+func parseCSRPEM(csrPEM string) (*x509.CertificateRequest, error) {
 	block, _ := pem.Decode([]byte(csrPEM))
 	if block == nil {
-		return errors.New("csr is not a valid PEM block")
+		return nil, errors.New("csr is not a valid PEM block")
 	}
-	if _, err := x509.ParseCertificateRequest(block.Bytes); err != nil {
-		return fmt.Errorf("parse certificate request: %w", err)
+	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse certificate request: %w", err)
 	}
-	return nil
+	return csr, nil
+}
+
+// validateCSRPEM checks that csrPEM is a well-formed CSR. Used by Create for
+// keyMode=csr, where the caller supplies the CSR and cert-manager only signs
+// it.
+func validateCSRPEM(csrPEM string) error {
+	_, err := parseCSRPEM(csrPEM)
+	return err
+}
+
+// csrKeySpec reports the key algorithm and size of the CSR's public key: the
+// parameter set for ML-DSA, the curve bits for ECDSA, the modulus bits for
+// RSA.
+func csrKeySpec(csrPEM string) (string, int, error) {
+	csr, err := parseCSRPEM(csrPEM)
+	if err != nil {
+		return "", 0, err
+	}
+	switch key := csr.PublicKey.(type) {
+	case *mldsa.PublicKey:
+		switch key.Parameters() {
+		case mldsa.MLDSA44():
+			return keyAlgorithmMLDSA, 44, nil
+		case mldsa.MLDSA65():
+			return keyAlgorithmMLDSA, 65, nil
+		case mldsa.MLDSA87():
+			return keyAlgorithmMLDSA, 87, nil
+		}
+	case *ecdsa.PublicKey:
+		return keyAlgorithmECDSA, key.Curve.Params().BitSize, nil
+	case *rsa.PublicKey:
+		return keyAlgorithmRSA, key.N.BitLen(), nil
+	}
+	return "", 0, unsupportedKeyAlgorithm(csr.PublicKeyAlgorithm.String())
 }
 
 // OnApproved issues the leaf cert-manager Certificate for a
@@ -588,6 +635,7 @@ func (s *ManagedCertificateService) OnApproved(a *models.Approval) error {
 			IssuerName:   issuer.Config.IssuerName,
 			Request:      []byte(cert.Config.CSRPEM),
 			DurationDays: cert.Config.DurationDays,
+			KeyAlgorithm: cert.Config.KeyAlgorithm,
 		})
 		if err := s.controlPlane.ApplyNamespaced(ctx, kubernetes.CertManagerCertificateRequestGVR, obj); err != nil {
 			cert.Status = models.ManagedCertStatusError
