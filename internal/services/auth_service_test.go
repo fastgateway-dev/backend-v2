@@ -237,8 +237,7 @@ func TestAuthService_ChangePassword_Success(t *testing.T) {
 	}
 
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
-	mockUserRepo.On("Update", mock.AnythingOfType("*models.User")).Return(nil)
-	mockUserRepo.On("BumpTokenVersion", userID).Return(1, nil)
+	mockUserRepo.On("ChangePassword", user, mock.Anything).Return(1, nil)
 
 	_, err := svc.ChangePassword(context.Background(), userID, "old-password", "new-password-123", "", nil)
 

@@ -266,9 +266,11 @@ func emailFrom(token *oidc.IDToken, claim string) (string, bool) {
 
 // isInvisible reports whether r shows nothing, or changes how the text around
 // it is shown. Two emails that look the same could differ only by it. Some
-// letters and marks are invisible too, and those are in the two tables.
+// letters and marks are invisible too, and those are in the two tables. The
+// blank braille pattern and the null notehead are symbols in neither.
 func isInvisible(r rune) bool {
-	return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	return !unicode.IsPrint(r) || r == '\u2800' || r == '\U0001D159' ||
+		unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 func signatureAlgorithmNames() []string {

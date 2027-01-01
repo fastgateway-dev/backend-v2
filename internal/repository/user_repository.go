@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"errors"
+
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -104,6 +106,32 @@ func (r *UserRepository) BumpTokenVersion(id uuid.UUID) (int, error) {
 	}
 	if res.RowsAffected == 0 {
 		return 0, gorm.ErrRecordNotFound
+	}
+	return version, nil
+}
+
+// ErrUserChanged means that a user is no longer as the caller read it, or is
+// inactive or gone.
+var ErrUserChanged = errors.New("the user has changed")
+
+// ChangePassword sets a user's password hash, revokes every token issued
+// before, and returns the new token version. It does so only while the account
+// is active and its password, token version and email are still those of user,
+// and returns ErrUserChanged otherwise. One statement does it all, so a change
+// that someone else makes at the same time is never overwritten.
+func (r *UserRepository) ChangePassword(user *models.User, newHash string) (int, error) {
+	var version int
+	res := r.db.Raw(`
+		UPDATE users SET password_hash = ?, token_version = token_version + 1, updated_at = now()
+		WHERE id = ? AND password_hash = ? AND token_version = ? AND email = ? AND is_active
+		RETURNING token_version`,
+		newHash, user.ID, user.PasswordHash, user.TokenVersion, user.Email,
+	).Scan(&version)
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return 0, ErrUserChanged
 	}
 	return version, nil
 }

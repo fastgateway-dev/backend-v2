@@ -95,10 +95,12 @@ The checks run in this order: the current password, the rules for the new one, t
 | The user's own, valid, type `refresh` | Password changed, new `refresh` tokens |
 | The user's own, valid, type `refresh-jwt`, and the proxy JWT passes the same check as on a refresh | Password changed, new `refresh-jwt` tokens |
 | The same, but the proxy JWT is refused | 401, cookie cleared, password unchanged |
-| The same, but the keys are unavailable | 503, cookie kept, password unchanged |
+| The same, but the keys are unavailable or the sign-in settings can't be read | 503, cookie kept, password unchanged |
 | None, or one that is invalid, expired, revoked or another user's | Password changed, 204 with no token and no cookie |
 
-A database that can't be read gives 503 and leaves the password unchanged, whatever the cookie. It does not count as an invalid cookie.
+The proxy check can take seconds, and an owner may reset the password, revoke the sessions or deactivate the account in that time. The owner's change must win. So one SQL statement saves the new password and ends the sessions, and only while the account is active and its password, token version and email are still those that were checked. Otherwise the answer is 401, the cookie is cleared, and the page says "your account changed while the password was being changed; sign in again".
+
+A database failure outside the proxy check gives 500, keeps the cookie and leaves the password unchanged. It does not count as an invalid cookie. The response has a fixed text, and the cause goes to the log.
 
 Without the proxy check, someone who lost access in the proxy could keep a session alive by changing their password again and again. An access token in the last case would allow the same, because a JWT session could leave out its cookie.
 

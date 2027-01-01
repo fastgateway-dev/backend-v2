@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
+	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -151,6 +153,7 @@ func TestRefreshToken_ProxySession(t *testing.T) {
 			assert.Nil(t, login)
 			assert.EqualError(t, err, "the proxy no longer confirms this sign-in")
 			assert.NotErrorIs(t, err, services.ErrSessionCheckUnavailable)
+			assert.Contains(t, logged.String(), "Refused the proxy session")
 			assert.Contains(t, logged.String(), tc.log)
 			assert.Contains(t, logged.String(), s.user.ID.String())
 			assert.NotContains(t, logged.String(), s.refresh)
@@ -296,14 +299,14 @@ func newPasswordSession(t *testing.T) *proxySession {
 	return s
 }
 
-// expectPasswordChange expects one save of the new password and then one
-// revocation. Without it, either would panic.
+// expectPasswordChange expects one save of the new password for the user that
+// was checked. Without it, a save would panic.
 func (s *proxySession) expectPasswordChange(t *testing.T) {
 	t.Helper()
-	s.users.On("Update", mock.MatchedBy(func(u *models.User) bool {
-		return u.ID == s.user.ID && bcrypt.CompareHashAndPassword([]byte(*u.PasswordHash), []byte("new-password-123")) == nil
-	})).Return(nil).Once()
-	s.users.On("BumpTokenVersion", s.user.ID).Return(s.user.TokenVersion+1, nil).Once()
+	checked := *s.user
+	s.users.On("ChangePassword", &checked, mock.MatchedBy(func(hash string) bool {
+		return bcrypt.CompareHashAndPassword([]byte(hash), []byte("new-password-123")) == nil
+	})).Return(s.user.TokenVersion+1, nil).Once()
 }
 
 func TestChangePassword_KeepsTheSessionType(t *testing.T) {
@@ -394,7 +397,7 @@ func TestChangePassword_ChangesNothingWhenACheckFails(t *testing.T) {
 	}
 	const current, next = "old-password", "new-password-123"
 
-	// Update and BumpTokenVersion are never set up, so calling them panics.
+	// The save is never set up, so calling it panics.
 	for _, tc := range []struct {
 		name          string
 		current, next string
@@ -415,17 +418,10 @@ func TestChangePassword_ChangesNothingWhenACheckFails(t *testing.T) {
 			userFound(s)
 			s.settings.On("Get").Return(nil, errDatabase)
 		}, services.ErrSessionCheckUnavailable, ""},
-		{"user can't be read", current, next, func(s *proxySession) {
-			s.users.On("GetByID", s.user.ID).Return(nil, errDatabase)
-		}, services.ErrSessionCheckUnavailable, ""},
-		{"user can't be read again after the proxy check", current, next, func(s *proxySession) {
-			s.users.On("GetByID", s.user.ID).Return(s.user, nil).Once()
-			s.users.On("GetByID", s.user.ID).Return(nil, errDatabase).Once()
-			signedInAs(s.settings, s.verifier, models.SSOConfig{}, "ana@example.com")
-		}, services.ErrSessionCheckUnavailable, ""},
-		// The proxy is not set up in these two: the passwords are checked first.
+		// The proxy is not set up in these: the passwords are checked first.
 		{"wrong current password", "wrong-password", next, userFound, nil, "current password is incorrect"},
 		{"new password too short", current, "short", userFound, nil, "new password must be at least 8 characters"},
+		{"new password too long", current, strings.Repeat("a", 73), userFound, nil, "new password must be at most 72 bytes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			captureLog(t)
@@ -447,18 +443,66 @@ func TestChangePassword_ChangesNothingWhenACheckFails(t *testing.T) {
 	}
 }
 
-// The proxy check can take seconds, and the save writes the whole user.
-func TestChangePassword_KeepsChangesMadeDuringTheProxyCheck(t *testing.T) {
-	s := newPasswordSession(t)
-	deactivated := *s.user
-	deactivated.IsActive = false
-	s.users.On("GetByID", s.user.ID).Return(s.user, nil).Once()
-	s.users.On("GetByID", s.user.ID).Return(&deactivated, nil).Once()
-	signedInAs(s.settings, s.verifier, models.SSOConfig{}, "ana@example.com")
-	s.users.On("Update", mock.MatchedBy(func(u *models.User) bool { return !u.IsActive })).Return(nil).Once()
-	s.users.On("BumpTokenVersion", s.user.ID).Return(4, nil).Once()
+// The proxy check can take seconds. What an owner does to the account in that
+// time must win.
+func TestChangePassword_AccountChangedDuringTheProxyCheck(t *testing.T) {
+	ownerHash := "the hash of the owner's new password"
+	for name, change := range map[string]func(*models.User){
+		"password reset": func(u *models.User) { u.PasswordHash, u.TokenVersion = &ownerHash, u.TokenVersion+1 },
+		"revoked":        func(u *models.User) { u.TokenVersion++ },
+		"deactivated":    func(u *models.User) { u.IsActive = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newPasswordSession(t)
+			stored := *s.user
+			s.users.EXPECT().GetByID(s.user.ID).RunAndReturn(func(uuid.UUID) (*models.User, error) {
+				loaded := stored
+				return &loaded, nil
+			})
+			s.settings.On("Get").Return(&models.SSOConfig{JWTEnabled: true}, nil)
+			s.settings.On("ListJWTProviders").Return(nil, nil)
+			s.verifier.On("Verify", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(mock.Arguments) { change(&stored) }).
+				Return(&proxyjwt.Identity{Email: "ana@example.com"}, nil)
+			// The same condition as in the repository's SQL, which has its own
+			// test.
+			s.users.EXPECT().ChangePassword(mock.Anything, mock.Anything).RunAndReturn(func(u *models.User, hash string) (int, error) {
+				if *u.PasswordHash != *stored.PasswordHash || u.TokenVersion != stored.TokenVersion || u.Email != stored.Email || !stored.IsActive {
+					return 0, repository.ErrUserChanged
+				}
+				stored.PasswordHash, stored.TokenVersion = &hash, stored.TokenVersion+1
+				return stored.TokenVersion, nil
+			})
+			want := *s.user
+			change(&want)
 
-	_, err := s.auth.ChangePassword(context.Background(), s.user.ID, "old-password", "new-password-123", s.refresh, nil)
+			login, err := s.auth.ChangePassword(context.Background(), s.user.ID, "old-password", "new-password-123", s.refresh, nil)
 
-	assert.NoError(t, err)
+			assert.Nil(t, login)
+			assert.ErrorIs(t, err, services.ErrAccountChanged)
+			assert.Equal(t, want, stored, "the owner's change stays")
+		})
+	}
+}
+
+func TestChangePassword_DatabaseErrors(t *testing.T) {
+	for name, setUp := range map[string]func(*proxySession){
+		"load": func(s *proxySession) { s.users.On("GetByID", s.user.ID).Return(nil, errDatabase) },
+		"save": func(s *proxySession) {
+			s.users.On("GetByID", s.user.ID).Return(s.user, nil)
+			s.users.On("ChangePassword", mock.Anything, mock.Anything).Return(0, errDatabase)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newPasswordSession(t)
+			setUp(s)
+
+			login, err := s.auth.ChangePassword(context.Background(), s.user.ID, "old-password", "new-password-123", "", nil)
+
+			assert.Nil(t, login)
+			assert.ErrorIs(t, err, services.ErrPasswordChangeFailed)
+			assert.ErrorIs(t, err, errDatabase, "the cause is there for the log")
+			assert.NotErrorIs(t, err, services.ErrAccountChanged)
+		})
+	}
 }

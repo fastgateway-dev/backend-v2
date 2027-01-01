@@ -379,6 +379,7 @@ type UserRepositoryInterface interface {
 	GetByProviderSubject(subject string) (*models.User, error)
 	Count() (int, error)
 	BumpTokenVersion(id uuid.UUID) (int, error)
+	ChangePassword(user *models.User, newHash string) (int, error)
 	FindByEmailFold(email string) ([]models.User, error)
 	CountPasswordOwners() (int, error)
 }

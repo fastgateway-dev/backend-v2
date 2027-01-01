@@ -162,6 +162,16 @@ type LoginResponse struct {
 // cause, which is for the log only.
 var ErrSessionCheckUnavailable = errors.New("can't check your sign-in right now, try again")
 
+// ErrAccountChanged means that someone changed the account while its user was
+// changing the password, for example an owner who reset or deactivated it. The
+// password was not changed, and the session must end.
+var ErrAccountChanged = errors.New("your account changed while the password was being changed; sign in again")
+
+// ErrPasswordChangeFailed means that the password was not changed because of a
+// failure that is not the user's. An error that wraps it also has the cause,
+// which is for the log only.
+var ErrPasswordChangeFailed = errors.New("can't change the password right now, try again")
+
 // ErrProxySessionEnded means that a session started with a proxy JWT, and the
 // proxy JWT on the request no longer lets its person in. The session must end.
 var ErrProxySessionEnded = errors.New("the proxy no longer confirms this sign-in")
@@ -286,8 +296,10 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, h h
 		return nil, errors.New("invalid refresh token")
 	case errors.Is(err, errTokenRevoked):
 		return nil, err
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, errors.New("user not found")
 	case err != nil:
-		return nil, userLookupError(err)
+		return nil, fmt.Errorf("%w: find the user: %w", ErrSessionCheckUnavailable, err)
 	}
 
 	if !user.IsActive {
@@ -302,15 +314,6 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, h h
 	return s.issueTokens(user, tokenType)
 }
 
-// userLookupError turns the error of a failed user lookup into the one to
-// return. Only a user who does not exist has no session.
-func userLookupError(err error) error {
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return errors.New("user not found")
-	}
-	return fmt.Errorf("%w: find the user: %w", ErrSessionCheckUnavailable, err)
-}
-
 // checkProxySession returns ErrProxySessionEnded when the proxy JWT in h does
 // not let the user in any more. Every error it does not know counts as "could
 // not be checked", so that a failure never ends a valid session.
@@ -321,7 +324,7 @@ func (s *AuthService) checkProxySession(ctx context.Context, h http.Header, user
 	}
 	var denied *SignInDeniedError
 	if errors.Is(err, proxyjwt.ErrNoValidToken) || errors.Is(err, errAnotherPerson) || errors.As(err, &denied) {
-		log.Printf("Ended the proxy session of user %s: %v", user.ID, err)
+		log.Printf("Refused the proxy session of user %s: %v", user.ID, err)
 		return ErrProxySessionEnded
 	}
 	return fmt.Errorf("%w: %w", ErrSessionCheckUnavailable, err)
@@ -406,6 +409,9 @@ func (s *AuthService) RevokeAPIToken(tokenID, userID uuid.UUID) error {
 	return s.apiTokenRepo.Delete(tokenID)
 }
 
+// maxPasswordBytes is the longest password that bcrypt takes.
+const maxPasswordBytes = 72
+
 // HashPassword hashes a password
 func HashPassword(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -424,11 +430,16 @@ func HashPassword(password string) (string, error) {
 // When the session started with a proxy JWT, h must hold a valid one for the
 // same person, as in RefreshToken. The error is ErrProxySessionEnded when it
 // does not, and wraps ErrSessionCheckUnavailable when that could not be
-// checked. The password is changed only after every check has passed.
+// checked. It is ErrAccountChanged when the account changed since the checks,
+// and wraps ErrPasswordChangeFailed when the database or the hashing failed.
+// The password is changed only when there is no error.
 func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, currentPassword, newPassword, refreshToken string, h http.Header) (*LoginResponse, error) {
 	user, err := s.userRepo.GetByID(userID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errors.New("user not found")
+	}
 	if err != nil {
-		return nil, userLookupError(err)
+		return nil, fmt.Errorf("%w: find the user: %w", ErrPasswordChangeFailed, err)
 	}
 
 	// Validate current password
@@ -443,11 +454,14 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if len(newPassword) < 8 {
 		return nil, errors.New("new password must be at least 8 characters")
 	}
+	if len(newPassword) > maxPasswordBytes {
+		return nil, fmt.Errorf("new password must be at most %d bytes", maxPasswordBytes)
+	}
 
 	// Hash new password
 	newHash, err := HashPassword(newPassword)
 	if err != nil {
-		return nil, errors.New("failed to hash password")
+		return nil, fmt.Errorf("%w: hash the password: %w", ErrPasswordChangeFailed, err)
 	}
 
 	refreshType := s.refreshTypeFor(user, refreshToken)
@@ -455,23 +469,18 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 		if err := s.checkProxySession(ctx, h, user); err != nil {
 			return nil, err
 		}
-		// That can take seconds. Update writes the whole user, so load it again
-		// to keep a change made in the meantime, such as a deactivation.
-		user, err = s.userRepo.GetByID(userID)
-		if err != nil {
-			return nil, userLookupError(err)
-		}
 	}
 
-	user.PasswordHash = &newHash
-	if err := s.userRepo.Update(user); err != nil {
-		return nil, err
+	// The proxy check can take seconds, so this saves only if the account is
+	// still the one that was checked.
+	version, err := s.userRepo.ChangePassword(user, newHash)
+	if errors.Is(err, repository.ErrUserChanged) {
+		return nil, ErrAccountChanged
 	}
-
-	version, err := s.userRepo.BumpTokenVersion(user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("password changed, but revoking old sessions failed: %w", err)
+		return nil, fmt.Errorf("%w: save the password: %w", ErrPasswordChangeFailed, err)
 	}
+	user.PasswordHash = &newHash
 	user.TokenVersion = version
 
 	if refreshType == "" {

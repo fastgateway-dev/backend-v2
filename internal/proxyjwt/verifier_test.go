@@ -211,6 +211,8 @@ func TestVerify_NoValidToken(t *testing.T) {
 		{"email with an invisible letter", withClaims(claims{"email": "ana\u3164@example.com"}), "email_claim"},
 		{"email with a variation selector", withClaims(claims{"email": "ana\uFE0F@example.com"}), "email_claim"},
 		{"email with an invisible character in the domain", withClaims(claims{"email": "ana@exam\u00ADple.com"}), "email_claim"},
+		{"email with a blank braille pattern", withClaims(claims{"email": "ana\u2800@example.com"}), "email_claim"},
+		{"email with a null notehead", withClaims(claims{"email": "ana\U0001D159@example.com"}), "email_claim"},
 		{"email at an IP address", withClaims(claims{"email": "ana@[127.0.0.1]"}), "email_claim"},
 		{"empty email", withClaims(claims{"email": ""}), "email_claim"},
 		{"email that is a number", withClaims(claims{"email": 7}), "email_claim"},

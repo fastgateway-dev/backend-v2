@@ -151,17 +151,12 @@ func TestAuthService_ChangePasswordRevokesOldTokensAndIssuesNew(t *testing.T) {
 	oldAccess, oldRefresh, err := svc.GenerateTokensForUser(user)
 	require.NoError(t, err)
 
-	var order []string
 	repo.On("GetByID", user.ID).Return(user, nil).Once()
-	repo.On("Update", mock.AnythingOfType("*models.User")).
-		Run(func(mock.Arguments) { order = append(order, "update") }).Return(nil).Once()
-	repo.On("BumpTokenVersion", user.ID).
-		Run(func(mock.Arguments) { order = append(order, "bump") }).Return(3, nil).Once()
+	repo.On("ChangePassword", user, mock.Anything).Return(3, nil).Once()
 
 	resp, err := svc.ChangePassword(context.Background(), user.ID, "old-password", "new-password-123", oldRefresh, nil)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"update", "bump"}, order)
 	require.NotNil(t, resp)
 
 	// New tokens carry the new version; the old access token does not.

@@ -288,9 +288,39 @@ func TestChangePassword_UnavailableKeepsCookie(t *testing.T) {
 	assert.Contains(t, logged.String(), "connection refused")
 }
 
-func TestChangePassword_OtherErrorsKeepCookie(t *testing.T) {
-	w := doChangePassword(t, "refresh-1", nil, errors.New("current password is incorrect"))
+func TestChangePassword_AccountChangedClearsCookie(t *testing.T) {
+	w := doChangePassword(t, "refresh-1", nil, services.ErrAccountChanged)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.JSONEq(t, `{"error":"your account changed while the password was being changed; sign in again"}`, w.Body.String())
+	assert.Less(t, refreshCookieOf(t, w).MaxAge, 0)
+}
+
+func TestChangePassword_FailureHidesTheCause(t *testing.T) {
+	var logged bytes.Buffer
+	before := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(before)
+
+	w := doChangePassword(t, "refresh-1", nil,
+		fmt.Errorf("%w: %w", services.ErrPasswordChangeFailed, errors.New("connection refused")))
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"can't change the password right now, try again"}`, w.Body.String())
 	assert.Empty(t, w.Header().Values("Set-Cookie"))
+	assert.Contains(t, logged.String(), "connection refused")
+}
+
+func TestChangePassword_RefusedInputKeepsCookie(t *testing.T) {
+	for _, text := range []string{
+		"current password is incorrect",
+		"new password must be at least 8 characters",
+		"password login not available for this account",
+	} {
+		w := doChangePassword(t, "refresh-1", nil, errors.New(text))
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.JSONEq(t, `{"error":"`+text+`"}`, w.Body.String())
+		assert.Empty(t, w.Header().Values("Set-Cookie"))
+	}
 }

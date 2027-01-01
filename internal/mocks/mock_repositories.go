@@ -14499,6 +14499,72 @@ func (_c *MockUserRepository_BumpTokenVersion_Call) RunAndReturn(run func(id uui
 	return _c
 }
 
+// ChangePassword provides a mock function for the type MockUserRepository
+func (_mock *MockUserRepository) ChangePassword(user *models.User, newHash string) (int, error) {
+	ret := _mock.Called(user, newHash)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ChangePassword")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*models.User, string) (int, error)); ok {
+		return returnFunc(user, newHash)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*models.User, string) int); ok {
+		r0 = returnFunc(user, newHash)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*models.User, string) error); ok {
+		r1 = returnFunc(user, newHash)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockUserRepository_ChangePassword_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ChangePassword'
+type MockUserRepository_ChangePassword_Call struct {
+	*mock.Call
+}
+
+// ChangePassword is a helper method to define mock.On call
+//   - user *models.User
+//   - newHash string
+func (_e *MockUserRepository_Expecter) ChangePassword(user any, newHash any) *MockUserRepository_ChangePassword_Call {
+	return &MockUserRepository_ChangePassword_Call{Call: _e.mock.On("ChangePassword", user, newHash)}
+}
+
+func (_c *MockUserRepository_ChangePassword_Call) Run(run func(user *models.User, newHash string)) *MockUserRepository_ChangePassword_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *models.User
+		if args[0] != nil {
+			arg0 = args[0].(*models.User)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockUserRepository_ChangePassword_Call) Return(n int, err error) *MockUserRepository_ChangePassword_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockUserRepository_ChangePassword_Call) RunAndReturn(run func(user *models.User, newHash string) (int, error)) *MockUserRepository_ChangePassword_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Count provides a mock function for the type MockUserRepository
 func (_mock *MockUserRepository) Count() (int, error) {
 	ret := _mock.Called()

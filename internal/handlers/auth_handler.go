@@ -239,8 +239,12 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	case errors.Is(err, services.ErrSessionCheckUnavailable):
 		respondSessionUnavailable(c, err)
 		return
-	case errors.Is(err, services.ErrProxySessionEnded):
+	case errors.Is(err, services.ErrProxySessionEnded), errors.Is(err, services.ErrAccountChanged):
 		respondSessionEnded(c, err)
+		return
+	case errors.Is(err, services.ErrPasswordChangeFailed):
+		log.Printf("Password change failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": services.ErrPasswordChangeFailed.Error()})
 		return
 	case err != nil:
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

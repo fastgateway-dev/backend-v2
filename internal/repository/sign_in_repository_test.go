@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -348,6 +349,94 @@ func TestUserRepository_FindByEmailFold(t *testing.T) {
 
 	mixed := signInUser(t, db, "Ana"+domain, nil)
 	assert.ElementsMatch(t, []uuid.UUID{lower, mixed}, ids("ANA"+domain))
+}
+
+func TestUserRepository_ChangePassword(t *testing.T) {
+	const oldHash, newHash = "old-hash", "new-hash"
+	longAgo := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	// checked returns a stored user as the caller's checks saw it.
+	checked := func(t *testing.T, db *gorm.DB) *models.User {
+		t.Helper()
+		id := signInUser(t, db, uuid.NewString()+"@example.com", func(u *models.User) {
+			hash := oldHash
+			u.PasswordHash = &hash
+		})
+		require.NoError(t, db.Exec("UPDATE users SET token_version = 3, updated_at = ? WHERE id = ?", longAgo, id).Error)
+		user, err := repository.NewUserRepository(db).GetByID(id)
+		require.NoError(t, err)
+		require.Equal(t, 3, user.TokenVersion)
+		return user
+	}
+
+	t.Run("unchanged account", func(t *testing.T) {
+		db := signInTx(t)
+		repo := repository.NewUserRepository(db)
+		user, other := checked(t, db), checked(t, db)
+
+		version, err := repo.ChangePassword(user, newHash)
+
+		require.NoError(t, err)
+		assert.Equal(t, 4, version)
+		stored, err := repo.GetByID(user.ID)
+		require.NoError(t, err)
+		assert.True(t, stored.UpdatedAt.After(longAgo), "updated_at is written")
+		want := *user
+		hash := newHash
+		want.PasswordHash, want.TokenVersion, want.UpdatedAt = &hash, 4, stored.UpdatedAt
+		assert.Equal(t, want, *stored, "nothing else changes")
+		untouched, err := repo.GetByID(other.ID)
+		require.NoError(t, err)
+		assert.Equal(t, other, untouched)
+	})
+
+	for name, change := range map[string]string{
+		"password":    "password_hash = 'owner-hash'",
+		"no password": "password_hash = NULL",
+		"version":     "token_version = token_version + 1",
+		"email":       "email = 'changed-' || email",
+		"email case":  "email = upper(email)",
+		"inactive":    "is_active = false",
+	} {
+		t.Run("changed: "+name, func(t *testing.T) {
+			db := signInTx(t)
+			repo := repository.NewUserRepository(db)
+			user := checked(t, db)
+			require.NoError(t, db.Exec("UPDATE users SET "+change+" WHERE id = ?", user.ID).Error)
+			before, err := repo.GetByID(user.ID)
+			require.NoError(t, err)
+
+			_, err = repo.ChangePassword(user, newHash)
+
+			assert.ErrorIs(t, err, repository.ErrUserChanged)
+			after, err := repo.GetByID(user.ID)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+
+	t.Run("deleted", func(t *testing.T) {
+		db := signInTx(t)
+		repo := repository.NewUserRepository(db)
+		user := checked(t, db)
+		require.NoError(t, repo.Delete(user.ID))
+
+		_, err := repo.ChangePassword(user, newHash)
+
+		assert.ErrorIs(t, err, repository.ErrUserChanged)
+	})
+
+	t.Run("a database error is not a changed account", func(t *testing.T) {
+		db := signInTx(t)
+		user := checked(t, db)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err := repository.NewUserRepository(db.WithContext(ctx)).ChangePassword(user, newHash)
+
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, repository.ErrUserChanged)
+	})
 }
 
 func TestUserRepository_CountPasswordOwners(t *testing.T) {
