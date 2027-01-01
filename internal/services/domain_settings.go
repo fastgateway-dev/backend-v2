@@ -24,6 +24,10 @@ import (
 // input itself, so callers can report it as a client error.
 var ErrInvalidDomainSettings = errors.New("invalid domain settings")
 
+// ErrHTTP3WithMTLSOnEG17 rejects HTTP/3 with mutual TLS where Envoy Gateway is
+// too old to serve it.
+var ErrHTTP3WithMTLSOnEG17 = errors.New("HTTP/3 can't be combined with mutual TLS on Envoy Gateway 1.7: Envoy rejects the HTTP/3 listener. Turn one of them off, or upgrade to Envoy Gateway 1.8 or later.")
+
 // UpdateDomainSettingsInput represents input for updating domain settings
 type UpdateDomainSettingsInput struct {
 	ClientConnection     *models.ClientConnectionConfig     `json:"clientConnection,omitempty"`
@@ -67,6 +71,9 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	}
 
 	if err := s.checkRetryAfterToggle(domain, input.Headers); err != nil {
+		return nil, nil, err
+	}
+	if err := s.checkHTTP3WithMTLS(domain, input); err != nil {
 		return nil, nil, err
 	}
 
@@ -177,6 +184,38 @@ func (s *DomainService) checkRetryAfterToggle(domain *models.Domain, headers *mo
 		return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
 	}
 	return nil
+}
+
+// checkHTTP3WithMTLS rejects newly combining HTTP/3 with mutual TLS while the
+// project's cluster is older than Envoy Gateway 1.8. A domain that already
+// stores both stays editable.
+func (s *DomainService) checkHTTP3WithMTLS(domain *models.Domain, input *UpdateDomainSettingsInput) error {
+	if !http3WithMTLS(input.HTTP3, input.MTLS) {
+		return nil
+	}
+	stored, err := s.settingsRepo.GetByDomainID(domain.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("load domain settings for domain %s: %w", domain.ID, err)
+	}
+	if err == nil && stored != nil && http3WithMTLS(stored.Config.HTTP3, stored.Config.MTLS) {
+		return nil
+	}
+	if http3WithMTLSSupported(context.Background(), s.capabilities, domain.ProjectID) {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidDomainSettings, ErrHTTP3WithMTLSOnEG17)
+}
+
+// http3WithMTLS reports whether both HTTP/3 and mutual TLS (optional or
+// required) are on.
+func http3WithMTLS(http3 *models.HTTP3Config, mtls *models.DomainMTLSConfig) bool {
+	return http3 != nil && http3.Enabled && mtls != nil && mtls.Enabled
+}
+
+// http3WithMTLSSupported reports whether the project's cluster can serve HTTP/3
+// with mutual TLS. No capability checker means no gate, as in checkGates.
+func http3WithMTLSSupported(ctx context.Context, caps l4VersionResolver, projectID uuid.UUID) bool {
+	return caps == nil || caps.Has(ctx, projectID, capabilities.CapHTTP3WithClientValidation)
 }
 
 // validateDomainSettingsInput checks the input alone; every error it returns is

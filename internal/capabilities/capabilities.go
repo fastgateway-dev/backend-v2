@@ -10,6 +10,9 @@ const (
 	CapStreams   = "streams"
 	CapL4RouteV1 = "l4RouteV1"
 
+	// CapHTTP3WithClientValidation is HTTP/3 together with mutual TLS.
+	CapHTTP3WithClientValidation = "http3WithClientValidation"
+
 	// Envoy Gateway 1.10 capabilities.
 	CapHealthCheckOptions    = "healthCheckOptions"
 	CapRetryAfterToggle      = "rateLimitRetryAfterToggle"
@@ -69,6 +72,14 @@ var Registry = []Capability{
 		Source:             func(v Versions) string { return v.GatewayAPI },
 		MinMajor:           1,
 		MinMinor:           6,
+		Exposed:            false,
+		DefaultWhenUnknown: true,
+	},
+	{
+		Name:               CapHTTP3WithClientValidation,
+		Source:             envoyGatewayVersion,
+		MinMajor:           1,
+		MinMinor:           8,
 		Exposed:            false,
 		DefaultWhenUnknown: true,
 	},

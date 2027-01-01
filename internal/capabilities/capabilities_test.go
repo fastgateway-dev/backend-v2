@@ -82,3 +82,28 @@ func TestEvaluate_EG110Capabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluate_HTTP3WithClientValidation(t *testing.T) {
+	cases := []struct {
+		envoyGateway string
+		want         bool
+	}{
+		{"1.7.5", false},
+		{"1.8.4", true},
+		{"1.10.1", true},
+		{"", true},
+		{"unknown", true},
+	}
+	for _, c := range cases {
+		t.Run("eg="+c.envoyGateway, func(t *testing.T) {
+			got := Evaluate(Versions{EnvoyGateway: c.envoyGateway})
+			v, ok := got[CapHTTP3WithClientValidation]
+			if !ok || v != c.want {
+				t.Errorf("cap %q = %v (registered %v), want %v", CapHTTP3WithClientValidation, v, ok, c.want)
+			}
+		})
+	}
+	if c, ok := Lookup(CapHTTP3WithClientValidation); !ok || c.Exposed {
+		t.Errorf("%q must exist and not be Exposed; got %+v ok=%v", CapHTTP3WithClientValidation, c, ok)
+	}
+}
