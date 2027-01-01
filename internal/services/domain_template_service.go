@@ -7,6 +7,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
@@ -519,18 +520,17 @@ func (s *DomainTemplateService) Delete(id uuid.UUID) error {
 
 	ctx := context.Background()
 
-	// Delete GatewayClass from Kubernetes
-	if err := s.k8sService.DeleteGatewayClass(ctx, dt.ProjectID, dt.K8sGatewayClassName); err != nil {
-		log.Printf("Failed to delete GatewayClass from Kubernetes: %v", err)
-		// Continue with deletion even if K8s deletion fails
+	// Keep the row when either object could not be removed, so the delete can
+	// be retried instead of leaving them behind (see cleanup.ErrClusterCleanup).
+	var failed cleanup.Errors
+	if dt.K8sGatewayClassName != "" {
+		failed.Add("GatewayClass", s.k8sService.DeleteGatewayClass(ctx, dt.ProjectID, dt.K8sGatewayClassName))
 	}
-
-	// Delete EnvoyProxy from Kubernetes
 	if dt.K8sEnvoyProxyName != "" {
-		if err := s.k8sService.DeleteEnvoyProxy(ctx, dt.ProjectID, kubernetes.EnvoyGatewayNamespace, dt.K8sEnvoyProxyName); err != nil {
-			log.Printf("Failed to delete EnvoyProxy from Kubernetes: %v", err)
-			// Continue with deletion even if K8s deletion fails
-		}
+		failed.Add("EnvoyProxy", s.k8sService.DeleteEnvoyProxy(ctx, dt.ProjectID, kubernetes.EnvoyGatewayNamespace, dt.K8sEnvoyProxyName))
+	}
+	if err := failed.Err(); err != nil {
+		return err
 	}
 
 	return s.dtRepo.Delete(id)

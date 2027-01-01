@@ -45,6 +45,7 @@ type projectRouteFixture struct {
 	domainRepo     *mocks.MockDomainRepository
 	routeRepo      *mocks.MockRouteRepository
 	attachmentRepo *mocks.MockClientAttachmentRepository
+	templateRepo   *mocks.MockDomainTemplateRepository
 }
 
 func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
@@ -74,11 +75,13 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	domainRepo := new(mocks.MockDomainRepository)
 	routeRepo := new(mocks.MockRouteRepository)
 	attachmentRepo := new(mocks.MockClientAttachmentRepository)
+	templateRepo := new(mocks.MockDomainTemplateRepository)
 
 	deps := RouterDeps{
 		AuthMiddleware:            middleware.NewAuthMiddleware(authService),
 		PermChecker:               middleware.NewPermissionChecker(projectRepo, teamRepo),
 		DomainScope:               middleware.RequireDomainScope(domainRepo, routeRepo, attachmentRepo),
+		TemplateScope:             middleware.RequireTemplateScope(templateRepo),
 		AuthHandler:               &handlers.AuthHandler{},
 		SignInHandler:             &handlers.SignInHandler{},
 		SSOHandler:                &handlers.SSOHandler{},
@@ -120,6 +123,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		projectRepo: projectRepo, teamRepo: teamRepo, projectService: projectService,
 		user: user, auditHandler: deps.AuditHandler,
 		domainRepo: domainRepo, routeRepo: routeRepo, attachmentRepo: attachmentRepo,
+		templateRepo: templateRepo,
 	}
 }
 

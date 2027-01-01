@@ -168,6 +168,10 @@ func (s *Client) DeleteGatewayClass(ctx context.Context, projectID uuid.UUID, na
 
 	err = client.Resource(gvr).Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			// Already gone: a retried delete must not fail on it.
+			return nil
+		}
 		return fmt.Errorf("failed to delete gatewayclass: %w", err)
 	}
 
@@ -219,6 +223,10 @@ func (s *Client) DeleteEnvoyProxy(ctx context.Context, projectID uuid.UUID, name
 
 	err = client.Resource(gvr).Namespace(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			// Already gone: a retried delete must not fail on it.
+			return nil
+		}
 		return fmt.Errorf("failed to delete envoyproxy: %w", err)
 	}
 

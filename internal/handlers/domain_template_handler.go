@@ -305,7 +305,7 @@ func (h *DomainTemplateHandler) Delete(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(cleanupStatus(err, http.StatusInternalServerError), gin.H{"error": err.Error()})
 		return
 	}
 

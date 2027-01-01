@@ -2488,6 +2488,14 @@ paths:
       responses:
         '204':
           description: Domain template deleted
+        '409':
+          description: Domains or streams still use the template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/domain-templates/{domainTemplateId}/manifests:
     get:
       tags:

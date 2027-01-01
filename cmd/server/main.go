@@ -547,6 +547,7 @@ func main() {
 		DomainHandler:             domainHandler,
 		DomainEntrypointHandler:   domainEntrypointHandler,
 		DomainScope:               middleware.RequireDomainScope(domainRepo, routeRepo, clientAttachmentRepo),
+		TemplateScope:             middleware.RequireTemplateScope(domainTemplateRepo),
 		StreamHandler:             streamHandler,
 		TopologyHandler:           topologyHandler,
 		OpenAPIImportHandler:      openapiImportHandler,
@@ -607,6 +608,9 @@ type RouterDeps struct {
 	// DomainScope checks that :domainId, :routeId and :attachmentId in a
 	// domain-scoped path belong to the project (middleware.RequireDomainScope).
 	DomainScope gin.HandlerFunc
+	// TemplateScope checks that :domainTemplateId belongs to the project
+	// (middleware.RequireTemplateScope).
+	TemplateScope gin.HandlerFunc
 
 	AuthHandler               *handlers.AuthHandler
 	SignInHandler             *handlers.SignInHandler
@@ -958,7 +962,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Domain Templates - Read access (users who can manage domains can list/view templates)
 				domainTemplatesRead := projects.Group("/:projectId/domain-templates")
-				domainTemplatesRead.Use(deps.PermChecker.RequireDomainTemplateReadAccess())
+				domainTemplatesRead.Use(deps.PermChecker.RequireDomainTemplateReadAccess(), deps.TemplateScope)
 				{
 					domainTemplatesRead.GET("", deps.DomainTemplateHandler.List)
 					domainTemplatesRead.GET("/:domainTemplateId", deps.DomainTemplateHandler.Get)
@@ -970,7 +974,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Domain Templates - Write access (Owner or Project Admin only)
 				domainTemplatesWrite := projects.Group("/:projectId/domain-templates")
-				domainTemplatesWrite.Use(deps.PermChecker.RequireDomainTemplateAccess())
+				domainTemplatesWrite.Use(deps.PermChecker.RequireDomainTemplateAccess(), deps.TemplateScope)
 				{
 					domainTemplatesWrite.POST("", deps.DomainTemplateHandler.Create)
 					domainTemplatesWrite.POST("/preview-create", deps.DomainTemplateHandler.PreviewCreate)

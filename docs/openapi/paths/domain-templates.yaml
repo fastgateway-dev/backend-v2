@@ -99,6 +99,14 @@ domain-templates_{id}:
     responses:
       '204':
         description: Domain template deleted
+      '409':
+        description: Domains or streams still use the template
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '502':
+        $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
 domain-templates_{id}_manifests:
   get:
