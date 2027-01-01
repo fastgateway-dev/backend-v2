@@ -10,6 +10,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // DomainTemplateHandler handles domain template endpoints
@@ -254,8 +255,13 @@ func (h *DomainTemplateHandler) Update(c *gin.Context) {
 	dt, err := h.dtService.Update(id, &input)
 	if err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, services.ErrPortCollision) {
+		switch {
+		case errors.Is(err, services.ErrPortCollision):
 			status = http.StatusConflict
+		case errors.Is(err, services.ErrTemplateNotApplied) && k8serrors.IsInvalid(err):
+			status = http.StatusUnprocessableEntity
+		case errors.Is(err, services.ErrTemplateNotApplied):
+			status = http.StatusBadGateway
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return

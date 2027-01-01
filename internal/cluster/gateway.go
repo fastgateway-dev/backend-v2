@@ -201,11 +201,29 @@ func (s *Client) CreateEnvoyProxy(ctx context.Context, projectID uuid.UUID, conf
 	return nil
 }
 
-// UpdateEnvoyProxy updates an EnvoyProxy resource in Kubernetes
+// UpdateEnvoyProxy replaces an EnvoyProxy in place, or creates it when it is
+// missing. It never deletes: running gateways read their settings from this
+// object, so a config the API server rejects must leave the old one there.
 func (s *Client) UpdateEnvoyProxy(ctx context.Context, projectID uuid.UUID, config *kubernetes.EnvoyProxyConfig) error {
-	// Delete and recreate for simplicity
-	_ = s.DeleteEnvoyProxy(ctx, projectID, config.Namespace, config.Name)
-	return s.CreateEnvoyProxy(ctx, projectID, config)
+	client, err := s.getClient(projectID)
+	if err != nil {
+		return err
+	}
+
+	gvr := schema.GroupVersionResource{
+		Group:    "gateway.envoyproxy.io",
+		Version:  "v1alpha1",
+		Resource: "envoyproxies",
+	}
+
+	err = updateUnstructuredWithRetry(ctx, client.Resource(gvr).Namespace(config.Namespace), config.Name, kubernetes.BuildEnvoyProxyObject(config))
+	if k8serrors.IsNotFound(err) {
+		return s.CreateEnvoyProxy(ctx, projectID, config)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to update envoyproxy: %w", err)
+	}
+	return nil
 }
 
 // DeleteEnvoyProxy deletes an EnvoyProxy resource from Kubernetes

@@ -45,6 +45,10 @@ type streamTemplateReader interface {
 // caller-fixable conflict, mapped to HTTP 409 (mirroring ErrDNSCredentialInUse).
 var ErrDomainTemplateInUse = errors.New("domain template is in use by one or more domains or streams")
 
+// ErrTemplateNotApplied is returned when the cluster did not take a template
+// change. Nothing was saved, and the cluster keeps the previous settings.
+var ErrTemplateNotApplied = errors.New("the cluster did not accept the change, so nothing was saved")
+
 // NewDomainTemplateService creates a new domain template service
 func NewDomainTemplateService(
 	dtRepo repository.DomainTemplateRepositoryInterface,
@@ -475,8 +479,7 @@ func (s *DomainTemplateService) Update(id uuid.UUID, input *UpdateDomainTemplate
 		ctx := context.Background()
 		epConfig := templateplan.BuildEnvoyProxyConfig(dt)
 		if err := s.k8sService.UpdateEnvoyProxy(ctx, dt.ProjectID, epConfig); err != nil {
-			log.Printf("Failed to update EnvoyProxy in Kubernetes: %v", err)
-			// Continue with database update even if K8s update fails
+			return nil, fmt.Errorf("%w: %w", ErrTemplateNotApplied, err)
 		}
 	}
 
