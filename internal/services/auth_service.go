@@ -156,10 +156,10 @@ type LoginResponse struct {
 	User             *models.User `json:"user"`
 }
 
-// ErrSessionCheckUnavailable means that a session could not be checked, for
-// example because the database or the proxy's keys are unavailable. The session
-// may still be good, so it must not end. An error that wraps it also has the
-// cause, which is for the log only.
+// ErrSessionCheckUnavailable means that a session or sign-in could not be
+// checked, for example because the database or the proxy's keys are
+// unavailable. It may still be good, so a session must not end. An error that
+// wraps it also has the cause, which is for the log only.
 var ErrSessionCheckUnavailable = errors.New("can't check your sign-in right now, try again")
 
 // ErrAccountChanged means that someone changed the account while its user was
@@ -252,11 +252,17 @@ func (s *AuthService) issueTokens(user *models.User, refreshType string) (*Login
 	}, nil
 }
 
-// Login authenticates a user and returns tokens
+// Login authenticates a user and returns tokens. The error wraps
+// ErrSessionCheckUnavailable when the user could not be looked up; any other
+// error refuses the sign-in.
 func (s *AuthService) Login(username, password string) (*LoginResponse, error) {
 	user, err := s.userRepo.GetByUsername(username)
-	if err != nil {
+	// An unknown username answers like a wrong password.
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errors.New("invalid credentials")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: find the user: %w", ErrSessionCheckUnavailable, err)
 	}
 
 	if !user.IsActive {

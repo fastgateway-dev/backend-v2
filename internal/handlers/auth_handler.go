@@ -58,6 +58,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	response, err := h.authService.Login(req.Username, req.Password)
+	if errors.Is(err, services.ErrSessionCheckUnavailable) {
+		respondCheckUnavailable(c, "Password sign-in check", err)
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return

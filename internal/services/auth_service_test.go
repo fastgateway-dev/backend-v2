@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -118,6 +119,19 @@ func TestAuthService_Login_UserNotFound(t *testing.T) {
 
 	assert.Nil(t, resp)
 	assert.EqualError(t, err, "invalid credentials")
+	mockUserRepo.AssertExpectations(t)
+}
+
+func TestAuthService_Login_LookupFailed(t *testing.T) {
+	svc, mockUserRepo, _ := newTestAuthService()
+	cause := errors.New("connection refused")
+	mockUserRepo.On("GetByUsername", "testuser").Return(nil, cause)
+
+	resp, err := svc.Login("testuser", "password")
+
+	assert.Nil(t, resp)
+	assert.ErrorIs(t, err, services.ErrSessionCheckUnavailable)
+	assert.ErrorIs(t, err, cause)
 	mockUserRepo.AssertExpectations(t)
 }
 
