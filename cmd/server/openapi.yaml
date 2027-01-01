@@ -442,6 +442,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SSOPublicConfig'
+        '500':
+          description: The settings could not be read; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/sso/authorize:
     get:
       tags:

@@ -39,7 +39,7 @@ func NewSSOHandler(ssoService SSOServiceInterface, settingsService SystemSetting
 func (h *SSOHandler) GetPublicConfig(c *gin.Context) {
 	config, err := h.ssoService.GetPublicConfig()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		respondSettingsError(c, "read", err)
 		return
 	}
 	c.JSON(http.StatusOK, config)
