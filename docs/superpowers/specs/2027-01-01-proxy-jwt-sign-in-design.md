@@ -21,12 +21,13 @@ FastGateway should check that JWT against the proxy's JWKS, take the email from 
 - A separate allowlist per sign-in method or per provider.
 - Mapping proxy roles or groups to FastGateway roles or teams.
 - Proxy JWTs for programs that call the API. They keep using API tokens.
-- The other OIDC gaps: no nonce, `state` not tied to the browser, and `state` held in one replica's memory.
+- Ending API tokens when someone loses access in the proxy. Deactivating the account does that already.
+- The other OIDC gaps: no nonce, `state` not tied to the browser, and `state` held in one replica's memory. They get their own PR.
 
 ## Anti-goals
 
 - A token from one provider must never pass another provider's checks.
-- A failure to fetch keys must never let anyone in, and must never end a valid session.
+- A failure to fetch keys or reach the database must never let anyone in, and must never end a valid session.
 - A rollback to an older release must not let a JWT session skip the proxy check.
 
 ## Decisions
@@ -38,6 +39,8 @@ FastGateway should check that JWT against the proxy's JWKS, take the email from 
 | OIDC and JWT | Both can be on together | One mode at a time |
 | Sign-in | Automatic | A button on the login page |
 | Who may sign in | One policy for OIDC and JWT | One policy per method |
+| A session already exists for someone else | The session wins | The proxy's identity wins |
+| Turning Force SSO on | Ends the sessions of everyone it covers, once | Affects new sign-ins only |
 | Where it is set up | The current SSO page, renamed **Sign-in** | Also Helm values |
 | Allowed domains and emails | Both must match when both are set, as today | Either one, as in pergent.sh |
 
@@ -47,8 +50,8 @@ The browser reaches the backend only through the frontend's `/api/v1` proxy, whi
 
 ### First visit
 
-1. The page has no access token. It calls `POST /auth/refresh`, which returns 401 because there is no cookie.
-2. If the public sign-in config says JWT is on, the page calls `POST /auth/proxy-jwt`. This endpoint is public and takes no body.
+1. The page has no access token. It calls `POST /auth/refresh`. A valid session of any kind wins, even when the proxy names someone else, so an owner can use a password behind the proxy. With no session, it returns 401.
+2. If the public sign-in config says JWT is on and the browser has no "signed out" flag (see **Logout**), the page calls `POST /auth/proxy-jwt`. This endpoint is public and takes no body.
 3. The backend finds a valid token (see **Choosing the provider**), applies the sign-in policy, and finds or creates the account.
 4. It returns an access token and sets the `fg_refresh` cookie, as password login does. The refresh token's type is `refresh-jwt`.
 5. The page opens the app.
@@ -68,16 +71,18 @@ The first token that passes wins. If none passes, and a provider whose issuer ma
 `POST /auth/refresh` looks at the refresh token's type:
 
 - **`refresh`** (password and OIDC): as today.
-- **`refresh-jwt`**: after today's checks (signature, token version, active user), the request must also carry a valid proxy JWT whose email is the account's email. Any configured provider will do, not only the one that started the session. The new refresh token is `refresh-jwt` again.
+- **`refresh-jwt`**: after today's checks (signature, token version, active user), the request must also carry a valid proxy JWT whose email is the account's email, ignoring case, and that email must still pass the allowlist. Any configured provider will do, not only the one that started the session. The new refresh token is `refresh-jwt` again.
 
 | Case | Result |
 | --- | --- |
-| No valid JWT, JWT sign-in turned off, or a different email | 401, cookie cleared |
-| Keys unavailable | 503, cookie kept |
+| No valid JWT, JWT sign-in turned off, a different email, or an email no longer allowed | 401, cookie cleared |
+| Keys unavailable, or the database can't be read | 503, cookie kept |
 
 Removing a provider needs no session clean-up: its people fail at their next refresh.
 
-The allowlist is checked at sign-in only, as with OIDC. To cut someone off at once, deactivate the account.
+If the person in the proxy changes, the old session ends at its next refresh and the page signs the new person in.
+
+OIDC sessions check the allowlist at sign-in only, as today. To cut anyone off at once, deactivate the account.
 
 ### Password change
 
@@ -85,14 +90,16 @@ Changing a password issues new tokens, and they must keep the session's type. Th
 
 ### Logout
 
-Logout works as today and revokes all of the user's sessions. The app then goes to `/login?signed_out=1`, which does not sign in by itself and shows **Sign in again**. Without this, the header that is still there would sign the person straight back in.
+Logout works as today and revokes all of the user's sessions. The browser also stores a "signed out" flag in `localStorage`; it holds no token. While the flag is set, the app does not sign in by itself, in any tab. The login page says "You're signed out" and shows **Sign in again** above the password form.
+
+**Sign in again** clears the flag, and so does any successful sign-in. Other browsers behind the proxy sign themselves back in, because the proxy still vouches for the person.
 
 ## Checking a token
 
 `go-oidc` is already a dependency and checks the issuer, audience and expiry. On top of it:
 
 - **Algorithms:** RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA. The list must be set, because `go-oidc` accepts only RS256 by default. HMAC and `none` are never accepted.
-- **Email claim:** must be a string that parses as an email address.
+- **Email claim:** must be a string that is a plain email address with one `@`.
 - **Repeated header:** invalid for that provider. Node may join repeated headers with a comma, so a value with a comma is invalid too.
 - **Keys:** our own key set, because `go-oidc`'s refetches on every unknown key and would let anyone make a public endpoint call the proxy without limit.
   - Keys are cached per JWKS URL, in each replica.
@@ -105,18 +112,24 @@ Logout works as today and revokes all of the user's sessions. The app then goes 
 
 The policy (allowed domains, allowed emails, auto-register, Force SSO) is the one OIDC uses today. The check moves to one function that both methods call. An empty allowlist lets in everyone the proxy or identity provider lets through.
 
-The account is matched by email. An exact match wins, then a match that ignores case. If several accounts differ only by case, sign-in is refused and logged.
+OIDC and JWT share the lookup, so the same person never gets two accounts. The account is matched by email. An exact match wins, then a match that ignores case. If several accounts differ only by case, sign-in is refused and logged.
 
 | Account | Result |
 | --- | --- |
-| Found | Signed in. Role, teams, password and `auth_provider` do not change. |
-| None, auto-register on | A new `user` with `auth_provider = 'jwt'` and no password. Pending team invites for the email are applied. |
+| Found | Signed in. With JWT, nothing on the account changes. OIDC still links the account, as today. |
+| None, auto-register on | A new `user` with `auth_provider = 'jwt'` and no password. Pending team invites for the email are applied, ignoring case. |
 | None, auto-register off | 403 |
 | Deactivated | 403 |
 
 An email that matches an owner signs in as that owner. The email claim must therefore be one people cannot edit in the proxy. The page and the docs say so.
 
-**Force SSO** counts as on when OIDC is on or JWT is on. Owners stay exempt, so an owner with a password can get in when the proxy is down.
+An empty allowlist with auto-register on gives an account to everyone the proxy lets through. New accounts see nothing until they join a team. A deleted user can come back the same way as a new account; deactivate people to keep them out.
+
+### Force SSO
+
+Force SSO counts as on when it is set and OIDC or JWT is on. It blocks new password sign-ins, but a password session could otherwise renew itself forever. So when Force SSO becomes active, or its allowed domains change while it is active, the save also ends every session of the users it covers. This happens in the same transaction. JWT users are signed back in by the proxy, and OIDC users sign in once.
+
+Owners stay exempt. The sign-in page warns when no active owner can use a password, because a wrong setting or a proxy outage would then lock every owner out. An owner can use a password when the account is active, has a password, and is not linked to OIDC: signing in with OIDC once turns password sign-in off for that account, as today.
 
 ### OIDC `email_verified`
 
@@ -140,7 +153,7 @@ CREATE TABLE sign_in_jwt_providers (
 ALTER TABLE sso_config ADD COLUMN jwt_enabled BOOLEAN NOT NULL DEFAULT false;
 ```
 
-The policy stays in its `sso_config` columns, so no data moves. A save replaces the whole provider list in one transaction.
+`users.auth_provider` gains the value `jwt`; it has no constraint to change. The policy stays in its `sso_config` columns, so no data moves. A save replaces the whole provider list in one transaction.
 
 `SSOConfigRepository.Update` writes the whole row. With three sections saved separately, one save could undo another, so each save writes only its own columns.
 
@@ -153,12 +166,31 @@ The policy stays in its `sso_config` columns, so no data moves. A save replaces 
 | `GET`, `PUT /settings/sso` | Owner | OIDC fields only |
 | `GET`, `PUT /settings/sign-in/policy` | Owner | The sign-in policy |
 | `GET`, `PUT /settings/sign-in/jwt` | Owner | `enabled` and `providers` |
-| `POST /settings/sign-in/jwt/test` | Owner | Fetch one JWKS URL and report the number of usable keys |
+| `POST /settings/sign-in/jwt/test` | Owner | Check one provider, saved or not (see **Test**) |
+| `GET /settings/audit`, `GET /settings/audit/export`, `DELETE /settings/audit/cleanup` | Owner | The system audit log |
 
 - `PUT /settings/sso` answers 400 when it gets a policy field. Ignoring it would let a caller believe an allowlist was saved.
+- `PUT /settings/sign-in/policy` needs all four fields. A missing allowlist gives 400, because reading it as empty would let everyone in.
 - JWT does not need the HTTPS base URL that OIDC needs.
-- All of these saves are written to the audit log.
-- The test reports only the kind of failure, never the response body.
+- `GET /settings/sign-in/policy` also says whether any active owner can use a password.
+
+Two existing faults in `PUT /settings/sso` are fixed on the way, because the form depends on them. A blank client secret is refused although the form says it keeps the current one. The `enabled` field is ignored, so saving with **Enable SSO** unticked turns SSO on.
+
+### Test
+
+The test fetches the JWKS URL afresh and reports the number of usable keys, or the kind of failure, never the response body. It then checks the JWT on the owner's own request against the same provider and names the first check that failed, with the issuer and audience it received. It never returns the token. The server log gets the same reason when a real sign-in fails.
+
+### Audit log
+
+| Event | Recorded |
+| --- | --- |
+| A successful sign-in by password, OIDC or JWT | Yes, with the method and provider name |
+| An account created at sign-in | Yes |
+| A save of the policy, OIDC or JWT settings | Yes, without the client secret |
+| A refresh | No, it would flood the log |
+| A refused sign-in | Server log only |
+
+A failed audit write does not stop a sign-in. These entries have no project, and today the audit log can be read only inside a project. A small owner-only **System audit log** page, with the same filters, export and clean-up, follows in its own PR. It also shows the entries of deleted projects, which lose their project.
 
 Provider rules, with errors that name the entry (`providers[2].issuer ...`):
 
@@ -185,8 +217,10 @@ Sign-in errors:
 - The sidebar entry and page title become **Sign-in**. The URL stays `/sso`.
 - Three sections, each with its own **Save**: **Who may sign in**, **OIDC**, **JWT from a proxy**.
 - The provider list has **Add provider**, **Edit**, **Remove** and **Test**. Changes stay in the form until **Save**.
-- `refreshAccessToken` tells "signed out" (401) from "unavailable" (502, 503, network error). Today any failure counts as signed out. Unavailable shows **Try again** and keeps the session. This helps password and OIDC sessions too.
-- The automatic exchange runs when a refresh returns 401, except on `/login?signed_out=1`.
+- The page warns when no active owner can use a password, and when JWT is on with an empty allowlist.
+- The refresh call tells "signed out" (401) from "unavailable" (502, 503, network error). Today any failure counts as signed out. Unavailable shows **Try again** and keeps the session. This helps password and OIDC sessions too.
+- The automatic exchange runs only when a page loads and the refresh returns 401. A session that ends in the middle of work goes to the login page, which then signs in. A failed request is never repeated as a different person.
+- The login page always keeps the password form, also when the proxy's keys are unavailable. Otherwise nobody could use the break-glass password.
 
 ## Tests
 
@@ -197,21 +231,23 @@ Sign-in errors:
 | Keys | Rotation picked up; one fetch per 30 seconds under forged key IDs; outage with a cached key passes; outage with an unknown key gives 503 |
 | Accounts | Every row of the accounts table; email differing by case; ambiguous case; invites applied; AND of domains and emails |
 | OIDC | `email_verified` true, false, `"false"`, missing |
-| Refresh | JWT valid, missing, other email, other provider, provider removed, JWT turned off, keys unavailable; `refresh` tokens unaffected |
+| Refresh | JWT valid, missing, other email, same email in another case, other provider, provider removed, JWT turned off, email no longer allowed, keys unavailable, database down; `refresh` tokens unaffected |
 | Token types | `refresh-jwt` refused as an access token; password change keeps the type |
 | Settings | Every validation rule; policy field on `/settings/sso` gives 400; one section's save leaves the others alone; non-owner gets 403 |
-| Force SSO | On with only JWT enabled; owners exempt |
-| Frontend | Automatic sign-in; signed-out page; 401, 403 and 503; provider form |
+| Force SSO | On with only JWT enabled; owners exempt; sessions ended when it becomes active or its domains change, and not on other saves |
+| Audit | One entry per sign-in method; none on refresh; no secret in any entry |
+| Frontend | Automatic sign-in; signed-out flag set and cleared; 401, 403 and 503; provider form |
 
 Backend tests use a local HTTPS key server that signs real tokens.
 
-CI has no browser tests. Before release, run the full stack by hand behind a small proxy that adds the header: sign in, reload, log out, sign in again, lose the header and wait for a refresh. Then try it behind a real Teleport.
+CI has no browser tests. The repo gets a small test proxy in `e2e/servers/auth-proxy` that signs JWTs, serves their keys and forwards to the frontend. With it, run the full stack by hand: sign in, reload, log out, sign in again, switch person, lose the header and wait for a refresh. Then try it behind a real Teleport. Check `aud` there, because Teleport's docs do not say which address it holds.
 
 ## Rollout
 
-1. The OIDC `email_verified` fix, as its own PR.
-2. The backend, then the frontend. Release them together, since the policy moves to a new endpoint.
-3. JWT sign-in is off until an owner turns it on.
+1. Check the cookie sign-in already on main in a real browser. Release 0.7.0 does not wait for this design.
+2. The OIDC `email_verified` fix, as its own PR.
+3. The backend, then the frontend, for 0.8.0. Release them together, since the policy moves to a new endpoint. JWT sign-in is off until an owner turns it on.
+4. The system audit log page, as its own PR in each repo.
 
 **Rollback:** an older release does not know the `refresh-jwt` type and refuses it, so people who came in by JWT are signed out. Nobody skips the proxy check. The new table and column are ignored.
 
@@ -227,5 +263,7 @@ For Teleport:
 | JWKS URL | `https://<proxy>/.well-known/jwks.json` |
 | Email claim | `username`, when Teleport usernames are emails |
 
-- If FastGateway can also be reached without the proxy, password and OIDC sign-in still work there. Restrict the network if the proxy must be the only way in.
-- Keep at least one owner with a local password.
+- **Restrict the network so FastGateway is reached only through the proxy.** A Teleport JWT lasts as long as the Teleport login, about 30 hours in Teleport's own example. A copied one works until then for anyone who can reach FastGateway directly. Password and OIDC sign-in also still work there.
+- Keep the JWT in its own header. Teleport can also put it in `Authorization`, which would overwrite FastGateway's own token.
+- Keep at least one owner with a local password, and do not sign that owner in with OIDC.
+- When someone leaves, deactivate the account. Their API tokens do not depend on the proxy.
