@@ -258,6 +258,7 @@ func TestSignInSettings_UpdatePolicy_NotADomain(t *testing.T) {
 		"@example.com", "ana@example.com", "exam ple.com", "example.com example.org", "example.com,example.org",
 		"https://example.com", "example.com/", "example.com/path", "example.com:443", "*.example.com", "*",
 		".example.com", "example.com.", "example..com", ".", "<example.com>", "[192.0.2.1]",
+		"exam'ple.com", "exam+ple.com", "example.com;", "exam\u2022ple.com",
 	} {
 		t.Run(entry, func(t *testing.T) {
 			s := newSignInSettings(t)
@@ -284,8 +285,11 @@ func TestSignInSettings_UpdatePolicy_NotAnEmail(t *testing.T) {
 }
 
 func TestSignInSettings_UpdatePolicy_UnusualEntries(t *testing.T) {
-	domains := []string{"localhost", "a-b.example.com", "xn--mnchen-3ya.example", "m\u00fcnchen.example", "1.example.com", "a_b.example.com"}
-	emails := []string{"ana+fastgateway@example.com", "ana.o'neil@example.com", "an\u00e1@m\u00fcnchen.example", "ana@localhost"}
+	domains := []string{"localhost", "a-b.example.com", "xn--mnchen-3ya.example", "m\u00fcnchen.example", "1.example.com", "a_b.example.com",
+		// Valid names with a character that is not a letter, mark or digit.
+		"col\u00b7legi.cat", "paral\u00b7lel.cat", "\u30a2\u30fb\u30a4.jp", "\u05e6\u05d4\u05f4\u05dc.example",
+		"\u03b1\u0375.example", "\u05d2\u05f3.example"}
+	emails := []string{"ana+fastgateway@example.com", "ana.o'neil@example.com", "an\u00e1@m\u00fcnchen.example", "ana@localhost", "ana@col\u00b7legi.cat"}
 	s := newSignInSettings(t)
 	s.users.On("CountPasswordOwners").Return(1, nil)
 	s.repo.On("UpdatePolicy", models.SignInPolicy{AllowedDomains: domains, AllowedEmails: emails}, theRule).Return(nil).Once()

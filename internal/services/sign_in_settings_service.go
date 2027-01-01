@@ -310,9 +310,12 @@ func domainProblem(entry string) string {
 }
 
 // isDomainChar reports whether r may be in a part of a domain name. Letters of
-// every language are allowed, because an email can have them.
+// every language are allowed, because an email can have them. So are the five
+// punctuation marks that internationalised names may have (RFC 5892, CONTEXTO),
+// such as the middle dot in "col·legi.cat".
 func isDomainChar(r rune) bool {
-	return r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r)
+	return r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) ||
+		strings.ContainsRune("\u00b7\u0375\u05f3\u05f4\u30fb", r)
 }
 
 // emailProblem says what is wrong with an allowed email, or returns "". An

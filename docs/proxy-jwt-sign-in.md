@@ -298,7 +298,9 @@ first, if you want them back later.
 
 1. **Stop every backend pod of the new release.** One that starts again would
    change the database again.
-2. In a checkout of the **new** release, set the `DATABASE_*` variables that the
+2. **Back up the database.** Going down deletes data, and going up again does not
+   bring it back.
+3. In a checkout of the **new** release, set the `DATABASE_*` variables that the
    backend uses, and take the migration down. This needs Go, and a connection to
    the database:
 
@@ -309,13 +311,12 @@ first, if you want them back later.
    ```
 
    - Each run goes down **exactly one** migration. This release adds one,
-     `000055`, so run it **once** to return to the release just before it. For a
-     still older release, run it once more for each migration that release does
-     not have.
+     `000055`, so run it **once** to return to the release just before it. For
+     an older one, see [Go back further](#go-back-further).
    - A checkout of the older release can't do this. It does not have the file.
    - A `.env` file in the checkout wins over the variables in your shell.
    - The default for `DATABASE_SSLMODE` is `disable`.
-3. Start the older release, backend and frontend.
+4. Start the older release, backend and frontend.
 
 What people notice:
 
@@ -328,3 +329,22 @@ What people notice:
   setting itself stays. If that is not what you want, restrict the network before
   you start the older release.
 - Accounts, teams, the sign-in policy and the OIDC settings stay.
+
+### Go back further
+
+For anything older than the release just before this one, **restore a backup that
+was made while that release was running**, although this loses every change made
+since. Do not go down step by step. Each further step deletes what that migration
+added, and some can't rebuild what was there before:
+
+| Going down | What happens |
+| --- | --- |
+| `000054` | Nothing is undone. Domains whose optional mTLS setting was turned off stay that way. |
+| `000053` | Deletes `users.token_version`, the number that ends sessions at logout or after a password change. |
+| `000052` | Deletes `streams.ports`, the ports that each stream claims. |
+| `000051` | Deletes the listeners of domain templates and domains. Templates get their old TLS mode and ports back only as far as the listeners show them. Domains get the defaults: TLS only, terminate, ports 80 and 443. |
+| `000050` | Stops with an error when a rejected L4 route has the same stream, protocol and port as another route. |
+| `000049` | Stops with an error while any route belongs to a stream. |
+
+Release 0.6.1 ends at `000052`, so going back to it also undoes `000054` and
+`000053`. Release 0.5.0 ends at `000051`, so it loses `streams.ports` as well.
