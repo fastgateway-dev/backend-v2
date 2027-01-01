@@ -52,6 +52,50 @@ Domain:
       type: string
       format: date-time
 
+DomainEntrypoint:
+  type: object
+  description: |
+    Where a domain's traffic must be pointed. `ready` is true when the
+    domain's Gateway has at least one address; it is independent of `status`.
+    `ready` is false, with `addresses` empty, when the domain is not deployed
+    yet, its Gateway does not exist in the cluster, or no address has been
+    assigned to it.
+  required: [hostname, ready, addresses, mode, status, statusMessage]
+  properties:
+    hostname:
+      type: string
+    ready:
+      type: boolean
+    addresses:
+      type: array
+      items:
+        $ref: '#/DomainEntrypointAddress'
+    mode:
+      type: string
+      enum: [dedicated, shared]
+      description: Shared when the domain's template merges Gateways.
+    status:
+      type: string
+      enum: [pending, active, error]
+    statusMessage:
+      type: string
+      description: May be empty.
+
+DomainEntrypointAddress:
+  type: object
+  required: [value, type, recordType]
+  properties:
+    value:
+      type: string
+      description: IP address or hostname assigned to the Gateway.
+    type:
+      type: string
+      enum: [ip, hostname]
+    recordType:
+      type: string
+      enum: [A, AAAA, CNAME]
+      description: The DNS record that points the domain's hostname at this address.
+
 DomainList:
   type: object
   properties:
