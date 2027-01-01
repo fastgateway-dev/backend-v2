@@ -283,7 +283,7 @@ func TestKeySet_KnownKidWithWrongSignatureIsFinal(t *testing.T) {
 	ks, clock := newTestKeySet(server)
 	requireVerifies(t, ks, served.sign(t, testPayload))
 
-	clock.advance(time.Hour) // a fetch would be allowed
+	clock.advance(59 * time.Minute) // the 30-second limit would allow a fetch
 	requireInvalid(t, ks, forger.sign(t, testPayload))
 	assert.EqualValues(t, 1, server.requests.Load())
 }
@@ -344,10 +344,137 @@ func TestKeySet_HangingServerTimesOut(t *testing.T) {
 	requireVerifies(t, ks, key.sign(t, testPayload))
 }
 
+// waitForFetch returns once no fetch is running. A background fetch takes the
+// lock before VerifySignature returns, so this cannot miss one.
+func waitForFetch(t *testing.T, ks *keySet) {
+	t.Helper()
+	select {
+	case ks.fetchLock <- struct{}{}:
+		<-ks.fetchLock
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for the fetch to end")
+	}
+}
+
+func TestKeySet_WithdrawnKeyIsRefusedAfterTheHourlyFetch(t *testing.T) {
+	withdrawn, current := newTestKey(t, jose.ES256, "withdrawn"), newTestKey(t, jose.ES256, "current")
+	server := newJWKSServer(t, withdrawn, current)
+	ks, clock := newTestKeySet(server)
+	raw := withdrawn.sign(t, testPayload)
+	requireVerifies(t, ks, raw)
+	server.setKeys(current)
+
+	clock.advance(59 * time.Minute)
+	requireVerifies(t, ks, raw)
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 1, server.requests.Load())
+
+	// The token that starts the fetch is still judged by the cached keys.
+	clock.advance(time.Minute)
+	requireVerifies(t, ks, raw)
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 2, server.requests.Load())
+
+	requireInvalid(t, ks, raw)
+	requireVerifies(t, ks, current.sign(t, testPayload))
+
+	// The hour starts again with the new list.
+	clock.advance(59 * time.Minute)
+	requireVerifies(t, ks, current.sign(t, testPayload))
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 2, server.requests.Load())
+}
+
+func TestKeySet_FailedHourlyFetchKeepsTheKeys(t *testing.T) {
+	key := newTestKey(t, jose.ES256, "key-1")
+	server := newJWKSServer(t, key)
+	ks, clock := newTestKeySet(server)
+	raw := key.sign(t, testPayload)
+	requireVerifies(t, ks, raw)
+
+	server.respondStatus(http.StatusBadGateway)
+	clock.advance(time.Hour)
+	requireVerifies(t, ks, raw)
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 2, server.requests.Load())
+
+	// The keys are still old, but the next attempt waits its 30 seconds.
+	clock.advance(29 * time.Second)
+	requireVerifies(t, ks, raw)
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 2, server.requests.Load())
+
+	clock.advance(time.Second)
+	requireVerifies(t, ks, raw)
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 3, server.requests.Load())
+	requireVerifies(t, ks, raw)
+}
+
+func TestKeySet_ConcurrentTokensShareOneHourlyFetchWithoutWaiting(t *testing.T) {
+	key := newTestKey(t, jose.ES256, "key-1")
+	server := newJWKSServer(t, key)
+	ks, clock := newTestKeySet(server)
+	raw := key.sign(t, testPayload)
+	requireVerifies(t, ks, raw)
+
+	clock.advance(time.Hour)
+	started, release := server.hang(t)
+	var results []<-chan verifyResult
+	for range 50 {
+		results = append(results, verifyAsync(context.Background(), ks, raw))
+	}
+	// The fetch hangs until release, so a token that waited for it would not
+	// get here.
+	for _, result := range results {
+		require.NoError(t, receive(t, result, "a verification").err)
+	}
+	receive(t, started, "the fetch to start")
+
+	// The limit would allow another attempt now, but one is still running.
+	clock.advance(30 * time.Second)
+	require.NoError(t, receive(t, verifyAsync(context.Background(), ks, raw), "a late verification").err)
+
+	release()
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 2, server.requests.Load())
+}
+
+func TestKeySet_HourlyFetchOutlivesItsRequestButNotTheTimeout(t *testing.T) {
+	key := newTestKey(t, jose.ES256, "key-1")
+	server := newJWKSServer(t, key)
+	client := server.client()
+	clock := newFakeClock()
+	ks := newKeySet(server.URL, client, clock.now)
+	raw := key.sign(t, testPayload)
+	requireVerifies(t, ks, raw)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	clock.advance(time.Hour)
+	_, err := ks.VerifySignature(cancelled, raw)
+	require.NoError(t, err)
+	waitForFetch(t, ks)
+	require.NoError(t, ks.lastErr)
+	require.EqualValues(t, 2, server.requests.Load())
+
+	client.Timeout = 50 * time.Millisecond
+	server.hang(t) // never released by the test itself
+	clock.advance(time.Hour)
+	requireVerifies(t, ks, raw)
+	waitForFetch(t, ks)
+	require.Error(t, ks.lastErr)
+	requireVerifies(t, ks, raw)
+}
+
 func TestNewKeySet_PanicsOnAMissingDependency(t *testing.T) {
 	assert.PanicsWithValue(t,
 		"proxyjwt.newKeySet: missing required dependency: url, client, now",
 		func() { newKeySet("", nil, nil) })
+	// Without a timeout, a hanging server would hold the fetch lock forever.
+	assert.PanicsWithValue(t,
+		"proxyjwt.newKeySet: missing required dependency: client.Timeout",
+		func() { newKeySet("https://proxy.example.com/jwks", &http.Client{}, time.Now) })
 }
 
 func TestNewHTTPClient_TimesOutAfterFiveSeconds(t *testing.T) {

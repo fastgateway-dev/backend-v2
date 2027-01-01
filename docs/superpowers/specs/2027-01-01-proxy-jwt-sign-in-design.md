@@ -106,6 +106,7 @@ Logout works as today and revokes all of the user's sessions. The browser also s
   - An unknown key ID causes at most one fetch every 30 seconds per URL. Concurrent requests share it.
   - A fetch times out after 5 seconds, reads at most 1 MiB, and follows redirects only to https.
   - A failed fetch keeps the cached keys. A token signed by a cached key still passes during an outage.
+  - Keys older than an hour are fetched again in the background when they are used, so a key withdrawn from the proxy stops working. A failed fetch keeps the old keys.
   - An unknown key gives "keys unavailable" when the last fetch failed, and "invalid" when it succeeded.
 
 ## Sign-in policy and accounts

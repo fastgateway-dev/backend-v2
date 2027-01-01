@@ -22,6 +22,9 @@ const (
 	fetchTimeout = 5 * time.Second
 	// fetchInterval is the least time between two fetches of one key set.
 	fetchInterval = 30 * time.Second
+	// maxKeyAge is how old the cached keys may be before their next use starts
+	// a fetch, so that a key withdrawn from the list stops working.
+	maxKeyAge = time.Hour
 	// maxResponseBytes is the largest key list that is read.
 	maxResponseBytes = 1 << 20
 	maxRedirects     = 10
@@ -56,20 +59,22 @@ type keySet struct {
 	client *http.Client
 	now    func() time.Time
 
-	// keysMu guards keys and is never held during a fetch, so a token signed
-	// by a cached key does not wait for one.
-	keysMu sync.RWMutex
-	keys   []jose.JSONWebKey
+	// keysMu guards keys and keysFetchedAt. It is never held during a fetch,
+	// so a token signed by a cached key does not wait for one.
+	keysMu        sync.RWMutex
+	keys          []jose.JSONWebKey
+	keysFetchedAt time.Time
 
-	// fetchLock is held by whoever sends to it. It guards lastAttempt and
-	// lastErr. It is a channel so that a cancelled request can stop waiting.
+	// fetchLock is held by whoever sends to it, for the whole of a fetch. It
+	// guards lastAttempt and lastErr. It is a channel so that a cancelled
+	// request can stop waiting.
 	fetchLock   chan struct{}
 	lastAttempt time.Time
 	lastErr     error
 }
 
 // newKeySet returns a key set that fetches nothing until the first token. The
-// client's Timeout bounds each fetch; see newHTTPClient.
+// client must have a Timeout, which bounds each fetch; see newHTTPClient.
 func newKeySet(url string, client *http.Client, now func() time.Time) *keySet {
 	var missing []string
 	if url == "" {
@@ -77,6 +82,8 @@ func newKeySet(url string, client *http.Client, now func() time.Time) *keySet {
 	}
 	if client == nil {
 		missing = append(missing, "client")
+	} else if client.Timeout <= 0 {
+		missing = append(missing, "client.Timeout")
 	}
 	if now == nil {
 		missing = append(missing, "now")
@@ -96,20 +103,27 @@ func (k *keySet) VerifySignature(ctx context.Context, raw string) ([]byte, error
 		return nil, fmt.Errorf("malformed token: %w", err)
 	}
 
-	payload, err := verifyWithKeys(jws, k.cachedKeys())
+	keys, fetchedAt := k.cachedKeys()
+	payload, err := verifyWithKeys(jws, keys)
 	if !errors.Is(err, errUnknownKey) {
+		if k.now().Sub(fetchedAt) >= maxKeyAge {
+			k.refreshInBackground(ctx)
+		}
 		return payload, err
 	}
-	if err := k.refresh(ctx, jws); err != nil {
+
+	if err := k.refreshFor(ctx, jws); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
 	}
-	return verifyWithKeys(jws, k.cachedKeys())
+	keys, _ = k.cachedKeys()
+	return verifyWithKeys(jws, keys)
 }
 
-// refresh fetches the keys, unless another request has cached the token's key
-// meanwhile or the last attempt is too recent. It returns an error when the
-// latest attempt failed or ctx ended before its turn came.
-func (k *keySet) refresh(ctx context.Context, jws *jose.JSONWebSignature) error {
+// refreshFor fetches the keys for a token signed by an unknown key, unless
+// another request has cached that key meanwhile or the last attempt is too
+// recent. It returns an error when the latest attempt failed or ctx ended
+// before its turn came.
+func (k *keySet) refreshFor(ctx context.Context, jws *jose.JSONWebSignature) error {
 	select {
 	case k.fetchLock <- struct{}{}:
 		defer func() { <-k.fetchLock }()
@@ -117,30 +131,62 @@ func (k *keySet) refresh(ctx context.Context, jws *jose.JSONWebSignature) error 
 		return ctx.Err()
 	}
 
-	if _, err := verifyWithKeys(jws, k.cachedKeys()); !errors.Is(err, errUnknownKey) {
+	keys, _ := k.cachedKeys()
+	if _, err := verifyWithKeys(jws, keys); !errors.Is(err, errUnknownKey) {
 		return nil
 	}
-	now := k.now()
-	if !k.lastAttempt.IsZero() && now.Sub(k.lastAttempt) < fetchInterval {
-		return k.lastErr
+	if k.fetchAllowed() {
+		k.fetch(ctx)
 	}
+	return k.lastErr
+}
 
-	// Others share this fetch, so it must outlive the request that started it.
+// refreshInBackground starts a fetch and returns at once. It does nothing when
+// a fetch is running or the last attempt is too recent, so at most one
+// goroutine exists, and only until the fetch times out.
+func (k *keySet) refreshInBackground(ctx context.Context) {
+	select {
+	case k.fetchLock <- struct{}{}:
+	default:
+		return
+	}
+	if !k.fetchAllowed() {
+		<-k.fetchLock
+		return
+	}
+	go func() {
+		defer func() { <-k.fetchLock }()
+		k.fetch(ctx)
+	}()
+}
+
+// fetchAllowed reports whether the last attempt is long enough ago. The caller
+// holds fetchLock.
+func (k *keySet) fetchAllowed() bool {
+	return k.lastAttempt.IsZero() || k.now().Sub(k.lastAttempt) >= fetchInterval
+}
+
+// fetch replaces the cached keys, or keeps them and sets lastErr. The caller
+// holds fetchLock.
+func (k *keySet) fetch(ctx context.Context) {
+	k.lastAttempt = k.now()
+	// Other requests use the result, so the fetch must outlive the request
+	// that started it.
 	keys, err := fetchKeys(context.WithoutCancel(ctx), k.client, k.url)
-	k.lastAttempt, k.lastErr = now, err
+	k.lastErr = err
 	if err != nil {
-		return err
+		return
 	}
 	k.keysMu.Lock()
 	defer k.keysMu.Unlock()
-	k.keys = keys
-	return nil
+	k.keys, k.keysFetchedAt = keys, k.lastAttempt
 }
 
-func (k *keySet) cachedKeys() []jose.JSONWebKey {
+// cachedKeys returns the keys and when the fetch that got them started.
+func (k *keySet) cachedKeys() ([]jose.JSONWebKey, time.Time) {
 	k.keysMu.RLock()
 	defer k.keysMu.RUnlock()
-	return k.keys
+	return k.keys, k.keysFetchedAt
 }
 
 // verifyWithKeys returns errUnknownKey when other keys might still verify the
