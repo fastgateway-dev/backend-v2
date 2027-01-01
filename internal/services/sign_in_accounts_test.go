@@ -1,0 +1,484 @@
+package services_test
+
+import (
+	"bytes"
+	"errors"
+	"log"
+	"testing"
+
+	"github.com/fastgateway-dev/backend-v2/internal/mocks"
+	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/services"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+var errDatabase = errors.New("connection refused")
+
+// kelvinMike is not mike@example.com: it starts with "mi" and the Kelvin sign
+// (U+212A), which Postgres and strings.EqualFold both turn into a plain "k".
+const kelvinMike = "mi\u212Ae@example.com"
+
+func newTestSignInAccounts(t *testing.T) (*services.SignInAccounts, *mocks.MockUserRepository, *mocks.MockTeamRepository, *mocks.MockTeamEmailInviteRepository) {
+	users := mocks.NewMockUserRepository(t)
+	teams := mocks.NewMockTeamRepository(t)
+	invites := mocks.NewMockTeamEmailInviteRepository(t)
+	return services.NewSignInAccounts(users, teams, invites), users, teams, invites
+}
+
+// captureLog returns what is logged until the test ends.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var out bytes.Buffer
+	before := log.Writer()
+	log.SetOutput(&out)
+	t.Cleanup(func() { log.SetOutput(before) })
+	return &out
+}
+
+func assertDenied(t *testing.T, err error, reason string) {
+	t.Helper()
+	var denied *services.SignInDeniedError
+	require.ErrorAs(t, err, &denied)
+	assert.Equal(t, reason, denied.Reason)
+	assert.EqualError(t, err, reason)
+}
+
+func TestSignInPolicy(t *testing.T) {
+	const (
+		domainDenied = `email domain "example.com" is not allowed`
+		emailDenied  = `email "ana@example.com" is not in the allowed list`
+	)
+	for _, tc := range []struct {
+		name    string
+		domains []string
+		emails  []string
+		email   string
+		denied  string
+	}{
+		{"nothing set", nil, nil, "ana@example.com", ""},
+		{"domain matches", []string{"example.org", "example.com"}, nil, "ana@example.com", ""},
+		{"domain does not match", []string{"example.org"}, nil, "ana@example.com", domainDenied},
+		{"a subdomain is another domain", []string{"sub.example.com"}, nil, "ana@example.com", domainDenied},
+		{"email matches", nil, []string{"ben@example.com", "ana@example.com"}, "ana@example.com", ""},
+		{"email does not match", nil, []string{"ben@example.com"}, "ana@example.com", emailDenied},
+		{"both match", []string{"example.com"}, []string{"ana@example.com"}, "ana@example.com", ""},
+		{"only the domain matches", []string{"example.com"}, []string{"ben@example.com"}, "ana@example.com", emailDenied},
+		{"only the email matches", []string{"example.org"}, []string{"ana@example.com"}, "ana@example.com", domainDenied},
+		{"case is ignored", []string{"EXAMPLE.com"}, []string{"ANA@example.com"}, "ana@Example.COM", ""},
+		{"the domain is after the last @", []string{"example.com"}, nil, `"a@b"@example.com`, ""},
+		{"not after the first @", []string{`b"@example.com`}, nil, `"a@b"@example.com`, domainDenied},
+		{"a look-alike letter is another email", nil, []string{"mike@example.com"}, kelvinMike,
+			`email "` + kelvinMike + `" is not in the allowed list`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := services.CheckSignInPolicyForTest(&models.SSOConfig{AllowedDomains: tc.domains, AllowedEmails: tc.emails}, tc.email)
+			if tc.denied == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assertDenied(t, err, tc.denied)
+		})
+	}
+}
+
+func TestNewSignInAccounts_RequiresEveryDependency(t *testing.T) {
+	users, teams, invites := new(mocks.MockUserRepository), new(mocks.MockTeamRepository), new(mocks.MockTeamEmailInviteRepository)
+	const message = "services.NewSignInAccounts: missing required dependency: "
+	assert.PanicsWithValue(t, message+"UserRepo", func() { services.NewSignInAccounts(nil, teams, invites) })
+	assert.PanicsWithValue(t, message+"TeamRepo", func() { services.NewSignInAccounts(users, nil, invites) })
+	assert.PanicsWithValue(t, message+"EmailInviteRepo", func() { services.NewSignInAccounts(users, teams, nil) })
+}
+
+func TestSignInAccounts_Find(t *testing.T) {
+	lower := models.User{ID: uuid.New(), Email: "ana@example.com"}
+	mixed := models.User{ID: uuid.New(), Email: "Ana@example.com"}
+
+	for _, tc := range []struct {
+		name   string
+		email  string
+		stored []models.User
+		want   *uuid.UUID
+	}{
+		{"none", "ana@example.com", nil, nil},
+		{"an exact match wins", "Ana@example.com", []models.User{lower, mixed}, &mixed.ID},
+		{"one match by case", "ANA@example.com", []models.User{lower}, &lower.ID},
+		{"a look-alike letter is no match", kelvinMike, []models.User{{ID: uuid.New(), Email: "mike@example.com"}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts, users, _, _ := newTestSignInAccounts(t)
+			users.On("FindByEmailFold", tc.email).Return(tc.stored, nil)
+
+			got, err := accounts.Find(tc.email)
+
+			require.NoError(t, err)
+			if tc.want == nil {
+				assert.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			assert.Equal(t, *tc.want, got.ID)
+		})
+	}
+
+	t.Run("several by case are refused and logged", func(t *testing.T) {
+		logged := captureLog(t)
+		accounts, users, _, _ := newTestSignInAccounts(t)
+		users.On("FindByEmailFold", "ANA@example.com").Return([]models.User{lower, mixed}, nil)
+
+		got, err := accounts.Find("ANA@example.com")
+
+		assert.Nil(t, got)
+		assertDenied(t, err, "several accounts use this email address; ask an owner to fix them")
+		assert.Contains(t, logged.String(), lower.ID.String())
+		assert.Contains(t, logged.String(), mixed.ID.String())
+	})
+
+	t.Run("a database error is not none", func(t *testing.T) {
+		accounts, users, _, _ := newTestSignInAccounts(t)
+		users.On("FindByEmailFold", "ana@example.com").Return(nil, errDatabase)
+
+		got, err := accounts.Find("ana@example.com")
+
+		assert.Nil(t, got)
+		assert.ErrorIs(t, err, errDatabase)
+	})
+}
+
+func TestSignInAccounts_Register(t *testing.T) {
+	const email = "ana@example.com"
+
+	t.Run("creates a user and applies the invites", func(t *testing.T) {
+		accounts, users, teams, invites := newTestSignInAccounts(t)
+		subject := "subject-1"
+		first := models.TeamEmailInvite{ID: uuid.New(), TeamID: uuid.New(), Email: "Ana@example.com"}
+		second := models.TeamEmailInvite{ID: uuid.New(), TeamID: uuid.New(), Email: email}
+		users.On("Create", mock.Anything).Return(nil).Once()
+		invites.On("GetByEmail", email).Return([]models.TeamEmailInvite{first, second}, nil)
+		var members []uuid.UUID
+		for _, invite := range []models.TeamEmailInvite{first, second} {
+			teams.On("AddMember", invite.TeamID, mock.Anything).Return(nil).Once().
+				Run(func(args mock.Arguments) { members = append(members, args.Get(1).(uuid.UUID)) })
+			invites.On("Delete", invite.ID).Return(nil).Once()
+		}
+
+		user, created, err := accounts.Register(email, "jwt", &subject)
+
+		require.NoError(t, err)
+		assert.True(t, created)
+		assert.Equal(t, email, user.Email)
+		assert.Equal(t, models.UserRoleUser, user.Role)
+		assert.True(t, user.IsActive)
+		assert.Nil(t, user.PasswordHash)
+		assert.Equal(t, "jwt", user.AuthProvider)
+		assert.Equal(t, &subject, user.ProviderSubject)
+		assert.NotEmpty(t, user.Username)
+		assert.Equal(t, []uuid.UUID{user.ID, user.ID}, members)
+		users.AssertCalled(t, "Create", user)
+	})
+
+	t.Run("an invite that fails is kept and logged", func(t *testing.T) {
+		logged := captureLog(t)
+		accounts, users, teams, invites := newTestSignInAccounts(t)
+		failing := models.TeamEmailInvite{ID: uuid.New(), TeamID: uuid.New(), Email: email}
+		working := models.TeamEmailInvite{ID: uuid.New(), TeamID: uuid.New(), Email: email}
+		users.On("Create", mock.Anything).Return(nil)
+		invites.On("GetByEmail", email).Return([]models.TeamEmailInvite{failing, working}, nil)
+		teams.On("AddMember", failing.TeamID, mock.Anything).Return(errDatabase)
+		teams.On("AddMember", working.TeamID, mock.Anything).Return(nil)
+		invites.On("Delete", working.ID).Return(nil)
+
+		_, created, err := accounts.Register(email, "jwt", nil)
+
+		require.NoError(t, err)
+		assert.True(t, created)
+		assert.Contains(t, logged.String(), failing.ID.String())
+		assert.Contains(t, logged.String(), errDatabase.Error())
+		assert.NotContains(t, logged.String(), working.ID.String())
+	})
+
+	t.Run("an invite that stays after it was applied is logged", func(t *testing.T) {
+		logged := captureLog(t)
+		accounts, users, teams, invites := newTestSignInAccounts(t)
+		invite := models.TeamEmailInvite{ID: uuid.New(), TeamID: uuid.New(), Email: email}
+		users.On("Create", mock.Anything).Return(nil)
+		invites.On("GetByEmail", email).Return([]models.TeamEmailInvite{invite}, nil)
+		teams.On("AddMember", invite.TeamID, mock.Anything).Return(nil)
+		invites.On("Delete", invite.ID).Return(errDatabase)
+
+		_, created, err := accounts.Register(email, "jwt", nil)
+
+		require.NoError(t, err)
+		assert.True(t, created)
+		assert.Contains(t, logged.String(), invite.ID.String())
+	})
+
+	t.Run("invites that can't be read are logged", func(t *testing.T) {
+		logged := captureLog(t)
+		accounts, users, _, invites := newTestSignInAccounts(t)
+		users.On("Create", mock.Anything).Return(nil)
+		invites.On("GetByEmail", email).Return(nil, errDatabase)
+
+		_, created, err := accounts.Register(email, "jwt", nil)
+
+		require.NoError(t, err)
+		assert.True(t, created)
+		assert.Contains(t, logged.String(), errDatabase.Error())
+	})
+
+	t.Run("an invite for a look-alike email is left alone", func(t *testing.T) {
+		accounts, users, _, invites := newTestSignInAccounts(t)
+		users.On("Create", mock.Anything).Return(nil)
+		invites.On("GetByEmail", kelvinMike).Return([]models.TeamEmailInvite{
+			{ID: uuid.New(), TeamID: uuid.New(), Email: "mike@example.com"},
+		}, nil)
+
+		_, created, err := accounts.Register(kelvinMike, "jwt", nil)
+
+		require.NoError(t, err)
+		assert.True(t, created)
+	})
+
+	errDuplicate := errors.New("duplicate key value violates unique constraint")
+
+	t.Run("an account created at the same moment is returned", func(t *testing.T) {
+		accounts, users, _, _ := newTestSignInAccounts(t)
+		existing := models.User{ID: uuid.New(), Email: email}
+		users.On("Create", mock.Anything).Return(errDuplicate)
+		users.On("FindByEmailFold", email).Return([]models.User{existing}, nil)
+
+		user, created, err := accounts.Register(email, "jwt", nil)
+
+		require.NoError(t, err)
+		assert.False(t, created)
+		assert.Equal(t, &existing, user)
+	})
+
+	t.Run("the create error is returned when there is still no account", func(t *testing.T) {
+		accounts, users, _, _ := newTestSignInAccounts(t)
+		users.On("Create", mock.Anything).Return(errDuplicate)
+		users.On("FindByEmailFold", email).Return(nil, nil)
+
+		user, created, err := accounts.Register(email, "jwt", nil)
+
+		assert.Nil(t, user)
+		assert.False(t, created)
+		assert.ErrorIs(t, err, errDuplicate)
+	})
+
+	t.Run("a failed second lookup is returned with the create error", func(t *testing.T) {
+		accounts, users, _, _ := newTestSignInAccounts(t)
+		users.On("Create", mock.Anything).Return(errDuplicate)
+		users.On("FindByEmailFold", email).Return(nil, errDatabase)
+
+		user, created, err := accounts.Register(email, "jwt", nil)
+
+		assert.Nil(t, user)
+		assert.False(t, created)
+		assert.ErrorIs(t, err, errDuplicate)
+		assert.ErrorIs(t, err, errDatabase)
+	})
+}
+
+func TestForceSSOActive(t *testing.T) {
+	for _, tc := range []struct {
+		force, oidc, jwt, want bool
+	}{
+		{true, true, false, true},
+		{true, false, true, true},
+		{true, true, true, true},
+		{true, false, false, false},
+		{false, true, true, false},
+	} {
+		cfg := &models.SSOConfig{ForceSSO: tc.force, Enabled: tc.oidc, JWTEnabled: tc.jwt}
+		assert.Equal(t, tc.want, services.ForceSSOActiveForTest(cfg), "%+v", tc)
+	}
+}
+
+func TestShouldForceSSO_WithOnlyJWTOn(t *testing.T) {
+	repo := new(mocks.MockSSOConfigRepository)
+	repo.On("Get").Return(&models.SSOConfig{
+		ForceSSO: true, JWTEnabled: true, AllowedDomains: []string{"example.com"},
+	}, nil)
+	policy := services.NewForceSSOPolicy(repo)
+
+	assert.True(t, policy.ShouldForceSSO("ana@example.com", models.UserRoleUser))
+	assert.True(t, policy.ShouldForceSSO(`"a@b"@example.com`, models.UserRoleUser), "the domain is after the last @")
+	assert.False(t, policy.ShouldForceSSO("ana@example.org", models.UserRoleUser))
+	assert.False(t, policy.ShouldForceSSO("ana@example.com", models.UserRoleOwner), "owners are exempt")
+}
+
+func TestMustEndForcedSessions(t *testing.T) {
+	active := models.SSOConfig{Enabled: true, ForceSSO: true, AllowedDomains: []string{"example.com", "example.org"}}
+	with := func(change func(*models.SSOConfig)) models.SSOConfig {
+		cfg := active
+		change(&cfg)
+		return cfg
+	}
+	domains := func(list ...string) models.SSOConfig {
+		return with(func(c *models.SSOConfig) { c.AllowedDomains = list })
+	}
+	allOff := with(func(c *models.SSOConfig) { c.Enabled = false })
+
+	for _, tc := range []struct {
+		name          string
+		before, after models.SSOConfig
+		want          bool
+	}{
+		{"OIDC turned on", allOff, active, true},
+		{"JWT turned on", allOff, with(func(c *models.SSOConfig) { c.Enabled, c.JWTEnabled = false, true }), true},
+		{"Force SSO turned on", with(func(c *models.SSOConfig) { c.ForceSSO = false }), active, true},
+		{"domain added", active, domains("example.com", "example.org", "example.net"), true},
+		{"domain removed", active, domains("example.com"), true},
+		{"domain replaced", active, domains("example.com", "example.net"), true},
+		{"all domains removed", active, domains(), true},
+		{"nothing changed", active, active, false},
+		{"domains in another order and case", active, domains("Example.ORG", "example.com"), false},
+		{"a domain listed twice", active, domains("example.com", "example.org", "EXAMPLE.com"), false},
+		{"another field changed", active, with(func(c *models.SSOConfig) { c.AutoRegister = true }), false},
+		{"the second method turned on", active, with(func(c *models.SSOConfig) { c.JWTEnabled = true }), false},
+		{"turned off", active, allOff, false},
+		{"turned off with other domains", active, with(func(c *models.SSOConfig) { c.ForceSSO, c.AllowedDomains = false, nil }), false},
+		{"domains changed while off", allOff, with(func(c *models.SSOConfig) { c.Enabled, c.AllowedDomains = false, nil }), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, services.MustEndForcedSessionsForTest(&tc.before, &tc.after))
+		})
+	}
+}
+
+// unavailable is what the login page shows when the database fails.
+const unavailable = "can't sign you in right now, try again"
+
+func TestHandleCallback_Accounts(t *testing.T) {
+	const subject = "subject-1"
+	register := models.SSOConfig{AutoRegister: true}
+	claims := func(email string) jwt.MapClaims { return jwt.MapClaims{"sub": subject, "email": email} }
+
+	t.Run("an account with the email in another case is linked", func(t *testing.T) {
+		svc, ssoRepo, users, _, _ := newTestSSOService()
+		ana := models.User{ID: uuid.New(), Email: "ana@example.com", IsActive: true, AuthProvider: "local"}
+		users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+		users.On("FindByEmailFold", "Ana@example.com").Return([]models.User{ana}, nil)
+		linked := ana
+		linked.AuthProvider, linked.ProviderSubject = "oidc", new(string)
+		*linked.ProviderSubject = subject
+		users.On("Update", &linked).Return(nil).Once()
+
+		result, err := signInWithOIDC(t, svc, ssoRepo, register, claims("Ana@example.com"))
+
+		require.NoError(t, err)
+		assert.False(t, result.IsNewUser)
+		assert.Equal(t, "access", result.AccessToken)
+		users.AssertExpectations(t)
+	})
+
+	t.Run("a new account is created already linked", func(t *testing.T) {
+		svc, ssoRepo, users, _, invites := newTestSSOService()
+		users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+		users.On("FindByEmailFold", "ana@example.com").Return(nil, nil)
+		users.On("Create", mock.MatchedBy(func(u *models.User) bool {
+			return u.AuthProvider == "oidc" && u.ProviderSubject != nil && *u.ProviderSubject == subject
+		})).Return(nil).Once()
+		invites.On("GetByEmail", "ana@example.com").Return(nil, nil)
+
+		result, err := signInWithOIDC(t, svc, ssoRepo, register, claims("ana@example.com"))
+
+		require.NoError(t, err)
+		assert.True(t, result.IsNewUser)
+		users.AssertExpectations(t)
+	})
+
+	t.Run("an account created at the same moment is linked", func(t *testing.T) {
+		svc, ssoRepo, users, _, _ := newTestSSOService()
+		ana := models.User{ID: uuid.New(), Email: "ana@example.com", IsActive: true, AuthProvider: "jwt"}
+		users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+		users.On("FindByEmailFold", "ana@example.com").Return(nil, nil).Once()
+		users.On("Create", mock.Anything).Return(errors.New("duplicate key"))
+		users.On("FindByEmailFold", "ana@example.com").Return([]models.User{ana}, nil).Once()
+		users.On("Update", mock.MatchedBy(func(u *models.User) bool {
+			return u.ID == ana.ID && u.AuthProvider == "oidc" && u.ProviderSubject != nil && *u.ProviderSubject == subject
+		})).Return(nil).Once()
+
+		result, err := signInWithOIDC(t, svc, ssoRepo, register, claims("ana@example.com"))
+
+		require.NoError(t, err)
+		assert.False(t, result.IsNewUser)
+		users.AssertExpectations(t)
+	})
+
+	// Calls that a case does not set up panic, so these also prove that a
+	// refused sign-in creates and changes nothing.
+	inactive := models.User{ID: uuid.New(), Email: "ana@example.com"}
+	for _, tc := range []struct {
+		name   string
+		cfg    models.SSOConfig
+		setUp  func(users *mocks.MockUserRepository)
+		denied string
+	}{
+		{"outside the policy", models.SSOConfig{AllowedDomains: []string{"example.org"}},
+			func(*mocks.MockUserRepository) {}, `email domain "example.com" is not allowed`},
+		{"no account and auto-register off", models.SSOConfig{}, func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+			users.On("FindByEmailFold", "ana@example.com").Return(nil, nil)
+		}, "account not found and auto-registration is disabled"},
+		{"inactive, found by subject", register, func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(&inactive, nil)
+		}, "user account is disabled"},
+		{"inactive, found by email", register, func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+			users.On("FindByEmailFold", "ana@example.com").Return([]models.User{inactive}, nil)
+		}, "user account is disabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, issuer, ssoRepo, users, _, _ := newTestSSOServiceWithIssuer()
+			tc.setUp(users)
+
+			result, err := signInWithOIDC(t, svc, ssoRepo, tc.cfg, claims("ana@example.com"))
+
+			assert.Nil(t, result)
+			assertDenied(t, err, tc.denied)
+			assert.Zero(t, issuer.calls)
+			users.AssertExpectations(t)
+		})
+	}
+
+	for name, setUp := range map[string]func(users *mocks.MockUserRepository){
+		"lookup by subject": func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(nil, errDatabase)
+		},
+		"lookup by email": func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+			users.On("FindByEmailFold", "ana@example.com").Return(nil, errDatabase)
+		},
+		"create": func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+			users.On("FindByEmailFold", "ana@example.com").Return(nil, nil)
+			users.On("Create", mock.Anything).Return(errDatabase)
+		},
+		"link": func(users *mocks.MockUserRepository) {
+			users.On("GetByProviderSubject", subject).Return(nil, gorm.ErrRecordNotFound)
+			users.On("FindByEmailFold", "ana@example.com").
+				Return([]models.User{{ID: uuid.New(), Email: "ana@example.com", IsActive: true}}, nil)
+			users.On("Update", mock.Anything).Return(errDatabase)
+		},
+	} {
+		t.Run("database error: "+name, func(t *testing.T) {
+			logged := captureLog(t)
+			svc, issuer, ssoRepo, users, _, _ := newTestSSOServiceWithIssuer()
+			setUp(users)
+
+			result, err := signInWithOIDC(t, svc, ssoRepo, register, claims("ana@example.com"))
+
+			assert.Nil(t, result)
+			assert.EqualError(t, err, unavailable)
+			assert.Contains(t, logged.String(), errDatabase.Error(), "the cause is in the log")
+			assert.Zero(t, issuer.calls)
+			users.AssertExpectations(t)
+		})
+	}
+}

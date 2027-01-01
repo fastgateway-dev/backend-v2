@@ -120,13 +120,12 @@ func main() {
 		Settings:     systemSettingsService,
 	})
 	ssoService := services.NewSSOService(services.SSOServiceDeps{
-		SSOConfigRepo:   ssoConfigRepo,
-		UserRepo:        userRepo,
-		TeamRepo:        teamRepo,
-		EmailInviteRepo: emailInviteRepo,
-		Config:          cfg,
-		Tokens:          authService,
-		Settings:        systemSettingsService,
+		SSOConfigRepo: ssoConfigRepo,
+		UserRepo:      userRepo,
+		Accounts:      services.NewSignInAccounts(userRepo, teamRepo, emailInviteRepo),
+		Config:        cfg,
+		Tokens:        authService,
+		Settings:      systemSettingsService,
 	})
 	userService := services.NewUserService(userRepo)
 

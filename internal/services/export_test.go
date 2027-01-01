@@ -20,3 +20,16 @@ func CheckUsedClaimsKeptForTest(s *StreamService, stream *models.Stream, next mo
 func EmailExplicitlyUnverifiedForTest(claim any) bool {
 	return emailExplicitlyUnverified(claim)
 }
+
+// CheckSignInPolicyForTest, ForceSSOActiveForTest and
+// MustEndForcedSessionsForTest expose the sign-in policy to the external test
+// package.
+func CheckSignInPolicyForTest(cfg *models.SSOConfig, email string) error {
+	return checkSignInPolicy(cfg, email)
+}
+
+func ForceSSOActiveForTest(cfg *models.SSOConfig) bool { return forceSSOActive(cfg) }
+
+func MustEndForcedSessionsForTest(before, after *models.SSOConfig) bool {
+	return mustEndForcedSessions(before, after)
+}

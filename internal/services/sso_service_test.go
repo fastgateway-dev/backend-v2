@@ -57,16 +57,20 @@ func newTestSSOServiceWithIssuer() (*services.SSOService, *stubTokenIssuer, *moc
 	issuer := &stubTokenIssuer{access: "access", refresh: "refresh"}
 
 	svc := services.NewSSOService(services.SSOServiceDeps{
-		SSOConfigRepo:   mockSSORepo,
-		UserRepo:        mockUserRepo,
-		TeamRepo:        mockTeamRepo,
-		EmailInviteRepo: mockInviteRepo,
-		Config:          cfg,
-		Tokens:          issuer,
+		SSOConfigRepo: mockSSORepo,
+		UserRepo:      mockUserRepo,
+		Accounts:      services.NewSignInAccounts(mockUserRepo, mockTeamRepo, mockInviteRepo),
+		Config:        cfg,
+		Tokens:        issuer,
 		// The zero value answers "" -- see stubBaseURLProvider.
 		Settings: stubBaseURLProvider{},
 	})
 	return svc, issuer, mockSSORepo, mockUserRepo, mockTeamRepo, mockInviteRepo
+}
+
+// unusedSignInAccounts is for tests that never sign anyone in.
+func unusedSignInAccounts() *services.SignInAccounts {
+	return services.NewSignInAccounts(new(mocks.MockUserRepository), new(mocks.MockTeamRepository), new(mocks.MockTeamEmailInviteRepository))
 }
 
 func TestSSOService_GetPublicConfig_Success(t *testing.T) {
@@ -228,13 +232,12 @@ func TestSSOService_UpdateConfig_NoBaseURL(t *testing.T) {
 func TestSSOService_UpdateConfig_SavesPolicyAndOIDC(t *testing.T) {
 	repo := new(mocks.MockSSOConfigRepository)
 	svc := services.NewSSOService(services.SSOServiceDeps{
-		SSOConfigRepo:   repo,
-		UserRepo:        new(mocks.MockUserRepository),
-		TeamRepo:        new(mocks.MockTeamRepository),
-		EmailInviteRepo: new(mocks.MockTeamEmailInviteRepository),
-		Config:          &config.Config{EncryptionKey: "test-encryption-key-1234567890ab"},
-		Tokens:          &stubTokenIssuer{},
-		Settings:        stubBaseURLProvider{baseURL: "https://gateway.example.com"},
+		SSOConfigRepo: repo,
+		UserRepo:      new(mocks.MockUserRepository),
+		Accounts:      unusedSignInAccounts(),
+		Config:        &config.Config{EncryptionKey: "test-encryption-key-1234567890ab"},
+		Tokens:        &stubTokenIssuer{},
+		Settings:      stubBaseURLProvider{baseURL: "https://gateway.example.com"},
 	})
 	stored := &models.SSOConfig{ProviderName: "stored"}
 	repo.On("Get").Return(&models.SSOConfig{
@@ -299,25 +302,23 @@ func TestSSOService_UsesInjectedTokenIssuer(t *testing.T) {
 func TestNewSSOService_RequiresEveryDependency(t *testing.T) {
 	full := func() services.SSOServiceDeps {
 		return services.SSOServiceDeps{
-			SSOConfigRepo:   new(mocks.MockSSOConfigRepository),
-			UserRepo:        new(mocks.MockUserRepository),
-			TeamRepo:        new(mocks.MockTeamRepository),
-			EmailInviteRepo: new(mocks.MockTeamEmailInviteRepository),
-			Config:          &config.Config{},
-			Tokens:          &stubTokenIssuer{},
-			Settings:        stubBaseURLProvider{},
+			SSOConfigRepo: new(mocks.MockSSOConfigRepository),
+			UserRepo:      new(mocks.MockUserRepository),
+			Accounts:      unusedSignInAccounts(),
+			Config:        &config.Config{},
+			Tokens:        &stubTokenIssuer{},
+			Settings:      stubBaseURLProvider{},
 		}
 	}
 	require.NotPanics(t, func() { services.NewSSOService(full()) })
 
 	cases := map[string]func(*services.SSOServiceDeps){
-		"SSOConfigRepo":   func(d *services.SSOServiceDeps) { d.SSOConfigRepo = nil },
-		"UserRepo":        func(d *services.SSOServiceDeps) { d.UserRepo = nil },
-		"TeamRepo":        func(d *services.SSOServiceDeps) { d.TeamRepo = nil },
-		"EmailInviteRepo": func(d *services.SSOServiceDeps) { d.EmailInviteRepo = nil },
-		"Config":          func(d *services.SSOServiceDeps) { d.Config = nil },
-		"Tokens":          func(d *services.SSOServiceDeps) { d.Tokens = nil },
-		"Settings":        func(d *services.SSOServiceDeps) { d.Settings = nil },
+		"SSOConfigRepo": func(d *services.SSOServiceDeps) { d.SSOConfigRepo = nil },
+		"UserRepo":      func(d *services.SSOServiceDeps) { d.UserRepo = nil },
+		"Accounts":      func(d *services.SSOServiceDeps) { d.Accounts = nil },
+		"Config":        func(d *services.SSOServiceDeps) { d.Config = nil },
+		"Tokens":        func(d *services.SSOServiceDeps) { d.Tokens = nil },
+		"Settings":      func(d *services.SSOServiceDeps) { d.Settings = nil },
 	}
 	for name, breakIt := range cases {
 		t.Run("nil "+name, func(t *testing.T) {

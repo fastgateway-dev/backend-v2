@@ -6,13 +6,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
 	oidc "github.com/coreos/go-oidc/v3/oidc"
-	"github.com/google/uuid"
 	"golang.org/x/oauth2"
+	"gorm.io/gorm"
 
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/crypto"
@@ -74,12 +75,11 @@ type BaseURLProvider interface {
 
 // SSOService handles SSO/OIDC operations
 type SSOService struct {
-	ssoConfigRepo   repository.SSOConfigRepositoryInterface
-	userRepo        repository.UserRepositoryInterface
-	teamRepo        repository.TeamRepositoryInterface
-	emailInviteRepo repository.TeamEmailInviteRepositoryInterface
-	config          *config.Config
-	settings        BaseURLProvider
+	ssoConfigRepo repository.SSOConfigRepositoryInterface
+	userRepo      repository.UserRepositoryInterface
+	accounts      *SignInAccounts
+	config        *config.Config
+	settings      BaseURLProvider
 
 	// tokens mints the token pair returned by a successful SSO callback.
 	tokens TokenIssuer
@@ -94,11 +94,10 @@ type SSOService struct {
 // SetTokenGenerator and SetSystemSettingsService, and two nil-guards existed
 // to tolerate the ones that might not have been called.
 type SSOServiceDeps struct {
-	SSOConfigRepo   repository.SSOConfigRepositoryInterface
-	UserRepo        repository.UserRepositoryInterface
-	TeamRepo        repository.TeamRepositoryInterface
-	EmailInviteRepo repository.TeamEmailInviteRepositoryInterface
-	Config          *config.Config
+	SSOConfigRepo repository.SSOConfigRepositoryInterface
+	UserRepo      repository.UserRepositoryInterface
+	Accounts      *SignInAccounts
+	Config        *config.Config
 
 	// Tokens mints the token pair a successful SSO callback returns.
 	// *AuthService satisfies it; see TokenIssuer.
@@ -121,11 +120,8 @@ func NewSSOService(deps SSOServiceDeps) *SSOService {
 	if deps.UserRepo == nil {
 		missing = append(missing, "UserRepo")
 	}
-	if deps.TeamRepo == nil {
-		missing = append(missing, "TeamRepo")
-	}
-	if deps.EmailInviteRepo == nil {
-		missing = append(missing, "EmailInviteRepo")
+	if deps.Accounts == nil {
+		missing = append(missing, "Accounts")
 	}
 	if deps.Config == nil {
 		missing = append(missing, "Config")
@@ -141,14 +137,13 @@ func NewSSOService(deps SSOServiceDeps) *SSOService {
 	}
 
 	s := &SSOService{
-		ssoConfigRepo:   deps.SSOConfigRepo,
-		userRepo:        deps.UserRepo,
-		teamRepo:        deps.TeamRepo,
-		emailInviteRepo: deps.EmailInviteRepo,
-		config:          deps.Config,
-		tokens:          deps.Tokens,
-		settings:        deps.Settings,
-		states:          make(map[string]*ssoState),
+		ssoConfigRepo: deps.SSOConfigRepo,
+		userRepo:      deps.UserRepo,
+		accounts:      deps.Accounts,
+		config:        deps.Config,
+		tokens:        deps.Tokens,
+		settings:      deps.Settings,
+		states:        make(map[string]*ssoState),
 	}
 
 	// Start state cleanup goroutine
@@ -350,7 +345,6 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		Sub           string `json:"sub"`
 		Email         string `json:"email"`
 		EmailVerified any    `json:"email_verified"`
-		Name          string `json:"name"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("failed to parse ID token claims: %w", err)
@@ -366,43 +360,19 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		return nil, errors.New("the identity provider has not verified this email address")
 	}
 
-	// Check allowed domains
-	if len(cfg.AllowedDomains) > 0 {
-		emailDomain := emailDomain(claims.Email)
-		allowed := false
-		for _, domain := range cfg.AllowedDomains {
-			if strings.EqualFold(emailDomain, domain) {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return nil, fmt.Errorf("email domain %q is not allowed", emailDomain)
-		}
-	}
-
-	// Check allowed emails (AND logic with domain check)
-	if len(cfg.AllowedEmails) > 0 {
-		allowed := false
-		for _, email := range cfg.AllowedEmails {
-			if strings.EqualFold(claims.Email, email) {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return nil, fmt.Errorf("email %q is not in the allowed list", claims.Email)
-		}
-	}
-
-	// Find or create user
-	user, isNew, err := s.findOrCreateUser(cfg, claims.Sub, claims.Email, claims.Name)
-	if err != nil {
+	if err := checkSignInPolicy(cfg, claims.Email); err != nil {
 		return nil, err
 	}
 
-	if !user.IsActive {
-		return nil, errors.New("user account is disabled")
+	user, isNew, err := s.findOrCreateUser(cfg, claims.Sub, claims.Email)
+	if err != nil {
+		var denied *SignInDeniedError
+		if errors.As(err, &denied) {
+			return nil, denied
+		}
+		// The login page shows the error, so the cause goes only to the log.
+		log.Printf("OIDC sign-in failed: %v", err)
+		return nil, errors.New("can't sign you in right now, try again")
 	}
 
 	// Generate tokens.
@@ -431,70 +401,46 @@ func emailExplicitlyUnverified(claim any) bool {
 	return false
 }
 
-// findOrCreateUser finds an existing user or creates a new one based on OIDC claims.
-// Priority: 1) by provider_subject, 2) by email (link accounts), 3) create new
-func (s *SSOService) findOrCreateUser(cfg *models.SSOConfig, sub, email, name string) (*models.User, bool, error) {
-	// 1. Try to find by provider subject
+// findOrCreateUser returns the account to sign in, and whether it is new. It
+// looks for the provider subject, then for the email, and then creates an
+// account if the policy allows it. An account found by email is linked to the
+// subject. A *SignInDeniedError means the person may not sign in.
+func (s *SSOService) findOrCreateUser(cfg *models.SSOConfig, sub, email string) (*models.User, bool, error) {
 	user, err := s.userRepo.GetByProviderSubject(sub)
-	if err == nil {
-		// Found by provider subject - update email/name if changed
-		return user, false, nil
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, fmt.Errorf("find the account by provider subject: %w", err)
+	}
+	linked := err == nil
+
+	created := false
+	if !linked {
+		user, err = s.accounts.Find(email)
+		if err != nil {
+			return nil, false, err
+		}
+		if user == nil {
+			if !cfg.AutoRegister {
+				return nil, false, errNoAccount
+			}
+			user, created, err = s.accounts.Register(email, "oidc", &sub)
+			if err != nil {
+				return nil, false, err
+			}
+		}
 	}
 
-	// 2. Try to find by email (link existing local account to SSO)
-	user, err = s.userRepo.GetByEmail(email)
-	if err == nil {
-		// Link existing account to SSO provider
+	if !user.IsActive {
+		return nil, false, errAccountDisabled
+	}
+
+	if !linked && !created {
 		user.AuthProvider = "oidc"
 		user.ProviderSubject = &sub
 		if err := s.userRepo.Update(user); err != nil {
-			return nil, false, fmt.Errorf("failed to link SSO to existing account: %w", err)
+			return nil, false, fmt.Errorf("link the account to OIDC: %w", err)
 		}
-		return user, false, nil
 	}
-
-	// 3. Create new user if auto-register is enabled
-	if !cfg.AutoRegister {
-		return nil, false, errors.New("account not found and auto-registration is disabled")
-	}
-
-	// Generate a unique username from email prefix
-	username := generateUsernameFromEmail(email)
-
-	newUser := &models.User{
-		ID:              uuid.New(),
-		Username:        username,
-		Email:           email,
-		Role:            models.UserRoleUser,
-		IsActive:        true,
-		AuthProvider:    "oidc",
-		ProviderSubject: &sub,
-	}
-
-	if err := s.userRepo.Create(newUser); err != nil {
-		return nil, false, fmt.Errorf("failed to create SSO user: %w", err)
-	}
-
-	// Process pending email invites for the new user
-	s.processEmailInvites(newUser)
-
-	return newUser, true, nil
-}
-
-// processEmailInvites checks for pending team email invites and adds the user to those teams
-func (s *SSOService) processEmailInvites(user *models.User) {
-	invites, err := s.emailInviteRepo.GetByEmail(user.Email)
-	if err != nil || len(invites) == 0 {
-		return
-	}
-
-	for _, invite := range invites {
-		// Add user to the team
-		_ = s.teamRepo.AddMember(invite.TeamID, user.ID)
-	}
-
-	// Delete all processed invites for this email
-	_ = s.emailInviteRepo.DeleteByEmail(user.Email)
+	return user, created, nil
 }
 
 // ForceSSOPolicy answers "must this user authenticate through SSO?" from the
@@ -543,23 +489,12 @@ func shouldForceSSO(ssoConfigRepo repository.SSOConfigRepositoryInterface, email
 	}
 
 	cfg, err := ssoConfigRepo.Get()
-	if err != nil || !cfg.Enabled || !cfg.ForceSSO {
+	if err != nil || !forceSSOActive(cfg) {
 		return false
 	}
 
-	// If allowed domains are configured, only force SSO for matching domains
-	if len(cfg.AllowedDomains) > 0 {
-		domain := emailDomain(email)
-		for _, allowed := range cfg.AllowedDomains {
-			if strings.EqualFold(domain, allowed) {
-				return true
-			}
-		}
-		return false
-	}
-
-	// No domain restrictions - force SSO for all non-owner users
-	return true
+	// Without allowed domains, it covers every non-owner.
+	return len(cfg.AllowedDomains) == 0 || inDomains(email, cfg.AllowedDomains)
 }
 
 // generateState creates a cryptographically random state parameter and stores it
@@ -613,15 +548,6 @@ func (s *SSOService) cleanupStates() {
 		}
 		s.statesMu.Unlock()
 	}
-}
-
-// emailDomain extracts the domain part from an email address
-func emailDomain(email string) string {
-	parts := strings.SplitN(email, "@", 2)
-	if len(parts) != 2 {
-		return ""
-	}
-	return parts[1]
 }
 
 // generateUsernameFromEmail creates a username from an email address.

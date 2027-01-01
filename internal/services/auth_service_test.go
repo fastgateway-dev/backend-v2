@@ -577,13 +577,12 @@ func TestAuthService_Login_ForceSSO(t *testing.T) {
 	// than a stub -- it is just typed as SSOPolicy now.
 	mockSSORepo := new(mocks.MockSSOConfigRepository)
 	ssoSvc := services.NewSSOService(services.SSOServiceDeps{
-		SSOConfigRepo:   mockSSORepo,
-		UserRepo:        new(mocks.MockUserRepository),
-		TeamRepo:        new(mocks.MockTeamRepository),
-		EmailInviteRepo: new(mocks.MockTeamEmailInviteRepository),
-		Config:          &config.Config{},
-		Tokens:          &stubTokenIssuer{},
-		Settings:        stubBaseURLProvider{},
+		SSOConfigRepo: mockSSORepo,
+		UserRepo:      new(mocks.MockUserRepository),
+		Accounts:      unusedSignInAccounts(),
+		Config:        &config.Config{},
+		Tokens:        &stubTokenIssuer{},
+		Settings:      stubBaseURLProvider{},
 	})
 
 	// Verify force SSO is checked during login
