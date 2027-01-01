@@ -42,7 +42,10 @@ written; other branches may add one first.
 
 - **Tenant:** `X-Scope-OrgID` for Loki, `AccountID` and `ProjectID` for
   VictoriaLogs. Optional.
-- **Log filter:** pairs of label and value, compared for equality. Names are
+- **One log system per project**, as for metrics.
+- **Log filter:** the same form and rules as the metrics label filter
+  (`feat/metrics-label-filter`), stored on its own because the label names can
+  differ. Pairs of label and value, compared for equality. Names are
   checked against a strict pattern and values are escaped. Loki needs at least
   one pair. VictoriaLogs takes them as `extra_filters`, which it enforces on the
   whole query. Without a pair, the settings page warns that clusters sharing the
@@ -64,9 +67,12 @@ not change until someone saves them.
 - `GET /projects/:projectId/domains/:domainId/logs`
 - `POST /projects/:projectId/logs/test-connection` (project admins)
 
-Parameters: `range` (15m, 1h, 6h, 24h, 7d; default 15m), `status` (a code or a
+A route or domain of another project is not found.
+
+Parameters: `range` (15m, 1h, 6h, 24h, 7d; default 15m) or an exact `start` and
+`end` of at most 7 days, `status` (a code or a
 class such as `5xx`), `method`, `path` (contains), `requestId` (exact),
-`cursor`. A page has up to 100 entries, newest first. The browser never sends
+`cursor`, `reveal`. A page has up to 100 entries, newest first. The browser never sends
 query text.
 
 ## Matching entries
@@ -104,10 +110,14 @@ hostname in one cluster both see its requests that matched no route.
 
 - The backend replaces query string values: `/login?token=***`. A query without
   `=` is hidden as a whole. This happens before the response is written.
-- For anyone who can't see the values, the path filter matches only the part
+- Project admins see them hidden too, until they choose **Show values**
+  (`reveal=true`), which resets when they leave the page. Each page loaded that
+  way adds an audit entry with the page and time range; a path filter is noted
+  without its text. API tokens have the rights of their owner.
+- While the values are hidden, the path filter matches only the part
   before `?`. Otherwise a value could be guessed by searching for it.
-- Fields outside the known set, which a custom JSON format can add, go to
-  project admins only.
+- Fields outside the known set, which a custom JSON format can add, are
+  shown with **Show values** only.
 - Secrets inside the path itself are not recognised.
 - People with direct access to the log system still see everything.
 
