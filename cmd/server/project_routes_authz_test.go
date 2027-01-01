@@ -83,6 +83,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		AIHandler:                 &handlers.AIHandler{},
 		ProjectHandler:            handlers.NewProjectHandler(projectService, audit, nil, nil),
 		MetricsHandler:            &handlers.MetricsHandler{},
+		LogsHandler:               &handlers.LogsHandler{},
 		ProjectVersionHandler:     &handlers.ProjectVersionHandler{},
 		PermissionHandler:         &handlers.PermissionHandler{},
 		PresetHandler:             &handlers.PresetHandler{},
@@ -154,6 +155,7 @@ var projectAdminRoutes = []projectRoute{
 	{http.MethodDelete, ""},
 	{http.MethodPost, "/test-connection"},
 	{http.MethodPost, "/metrics/test-connection"},
+	{http.MethodPost, "/logs/test-connection"},
 }
 
 // A logged-in user with no role in the project gets 403 on every project root

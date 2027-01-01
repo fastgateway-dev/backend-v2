@@ -138,6 +138,8 @@ type UpdateProjectInput struct {
 	MetricsCACert        *string `json:"metricsCaCert,omitempty"`
 	// MetricsLabelFilters replaces the whole filter; {} clears it.
 	MetricsLabelFilters *models.Labels `json:"metricsLabelFilters,omitempty"`
+
+	LogsSettingsInput
 }
 
 // Create creates a new project
@@ -534,6 +536,9 @@ func (s *ProjectService) Update(id uuid.UUID, input *UpdateProjectInput) (*model
 			return nil, err
 		}
 		project.MetricsLabelFilters = *input.MetricsLabelFilters
+	}
+	if err := s.applyLogsSettings(project, &input.LogsSettingsInput); err != nil {
+		return nil, err
 	}
 
 	if err := s.projectRepo.Update(project); err != nil {

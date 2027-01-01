@@ -1,0 +1,159 @@
+LogsTestResult:
+  type: object
+  required: [ok]
+  properties:
+    ok:
+      type: boolean
+    error:
+      type: string
+    warning:
+      type: string
+      description: Set when the connection works but the pages would stay empty.
+
+LogEntry:
+  type: object
+  required: [time, method, path, status, clientIp, details]
+  properties:
+    time:
+      type: string
+      format: date-time
+    method:
+      type: string
+    path:
+      type: string
+      description: 'With the query string; its values read `***` while they are hidden.'
+    status:
+      type: integer
+      description: 0 when the client left before an answer.
+    durationMs:
+      type: number
+    clientIp:
+      type: string
+    reason:
+      type: string
+      description: Why the gateway answered as it did, in plain words.
+    reasonCode:
+      type: string
+      description: Envoy's response flags and response code details.
+    routeId:
+      type: string
+      format: uuid
+    routeName:
+      type: string
+    clientName:
+      type: string
+      description: The API key, JWT or mTLS client that made the request.
+    details:
+      type: object
+      additionalProperties:
+        type: string
+    otherFields:
+      type: object
+      description: Fields a custom log format adds. Only with `reveal`.
+      additionalProperties:
+        type: string
+
+LogsResult:
+  type: object
+  required: [configured, entries, valuesHidden]
+  properties:
+    configured:
+      type: boolean
+    entries:
+      type: array
+      items:
+        $ref: '#/LogEntry'
+    nextCursor:
+      type: string
+      description: Pass as `cursor` for older entries. Left out on the last page.
+    valuesHidden:
+      type: boolean
+    entriesSkipped:
+      type: boolean
+      description: More requests shared one timestamp than can be told apart, so some may be missing.
+    setupIssue:
+      type: string
+      enum: [disabled, text_format, opentelemetry_sink, missing_fields]
+      description: The setting in the domain's gateway template that keeps its logs from being shown.
+
+LogsError:
+  type: object
+  required: [error, message]
+  properties:
+    error:
+      type: string
+      enum: [invalid_request, logs_unavailable, busy, logs_auth, logs_unreachable, logs_timeout, logs_too_large, logs_rejected]
+    message:
+      type: string
+    detail:
+      type: string
+      description: The log system's own answer. Only for project admins.
+
+responses:
+  Error:
+    description: The request is not valid, or the log system did not answer it
+    content:
+      application/json:
+        schema:
+          $ref: '#/LogsError'
+
+parameters:
+  range:
+    name: range
+    in: query
+    description: How far to look back. Ignored with `start` and `end`, or `cursor`.
+    schema:
+      type: string
+      enum: [15m, 1h, 6h, 24h, 7d]
+      default: 15m
+  start:
+    name: start
+    in: query
+    description: Start of an exact time range, with `end`. At most 7 days.
+    schema:
+      type: string
+      format: date-time
+  end:
+    name: end
+    in: query
+    schema:
+      type: string
+      format: date-time
+  status:
+    name: status
+    in: query
+    description: A status code such as `503`, or a class such as `5xx`.
+    schema:
+      type: string
+      pattern: '^([1-5]xx|[0-9]{3}|0)$'
+  method:
+    name: method
+    in: query
+    schema:
+      type: string
+  path:
+    name: path
+    in: query
+    description: Text the path contains. Can't include `?` unless `reveal` is set.
+    schema:
+      type: string
+      maxLength: 512
+  requestId:
+    name: requestId
+    in: query
+    schema:
+      type: string
+      maxLength: 512
+  cursor:
+    name: cursor
+    in: query
+    description: The `nextCursor` of the page before.
+    schema:
+      type: string
+  reveal:
+    name: reveal
+    in: query
+    description: Show hidden values. Project admins only; each page is recorded in the audit log.
+    schema:
+      type: boolean
+      default: false

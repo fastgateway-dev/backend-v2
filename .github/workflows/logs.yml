@@ -1,0 +1,42 @@
+name: access-logs
+
+# The access log queries against real servers. A fake can't show whether Loki
+# and VictoriaLogs accept a query, or select the right requests with it.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['internal/accesslog/**', '.github/workflows/logs.yml']
+  push:
+    branches: [main]
+    paths: ['internal/accesslog/**', '.github/workflows/logs.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Loki and VictoriaLogs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      loki:
+        image: grafana/loki:3.5.8
+        ports: ['3100:3100']
+      victorialogs:
+        image: victoriametrics/victoria-logs:v1.57.0
+        ports: ['9428:9428']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: go.sum
+      - name: Wait for Loki
+        run: timeout 90 sh -c 'until curl -fs http://localhost:3100/ready; do sleep 2; done'
+      - name: Test
+        env:
+          LOKI_TEST_URL: http://localhost:3100
+          VICTORIALOGS_TEST_URL: http://localhost:9428
+        run: |
+          go test ./internal/accesslog -run TestLive -count=1 -v | tee out.txt
+          ! grep -q -- '--- SKIP' out.txt

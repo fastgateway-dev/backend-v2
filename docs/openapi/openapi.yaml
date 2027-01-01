@@ -42,6 +42,8 @@ tags:
     description: Kubernetes resource discovery
   - name: Metrics
     description: Route and domain observability metrics (Prometheus-backed)
+  - name: Logs
+    description: Access logs of routes and domains, read from Grafana Loki or VictoriaLogs
   - name: System Settings
     description: Global system settings (owner only)
   - name: Topology
@@ -207,6 +209,8 @@ paths:
     $ref: 'paths/projects.yaml#/test-connection'
   /projects/{projectId}/metrics/test-connection:
     $ref: 'paths/metrics.yaml#/metrics-test-connection'
+  /projects/{projectId}/logs/test-connection:
+    $ref: 'paths/logs.yaml#/logs-test-connection'
   /projects/{projectId}/capabilities:
     $ref: 'paths/projects.yaml#/capabilities'
   /projects/{projectId}/versions:
@@ -325,6 +329,8 @@ paths:
     $ref: 'paths/domains.yaml#/domain-preview-create'
   /projects/{projectId}/domains/{domainId}/metrics:
     $ref: 'paths/metrics.yaml#/domain-metrics'
+  /projects/{projectId}/domains/{domainId}/logs:
+    $ref: 'paths/logs.yaml#/domain-logs'
   /projects/{projectId}/domains/{domainId}/topology:
     $ref: 'paths/topology.yaml#/domain-topology'
   /projects/{projectId}/domains/{domainId}/import/openapi:
@@ -363,6 +369,8 @@ paths:
     $ref: 'paths/routes.yaml#/route-version-rollback'
   /projects/{projectId}/routes/{routeId}/metrics:
     $ref: 'paths/metrics.yaml#/route-metrics'
+  /projects/{projectId}/routes/{routeId}/logs:
+    $ref: 'paths/logs.yaml#/route-logs'
   /projects/{projectId}/routes:
     $ref: 'paths/routes.yaml#/project-routes'
 
@@ -1055,6 +1063,16 @@ components:
       $ref: 'schemas/metrics.yaml#/L4ListenerMetrics'
     L4Metrics:
       $ref: 'schemas/metrics.yaml#/L4Metrics'
+
+    # ============== LOGS ==============
+    LogsTestResult:
+      $ref: 'schemas/logs.yaml#/LogsTestResult'
+    LogEntry:
+      $ref: 'schemas/logs.yaml#/LogEntry'
+    LogsResult:
+      $ref: 'schemas/logs.yaml#/LogsResult'
+    LogsError:
+      $ref: 'schemas/logs.yaml#/LogsError'
 
     # ============== SYSTEM SETTINGS ==============
     EffectiveSettings:

@@ -39,6 +39,21 @@ type Project struct {
 	// that share one Prometheus apart.
 	MetricsLabelFilters Labels `gorm:"column:metrics_label_filters;type:jsonb;not null;default:'{}'" json:"metricsLabelFilters,omitempty"`
 
+	// Access logs (Grafana Loki or VictoriaLogs)
+	LogsType              string `gorm:"column:logs_type;not null;default:''" json:"logsType"`
+	LogsEndpointURL       string `gorm:"column:logs_endpoint_url;not null;default:''" json:"logsEndpointUrl"`
+	LogsAuthType          string `gorm:"column:logs_auth_type;not null;default:'none'" json:"logsAuthType"`
+	LogsUsername          string `gorm:"column:logs_username;not null;default:''" json:"logsUsername"`
+	LogsPasswordEncrypted string `gorm:"column:logs_password_encrypted;not null;default:''" json:"-"`
+	LogsTokenEncrypted    string `gorm:"column:logs_token_encrypted;not null;default:''" json:"-"`
+	LogsTLSSkipVerify     bool   `gorm:"column:logs_tls_skip_verify;not null;default:false" json:"logsTlsSkipVerify"`
+	LogsCACert            string `gorm:"column:logs_ca_cert;not null;default:''" json:"logsCaCert"`
+	// LogsTenant is the X-Scope-OrgID of Loki, or "AccountID" or
+	// "AccountID:ProjectID" of VictoriaLogs.
+	LogsTenant string `gorm:"column:logs_tenant;not null;default:''" json:"logsTenant"`
+	// LogsLabelFilters is added to every log query, like MetricsLabelFilters.
+	LogsLabelFilters Labels `gorm:"column:logs_label_filters;type:jsonb;not null;default:'{}'" json:"logsLabelFilters,omitempty"`
+
 	// Relationships
 	Creator          User              `gorm:"foreignKey:CreatedBy" json:"-"`
 	Admins           []ProjectAdmin    `gorm:"foreignKey:ProjectID" json:"-"`

@@ -1,0 +1,10 @@
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_label_filters;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_tenant;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_ca_cert;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_tls_skip_verify;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_token_encrypted;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_password_encrypted;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_username;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_auth_type;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_endpoint_url;
+ALTER TABLE projects DROP COLUMN IF EXISTS logs_type;

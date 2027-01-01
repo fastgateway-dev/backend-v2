@@ -1,0 +1,87 @@
+logs-test-connection:
+  post:
+    tags: [Logs]
+    summary: Test the project's log system settings
+    description: Looks for readable Envoy access logs of the last hour. Owner or project admin.
+    operationId: testLogsConnection
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+    responses:
+      '200':
+        description: Test result (ok is false on failure; see error for details)
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/logs.yaml#/LogsTestResult'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+
+route-logs:
+  get:
+    tags: [Logs]
+    summary: Get recent requests of an HTTP or gRPC route
+    description: |
+      Reads Envoy's access logs from the project's Loki or VictoriaLogs, newest
+      first, including requests of the route's API key, JWT and mTLS clients.
+      Query string values are hidden unless a project admin sets `reveal`.
+    operationId: getRouteLogs
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+      - $ref: '../components/parameters.yaml#/routeId'
+      - $ref: '../schemas/logs.yaml#/parameters/range'
+      - $ref: '../schemas/logs.yaml#/parameters/start'
+      - $ref: '../schemas/logs.yaml#/parameters/end'
+      - $ref: '../schemas/logs.yaml#/parameters/status'
+      - $ref: '../schemas/logs.yaml#/parameters/method'
+      - $ref: '../schemas/logs.yaml#/parameters/path'
+      - $ref: '../schemas/logs.yaml#/parameters/requestId'
+      - $ref: '../schemas/logs.yaml#/parameters/cursor'
+      - $ref: '../schemas/logs.yaml#/parameters/reveal'
+    responses: &logsResponses
+      '200':
+        description: A page of up to 100 requests. `configured` is false when the project has no log system.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/logs.yaml#/LogsResult'
+      '400':
+        $ref: '../schemas/logs.yaml#/responses/Error'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
+      '429':
+        $ref: '../schemas/logs.yaml#/responses/Error'
+      '502':
+        $ref: '../schemas/logs.yaml#/responses/Error'
+      '504':
+        $ref: '../schemas/logs.yaml#/responses/Error'
+
+domain-logs:
+  get:
+    tags: [Logs]
+    summary: Get recent requests for a domain
+    description: |
+      Like the logs of a route, for every request to the domain's hostname,
+      including those that matched no route. Requests to routes that FastGateway
+      doesn't know in this domain, such as deleted ones, are left out.
+    operationId: getDomainLogs
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+      - $ref: '../components/parameters.yaml#/domainId'
+      - $ref: '../schemas/logs.yaml#/parameters/range'
+      - $ref: '../schemas/logs.yaml#/parameters/start'
+      - $ref: '../schemas/logs.yaml#/parameters/end'
+      - $ref: '../schemas/logs.yaml#/parameters/status'
+      - $ref: '../schemas/logs.yaml#/parameters/method'
+      - $ref: '../schemas/logs.yaml#/parameters/path'
+      - $ref: '../schemas/logs.yaml#/parameters/requestId'
+      - $ref: '../schemas/logs.yaml#/parameters/cursor'
+      - $ref: '../schemas/logs.yaml#/parameters/reveal'
+    responses: *logsResponses

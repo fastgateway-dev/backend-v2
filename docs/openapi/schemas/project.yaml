@@ -70,6 +70,37 @@ Project:
         Labels added to every metrics query, compared for equality, such as
         `cluster: prod`. Use it when several clusters share one Prometheus.
         An update replaces the whole filter; an empty object clears it.
+    logsType:
+      type: string
+      enum: ['', loki, victorialogs]
+      description: The log system access logs are read from
+    logsEndpointUrl:
+      type: string
+      description: URL of the log system. Empty turns access logs off.
+    logsAuthType:
+      type: string
+      enum: [none, bearer, basic]
+    logsUsername:
+      type: string
+    logsTlsSkipVerify:
+      type: boolean
+    logsCaCert:
+      type: string
+      description: Custom CA certificate PEM for the log system
+    logsTenant:
+      type: string
+      description: X-Scope-OrgID for Loki; AccountID or AccountID:ProjectID for VictoriaLogs
+    logsLabelFilters:
+      type: object
+      maxProperties: 10
+      additionalProperties:
+        type: string
+        minLength: 1
+        maxLength: 256
+      description: >-
+        Labels (Loki) or fields (VictoriaLogs) added to every log query, such as
+        `cluster: prod`. Loki needs at least one. An update replaces the whole
+        filter.
 
 ProjectList:
   type: object
@@ -176,6 +207,43 @@ UpdateProjectRequest:
         Labels added to every metrics query, compared for equality, such as
         `cluster: prod`. Use it when several clusters share one Prometheus.
         An update replaces the whole filter; an empty object clears it.
+    logsType:
+      type: string
+      enum: ['', loki, victorialogs]
+      description: The log system access logs are read from
+    logsEndpointUrl:
+      type: string
+      description: URL of the log system. Empty turns access logs off.
+    logsAuthType:
+      type: string
+      enum: [none, bearer, basic]
+    logsUsername:
+      type: string
+    logsPassword:
+      type: string
+      description: Write-only; encrypted at rest. Required again when logsEndpointUrl changes.
+    logsToken:
+      type: string
+      description: Write-only; encrypted at rest. Required again when logsEndpointUrl changes.
+    logsTlsSkipVerify:
+      type: boolean
+    logsCaCert:
+      type: string
+      description: Custom CA certificate PEM for the log system
+    logsTenant:
+      type: string
+      description: X-Scope-OrgID for Loki; AccountID or AccountID:ProjectID for VictoriaLogs
+    logsLabelFilters:
+      type: object
+      maxProperties: 10
+      additionalProperties:
+        type: string
+        minLength: 1
+        maxLength: 256
+      description: >-
+        Labels (Loki) or fields (VictoriaLogs) added to every log query, such as
+        `cluster: prod`. Loki needs at least one. An update replaces the whole
+        filter.
 
 ConnectionTestResult:
   type: object

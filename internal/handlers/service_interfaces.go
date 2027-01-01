@@ -251,6 +251,13 @@ type MetricsServiceInterface interface {
 	StreamL4Metrics(ctx context.Context, projectID, streamID string) (services.L4Metrics, error)
 }
 
+// LogsServiceInterface defines the public methods of LogsService.
+type LogsServiceInterface interface {
+	TestConnection(ctx context.Context, projectID uuid.UUID) (*services.LogsTestResult, error)
+	RouteLogs(ctx context.Context, projectID, routeID uuid.UUID, req services.LogsRequest) (*services.LogsResult, error)
+	DomainLogs(ctx context.Context, projectID, domainID uuid.UUID, req services.LogsRequest) (*services.LogsResult, error)
+}
+
 // NotificationServiceInterface defines the public methods of NotificationService
 type NotificationServiceInterface interface {
 	List(userID uuid.UUID, unreadOnly bool, page, limit int) ([]models.Notification, int64, error)
@@ -474,6 +481,7 @@ var _ DomainPolicyReader = (*services.DomainService)(nil)
 var _ DomainTemplateServiceInterface = (*services.DomainTemplateService)(nil)
 var _ TemplateDomainLister = (*services.DomainTemplateService)(nil)
 var _ MetricsServiceInterface = (*services.MetricsService)(nil)
+var _ LogsServiceInterface = (*services.LogsService)(nil)
 var _ NotificationServiceInterface = (*services.NotificationService)(nil)
 var _ PresetServiceInterface = (*services.PresetService)(nil)
 var _ ProjectNamespaceServiceInterface = (*services.ProjectNamespaceService)(nil)

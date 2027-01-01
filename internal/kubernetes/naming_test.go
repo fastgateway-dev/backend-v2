@@ -305,3 +305,13 @@ func TestNamingConstants(t *testing.T) {
 	assert.Equal(t, 8, ClientPrefixLength)
 	assert.Equal(t, 63, MaxK8sNameLength)
 }
+
+// A route must not get a name that reads as the client of another route.
+func TestRouteK8sName_IsNeverAClientName(t *testing.T) {
+	id := "1a2b3c4d-0000-0000-0000-000000000000"
+	assert.Equal(t, "checkout-0f0f0f0f-1a2b3c4d", RouteK8sName("checkout-0f0f0f0f-ak", id))
+	assert.Equal(t, "checkout-1a2b3c4d", RouteK8sName("checkout-ak-ak", id))
+	assert.Equal(t, "break-1a2b3c4d", RouteK8sName("break", id))
+	long := strings.Repeat("a", 51) + "-ak-more"
+	assert.Equal(t, strings.Repeat("a", 51)+"-1a2b3c4d", RouteK8sName(long, id))
+}
