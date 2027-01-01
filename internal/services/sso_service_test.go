@@ -9,7 +9,9 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -221,6 +223,58 @@ func TestSSOService_UpdateConfig_NoBaseURL(t *testing.T) {
 
 	assert.Nil(t, result)
 	assert.EqualError(t, err, "SSO requires a base URL to be configured in System Settings")
+}
+
+func TestSSOService_UpdateConfig_SavesPolicyAndOIDC(t *testing.T) {
+	repo := new(mocks.MockSSOConfigRepository)
+	svc := services.NewSSOService(services.SSOServiceDeps{
+		SSOConfigRepo:   repo,
+		UserRepo:        new(mocks.MockUserRepository),
+		TeamRepo:        new(mocks.MockTeamRepository),
+		EmailInviteRepo: new(mocks.MockTeamEmailInviteRepository),
+		Config:          &config.Config{EncryptionKey: "test-encryption-key-1234567890ab"},
+		Tokens:          &stubTokenIssuer{},
+		Settings:        stubBaseURLProvider{baseURL: "https://gateway.example.com"},
+	})
+	stored := &models.SSOConfig{ProviderName: "stored"}
+	repo.On("Get").Return(&models.SSOConfig{
+		AllowedDomains: []string{"old.example.com"},
+		AllowedEmails:  []string{"kept@example.com"},
+	}, nil).Once()
+	repo.On("UpdatePolicy", models.SignInPolicy{
+		AllowedDomains: []string{},
+		AllowedEmails:  []string{"kept@example.com"}, // not in the input
+		ForceSSO:       true,
+	}, false).Return(nil).Once()
+	repo.On("UpdateOIDC", mock.MatchedBy(func(cfg *models.SSOConfig) bool {
+		return cfg.Enabled && cfg.ProviderName == "Okta" && cfg.IssuerURL == "https://okta.example.com" &&
+			cfg.ClientID == "client-id" && cfg.ClientSecretEncrypted != "" &&
+			cfg.ClientSecretEncrypted != "client-secret" &&
+			assert.ObjectsAreEqual(pq.StringArray{"openid", "email", "profile"}, cfg.Scopes)
+	}), false).Return(nil).Once()
+	repo.On("Get").Return(stored, nil).Once()
+
+	result, err := svc.UpdateConfig(services.SSOConfigInput{
+		ProviderName:   "Okta",
+		IssuerURL:      "https://okta.example.com",
+		ClientID:       "client-id",
+		ClientSecret:   "client-secret",
+		AllowedDomains: []string{},
+		ForceSSO:       true,
+	})
+
+	require.NoError(t, err)
+	assert.Same(t, stored, result)
+	repo.AssertExpectations(t)
+}
+
+func TestSSOService_DisableSSO_KeepsTheOtherSettings(t *testing.T) {
+	svc, repo, _, _, _ := newTestSSOService()
+	repo.On("Get").Return(&models.SSOConfig{Enabled: true, ProviderName: "Okta", ClientID: "client-id"}, nil)
+	repo.On("UpdateOIDC", &models.SSOConfig{ProviderName: "Okta", ClientID: "client-id"}, false).Return(nil).Once()
+
+	require.NoError(t, svc.DisableSSO())
+	repo.AssertExpectations(t)
 }
 
 // ---------------------------------------------------------------------------

@@ -51,6 +51,14 @@ func (r *UserRepository) GetByEmail(email string) (*models.User, error) {
 	return &user, nil
 }
 
+// FindByEmailFold finds the users with an email, ignoring case. Emails are
+// unique only with their case, so there can be several.
+func (r *UserRepository) FindByEmailFold(email string) ([]models.User, error) {
+	var users []models.User
+	err := r.db.Where("lower(email) = lower(?)", email).Order("created_at, id").Find(&users).Error
+	return users, err
+}
+
 // List lists users with pagination
 func (r *UserRepository) List(page, limit int, role string) ([]models.User, int64, error) {
 	var users []models.User
@@ -122,4 +130,14 @@ func (r *UserRepository) Count() (int, error) {
 		return 0, err
 	}
 	return int(count), nil
+}
+
+// CountPasswordOwners counts the owners who can sign in with a password: the
+// account is active, has a password and is not linked to OIDC.
+func (r *UserRepository) CountPasswordOwners() (int, error) {
+	var count int64
+	err := r.db.Model(&models.User{}).
+		Where("role = ? AND is_active AND password_hash <> '' AND auth_provider <> 'oidc'", models.UserRoleOwner).
+		Count(&count).Error
+	return int(count), err
 }

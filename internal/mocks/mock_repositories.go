@@ -12423,53 +12423,234 @@ func (_c *MockSSOConfigRepository_Get_Call) RunAndReturn(run func() (*models.SSO
 	return _c
 }
 
-// Update provides a mock function for the type MockSSOConfigRepository
-func (_mock *MockSSOConfigRepository) Update(config *models.SSOConfig) error {
-	ret := _mock.Called(config)
+// ListJWTProviders provides a mock function for the type MockSSOConfigRepository
+func (_mock *MockSSOConfigRepository) ListJWTProviders() ([]models.SignInJWTProvider, error) {
+	ret := _mock.Called()
 
 	if len(ret) == 0 {
-		panic("no return value specified for Update")
+		panic("no return value specified for ListJWTProviders")
+	}
+
+	var r0 []models.SignInJWTProvider
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]models.SignInJWTProvider, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []models.SignInJWTProvider); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.SignInJWTProvider)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockSSOConfigRepository_ListJWTProviders_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListJWTProviders'
+type MockSSOConfigRepository_ListJWTProviders_Call struct {
+	*mock.Call
+}
+
+// ListJWTProviders is a helper method to define mock.On call
+func (_e *MockSSOConfigRepository_Expecter) ListJWTProviders() *MockSSOConfigRepository_ListJWTProviders_Call {
+	return &MockSSOConfigRepository_ListJWTProviders_Call{Call: _e.mock.On("ListJWTProviders")}
+}
+
+func (_c *MockSSOConfigRepository_ListJWTProviders_Call) Run(run func()) *MockSSOConfigRepository_ListJWTProviders_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_ListJWTProviders_Call) Return(signInJWTProviders []models.SignInJWTProvider, err error) *MockSSOConfigRepository_ListJWTProviders_Call {
+	_c.Call.Return(signInJWTProviders, err)
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_ListJWTProviders_Call) RunAndReturn(run func() ([]models.SignInJWTProvider, error)) *MockSSOConfigRepository_ListJWTProviders_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateJWT provides a mock function for the type MockSSOConfigRepository
+func (_mock *MockSSOConfigRepository) UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced bool) error {
+	ret := _mock.Called(enabled, ps, endForced)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateJWT")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*models.SSOConfig) error); ok {
-		r0 = returnFunc(config)
+	if returnFunc, ok := ret.Get(0).(func(bool, []models.SignInJWTProvider, bool) error); ok {
+		r0 = returnFunc(enabled, ps, endForced)
 	} else {
 		r0 = ret.Error(0)
 	}
 	return r0
 }
 
-// MockSSOConfigRepository_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
-type MockSSOConfigRepository_Update_Call struct {
+// MockSSOConfigRepository_UpdateJWT_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateJWT'
+type MockSSOConfigRepository_UpdateJWT_Call struct {
 	*mock.Call
 }
 
-// Update is a helper method to define mock.On call
-//   - config *models.SSOConfig
-func (_e *MockSSOConfigRepository_Expecter) Update(config any) *MockSSOConfigRepository_Update_Call {
-	return &MockSSOConfigRepository_Update_Call{Call: _e.mock.On("Update", config)}
+// UpdateJWT is a helper method to define mock.On call
+//   - enabled bool
+//   - ps []models.SignInJWTProvider
+//   - endForced bool
+func (_e *MockSSOConfigRepository_Expecter) UpdateJWT(enabled any, ps any, endForced any) *MockSSOConfigRepository_UpdateJWT_Call {
+	return &MockSSOConfigRepository_UpdateJWT_Call{Call: _e.mock.On("UpdateJWT", enabled, ps, endForced)}
 }
 
-func (_c *MockSSOConfigRepository_Update_Call) Run(run func(config *models.SSOConfig)) *MockSSOConfigRepository_Update_Call {
+func (_c *MockSSOConfigRepository_UpdateJWT_Call) Run(run func(enabled bool, ps []models.SignInJWTProvider, endForced bool)) *MockSSOConfigRepository_UpdateJWT_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *models.SSOConfig
+		var arg0 bool
 		if args[0] != nil {
-			arg0 = args[0].(*models.SSOConfig)
+			arg0 = args[0].(bool)
+		}
+		var arg1 []models.SignInJWTProvider
+		if args[1] != nil {
+			arg1 = args[1].([]models.SignInJWTProvider)
+		}
+		var arg2 bool
+		if args[2] != nil {
+			arg2 = args[2].(bool)
 		}
 		run(
 			arg0,
+			arg1,
+			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *MockSSOConfigRepository_Update_Call) Return(err error) *MockSSOConfigRepository_Update_Call {
+func (_c *MockSSOConfigRepository_UpdateJWT_Call) Return(err error) *MockSSOConfigRepository_UpdateJWT_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *MockSSOConfigRepository_Update_Call) RunAndReturn(run func(config *models.SSOConfig) error) *MockSSOConfigRepository_Update_Call {
+func (_c *MockSSOConfigRepository_UpdateJWT_Call) RunAndReturn(run func(enabled bool, ps []models.SignInJWTProvider, endForced bool) error) *MockSSOConfigRepository_UpdateJWT_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateOIDC provides a mock function for the type MockSSOConfigRepository
+func (_mock *MockSSOConfigRepository) UpdateOIDC(cfg *models.SSOConfig, endForced bool) error {
+	ret := _mock.Called(cfg, endForced)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateOIDC")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*models.SSOConfig, bool) error); ok {
+		r0 = returnFunc(cfg, endForced)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSSOConfigRepository_UpdateOIDC_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateOIDC'
+type MockSSOConfigRepository_UpdateOIDC_Call struct {
+	*mock.Call
+}
+
+// UpdateOIDC is a helper method to define mock.On call
+//   - cfg *models.SSOConfig
+//   - endForced bool
+func (_e *MockSSOConfigRepository_Expecter) UpdateOIDC(cfg any, endForced any) *MockSSOConfigRepository_UpdateOIDC_Call {
+	return &MockSSOConfigRepository_UpdateOIDC_Call{Call: _e.mock.On("UpdateOIDC", cfg, endForced)}
+}
+
+func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Run(run func(cfg *models.SSOConfig, endForced bool)) *MockSSOConfigRepository_UpdateOIDC_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *models.SSOConfig
+		if args[0] != nil {
+			arg0 = args[0].(*models.SSOConfig)
+		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_UpdateOIDC_Call) Return(err error) *MockSSOConfigRepository_UpdateOIDC_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_UpdateOIDC_Call) RunAndReturn(run func(cfg *models.SSOConfig, endForced bool) error) *MockSSOConfigRepository_UpdateOIDC_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdatePolicy provides a mock function for the type MockSSOConfigRepository
+func (_mock *MockSSOConfigRepository) UpdatePolicy(p models.SignInPolicy, endForced bool) error {
+	ret := _mock.Called(p, endForced)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdatePolicy")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(models.SignInPolicy, bool) error); ok {
+		r0 = returnFunc(p, endForced)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockSSOConfigRepository_UpdatePolicy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdatePolicy'
+type MockSSOConfigRepository_UpdatePolicy_Call struct {
+	*mock.Call
+}
+
+// UpdatePolicy is a helper method to define mock.On call
+//   - p models.SignInPolicy
+//   - endForced bool
+func (_e *MockSSOConfigRepository_Expecter) UpdatePolicy(p any, endForced any) *MockSSOConfigRepository_UpdatePolicy_Call {
+	return &MockSSOConfigRepository_UpdatePolicy_Call{Call: _e.mock.On("UpdatePolicy", p, endForced)}
+}
+
+func (_c *MockSSOConfigRepository_UpdatePolicy_Call) Run(run func(p models.SignInPolicy, endForced bool)) *MockSSOConfigRepository_UpdatePolicy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 models.SignInPolicy
+		if args[0] != nil {
+			arg0 = args[0].(models.SignInPolicy)
+		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_UpdatePolicy_Call) Return(err error) *MockSSOConfigRepository_UpdatePolicy_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockSSOConfigRepository_UpdatePolicy_Call) RunAndReturn(run func(p models.SignInPolicy, endForced bool) error) *MockSSOConfigRepository_UpdatePolicy_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -14422,6 +14603,59 @@ func (_c *MockUserRepository_Count_Call) RunAndReturn(run func() (int, error)) *
 	return _c
 }
 
+// CountPasswordOwners provides a mock function for the type MockUserRepository
+func (_mock *MockUserRepository) CountPasswordOwners() (int, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountPasswordOwners")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (int, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() int); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockUserRepository_CountPasswordOwners_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountPasswordOwners'
+type MockUserRepository_CountPasswordOwners_Call struct {
+	*mock.Call
+}
+
+// CountPasswordOwners is a helper method to define mock.On call
+func (_e *MockUserRepository_Expecter) CountPasswordOwners() *MockUserRepository_CountPasswordOwners_Call {
+	return &MockUserRepository_CountPasswordOwners_Call{Call: _e.mock.On("CountPasswordOwners")}
+}
+
+func (_c *MockUserRepository_CountPasswordOwners_Call) Run(run func()) *MockUserRepository_CountPasswordOwners_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockUserRepository_CountPasswordOwners_Call) Return(n int, err error) *MockUserRepository_CountPasswordOwners_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockUserRepository_CountPasswordOwners_Call) RunAndReturn(run func() (int, error)) *MockUserRepository_CountPasswordOwners_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Create provides a mock function for the type MockUserRepository
 func (_mock *MockUserRepository) Create(user *models.User) error {
 	ret := _mock.Called(user)
@@ -14520,6 +14754,68 @@ func (_c *MockUserRepository_Delete_Call) Return(err error) *MockUserRepository_
 }
 
 func (_c *MockUserRepository_Delete_Call) RunAndReturn(run func(id uuid.UUID) error) *MockUserRepository_Delete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// FindByEmailFold provides a mock function for the type MockUserRepository
+func (_mock *MockUserRepository) FindByEmailFold(email string) ([]models.User, error) {
+	ret := _mock.Called(email)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindByEmailFold")
+	}
+
+	var r0 []models.User
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) ([]models.User, error)); ok {
+		return returnFunc(email)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) []models.User); ok {
+		r0 = returnFunc(email)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.User)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(email)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockUserRepository_FindByEmailFold_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindByEmailFold'
+type MockUserRepository_FindByEmailFold_Call struct {
+	*mock.Call
+}
+
+// FindByEmailFold is a helper method to define mock.On call
+//   - email string
+func (_e *MockUserRepository_Expecter) FindByEmailFold(email any) *MockUserRepository_FindByEmailFold_Call {
+	return &MockUserRepository_FindByEmailFold_Call{Call: _e.mock.On("FindByEmailFold", email)}
+}
+
+func (_c *MockUserRepository_FindByEmailFold_Call) Run(run func(email string)) *MockUserRepository_FindByEmailFold_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockUserRepository_FindByEmailFold_Call) Return(users []models.User, err error) *MockUserRepository_FindByEmailFold_Call {
+	_c.Call.Return(users, err)
+	return _c
+}
+
+func (_c *MockUserRepository_FindByEmailFold_Call) RunAndReturn(run func(email string) ([]models.User, error)) *MockUserRepository_FindByEmailFold_Call {
 	_c.Call.Return(run)
 	return _c
 }

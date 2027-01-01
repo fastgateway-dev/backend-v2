@@ -227,11 +227,22 @@ func (s *SSOService) UpdateConfig(input SSOConfigInput) (*models.SSOConfig, erro
 		cfg.AllowedEmails = input.AllowedEmails
 	}
 
-	if err := s.ssoConfigRepo.Update(cfg); err != nil {
+	// The policy goes first: if the second save fails, the provider that was
+	// there before is never left with a looser policy than the one asked for.
+	if err := s.ssoConfigRepo.UpdatePolicy(models.SignInPolicy{
+		AllowedDomains: cfg.AllowedDomains,
+		AllowedEmails:  cfg.AllowedEmails,
+		AutoRegister:   cfg.AutoRegister,
+		ForceSSO:       cfg.ForceSSO,
+	}, false); err != nil {
+		return nil, fmt.Errorf("failed to save SSO configuration: %w", err)
+	}
+	if err := s.ssoConfigRepo.UpdateOIDC(cfg, false); err != nil {
 		return nil, fmt.Errorf("failed to save SSO configuration: %w", err)
 	}
 
-	return cfg, nil
+	// Read it back for the stored updated_at.
+	return s.GetConfig()
 }
 
 // DisableSSO sets the SSO configuration to disabled
@@ -242,7 +253,7 @@ func (s *SSOService) DisableSSO() error {
 	}
 
 	cfg.Enabled = false
-	return s.ssoConfigRepo.Update(cfg)
+	return s.ssoConfigRepo.UpdateOIDC(cfg, false)
 }
 
 // GetAuthorizeURL builds the OIDC authorization URL for redirecting the user

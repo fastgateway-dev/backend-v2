@@ -321,7 +321,10 @@ type SecurityPolicyRepositoryInterface interface {
 // SSOConfigRepositoryInterface defines the interface for SSO config repository operations
 type SSOConfigRepositoryInterface interface {
 	Get() (*models.SSOConfig, error)
-	Update(config *models.SSOConfig) error
+	UpdateOIDC(cfg *models.SSOConfig, endForced bool) error
+	UpdatePolicy(p models.SignInPolicy, endForced bool) error
+	ListJWTProviders() ([]models.SignInJWTProvider, error)
+	UpdateJWT(enabled bool, ps []models.SignInJWTProvider, endForced bool) error
 }
 
 // SystemSettingsRepositoryInterface defines the interface for system settings repository operations
@@ -377,6 +380,8 @@ type UserRepositoryInterface interface {
 	GetByProviderSubject(subject string) (*models.User, error)
 	Count() (int, error)
 	BumpTokenVersion(id uuid.UUID) (int, error)
+	FindByEmailFold(email string) ([]models.User, error)
+	CountPasswordOwners() (int, error)
 }
 
 // WafPolicyRepositoryInterface defines the interface for WAF policy repository operations

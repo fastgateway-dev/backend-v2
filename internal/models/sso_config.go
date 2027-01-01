@@ -20,6 +20,7 @@ type SSOConfig struct {
 	AllowedEmails         pq.StringArray `gorm:"type:text[]" json:"allowedEmails"`
 	AutoRegister          bool           `gorm:"not null;default:true" json:"autoRegister"`
 	ForceSSO              bool           `gorm:"column:force_sso;not null;default:false" json:"forceSSO"`
+	JWTEnabled            bool           `gorm:"column:jwt_enabled;not null;default:false" json:"-"`
 	CreatedAt             time.Time      `gorm:"not null;default:now()" json:"createdAt"`
 	UpdatedAt             time.Time      `gorm:"not null;default:now()" json:"updatedAt"`
 }
