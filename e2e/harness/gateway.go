@@ -88,6 +88,32 @@ func (g *Gateway) TLSServedChain(ctx context.Context, sni string) ([]*x509.Certi
 	return tlsConn.ConnectionState().PeerCertificates, nil
 }
 
+// HandshakeCurve completes a TLS 1.3 handshake with the gateway, offering
+// only curves as key exchange groups (nil offers Go's defaults), and returns
+// the group the server picked. Certificate verification is skipped, as in
+// tlsConfig above.
+func (g *Gateway) HandshakeCurve(ctx context.Context, curves []tls.CurveID) (tls.CurveID, error) {
+	cfg := &tls.Config{
+		InsecureSkipVerify: true, // test certs are self-signed
+		ServerName:         g.cfg.GatewayDomain,
+		CurvePreferences:   curves,
+		MinVersion:         tls.VersionTLS13,
+	}
+
+	dialer := &tls.Dialer{Config: cfg}
+	conn, err := dialer.DialContext(ctx, "tcp", g.gatewayAddr())
+	if err != nil {
+		return 0, fmt.Errorf("handshake with %s offering %v: %w", g.gatewayAddr(), curves, err)
+	}
+	defer conn.Close()
+
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok {
+		return 0, fmt.Errorf("dial %s: unexpected connection type %T", g.gatewayAddr(), conn)
+	}
+	return tlsConn.ConnectionState().CurveID, nil
+}
+
 // VerifyServedBy dials the gateway with real verification turned on --
 // RootCAs: roots and ServerName: sni, no InsecureSkipVerify -- and reports
 // whether the handshake succeeds. A nil error means the chain the gateway
