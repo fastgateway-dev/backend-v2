@@ -141,6 +141,9 @@ func TestCertificateRequest_Golden(t *testing.T) {
 	assertGolden(t, "certmanager", "certificate-request", obj)
 }
 
+// The request is the ECDSA sample CSR on purpose: the builder never reads the
+// CSR (KeyAlgorithm alone decides the usages), and ML-DSA signing is
+// randomized, so a generated ML-DSA CSR couldn't be compared to a golden file.
 func TestCertificateRequest_MLDSA_Golden(t *testing.T) {
 	obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{
 		Name: "csr-abc", Namespace: "fastgateway-system",
