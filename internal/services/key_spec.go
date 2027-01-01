@@ -12,9 +12,12 @@ const (
 	keyAlgorithmRSA   = "RSA"
 	keyAlgorithmECDSA = "ECDSA"
 	keyAlgorithmMLDSA = "MLDSA"
+	// keyAlgorithmEd25519 is only ever read from a caller's CSR; FastGateway
+	// never generates such a key, so resolveKeySpec doesn't accept it.
+	keyAlgorithmEd25519 = "Ed25519"
 )
 
-// ErrInvalidKeySpec matches (errors.Is) every error resolveKeySpec returns.
+// ErrInvalidKeySpec matches (errors.Is) every key spec error.
 var ErrInvalidKeySpec = errors.New("invalid key spec")
 
 // keySpecError carries the caller-facing message while still matching

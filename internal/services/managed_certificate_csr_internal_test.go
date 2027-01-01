@@ -41,9 +41,8 @@ func TestCSRKeySpec(t *testing.T) {
 		require.NoError(t, err)
 		csr := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
 
-		require.NoError(t, validateCSRPEM(csr), "%s %d", tc.alg, tc.size)
 		alg, size, err := csrKeySpec(csr)
-		require.NoError(t, err)
+		require.NoError(t, err, "%s %d", tc.alg, tc.size)
 		assert.Equal(t, tc.alg, alg)
 		assert.Equal(t, tc.size, size)
 	}

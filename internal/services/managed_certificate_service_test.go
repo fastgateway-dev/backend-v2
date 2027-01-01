@@ -1,6 +1,7 @@
 package services_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -2787,6 +2788,8 @@ func TestManagedCertificateService_Create_CSR_StoresKeySpecFromCSR(t *testing.T)
 		// Not gated: a cluster without the ML-DSA capability still signs ECDSA.
 		"ECDSA P-256": {generateTestCSR(t, "client-a"), false, "ECDSA", 256,
 			[]interface{}{"client auth", "digital signature", "key encipherment"}},
+		"Ed25519": {generateTestEd25519CSR(t), false, "Ed25519", 0,
+			[]interface{}{"client auth", "digital signature", "key encipherment"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newMLDSACreateFixture(tc.capable, false)
@@ -2803,17 +2806,32 @@ func TestManagedCertificateService_Create_CSR_StoresKeySpecFromCSR(t *testing.T)
 	}
 }
 
-func TestManagedCertificateService_Create_CSRUnsupportedKey(t *testing.T) {
+func generateTestEd25519CSR(t *testing.T) []byte {
+	t.Helper()
+
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, priv)
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "client-a"},
+	}, priv)
 	require.NoError(t, err)
+
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+}
+
+func TestManagedCertificateService_Create_CSRUnsupportedKey(t *testing.T) {
+	// Go can't sign a CSR with a key type FastGateway rejects, so rewrite the
+	// public key OID of an Ed25519 one (1.3.101.112) to one x509 doesn't
+	// know. Parsing doesn't check the signature.
+	block, _ := pem.Decode(generateTestEd25519CSR(t))
+	der := bytes.Replace(block.Bytes, []byte{0x06, 0x03, 0x2b, 0x65, 0x70}, []byte{0x06, 0x03, 0x2b, 0x65, 0x7f}, 1)
+	require.NotEqual(t, block.Bytes, der)
 	f := newMLDSACreateFixture(true, false)
 
-	_, err = f.create(models.ManagedCertKeyModeCSR, "",
+	_, err := f.create(models.ManagedCertKeyModeCSR, "",
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
 
 	assert.ErrorIs(t, err, services.ErrInvalidKeySpec)
-	assert.ErrorContains(t, err, `unsupported key algorithm "Ed25519": use RSA, ECDSA or MLDSA`)
+	assert.ErrorContains(t, err, `unsupported key algorithm "unknown": use RSA, ECDSA or MLDSA`)
 	f.repo.AssertNotCalled(t, "Create", mock.Anything)
 }

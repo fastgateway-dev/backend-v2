@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
@@ -248,9 +249,6 @@ func (s *ManagedCertificateService) Create(projectID uuid.UUID, input *CreateCer
 	if keyMode == models.ManagedCertKeyModeCSR {
 		if input.CSR == "" {
 			return nil, nil, ErrCSRRequired
-		}
-		if err := validateCSRPEM(input.CSR); err != nil {
-			return nil, nil, fmt.Errorf("invalid CSR: %w", err)
 		}
 		// The key belongs to the CSR, so the CSR decides the spec, whatever
 		// the request says.
@@ -561,21 +559,14 @@ func parseCSRPEM(csrPEM string) (*x509.CertificateRequest, error) {
 	return csr, nil
 }
 
-// validateCSRPEM checks that csrPEM is a well-formed CSR. Used by Create for
-// keyMode=csr, where the caller supplies the CSR and cert-manager only signs
-// it.
-func validateCSRPEM(csrPEM string) error {
-	_, err := parseCSRPEM(csrPEM)
-	return err
-}
-
-// csrKeySpec reports the key algorithm and size of the CSR's public key: the
-// parameter set for ML-DSA, the curve bits for ECDSA, the modulus bits for
-// RSA.
+// csrKeySpec parses csrPEM and reports the key algorithm and size of its
+// public key: the parameter set for ML-DSA, the curve bits for ECDSA, the
+// modulus bits for RSA, and 0 for Ed25519, which has one size. Create relies
+// on it to reject a malformed or unsupported CSR.
 func csrKeySpec(csrPEM string) (string, int, error) {
 	csr, err := parseCSRPEM(csrPEM)
 	if err != nil {
-		return "", 0, err
+		return "", 0, fmt.Errorf("invalid CSR: %w", err)
 	}
 	switch key := csr.PublicKey.(type) {
 	case *mldsa.PublicKey:
@@ -591,8 +582,14 @@ func csrKeySpec(csrPEM string) (string, int, error) {
 		return keyAlgorithmECDSA, key.Curve.Params().BitSize, nil
 	case *rsa.PublicKey:
 		return keyAlgorithmRSA, key.N.BitLen(), nil
+	case ed25519.PublicKey:
+		return keyAlgorithmEd25519, 0, nil
 	}
-	return "", 0, unsupportedKeyAlgorithm(csr.PublicKeyAlgorithm.String())
+	name := csr.PublicKeyAlgorithm.String()
+	if csr.PublicKeyAlgorithm == x509.UnknownPublicKeyAlgorithm {
+		name = "unknown"
+	}
+	return "", 0, unsupportedKeyAlgorithm(name)
 }
 
 // OnApproved issues the leaf cert-manager Certificate for a
