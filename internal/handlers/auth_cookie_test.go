@@ -2,10 +2,14 @@ package handlers_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,7 +105,7 @@ func TestRefresh_RotatesCookie(t *testing.T) {
 	h := handlers.NewAuthHandler(mockAuth)
 	resp := loginResponse()
 	resp.RefreshToken = "refresh-2"
-	mockAuth.On("RefreshToken", "refresh-1").Return(resp, nil)
+	mockAuth.On("RefreshToken", mock.Anything, "refresh-1", mock.Anything).Return(resp, nil)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -116,7 +121,7 @@ func TestRefresh_RotatesCookie(t *testing.T) {
 func TestRefresh_FailureClearsCookie(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
 	h := handlers.NewAuthHandler(mockAuth)
-	mockAuth.On("RefreshToken", "revoked").Return(nil, errors.New("token revoked"))
+	mockAuth.On("RefreshToken", mock.Anything, "revoked", mock.Anything).Return(nil, errors.New("token revoked"))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -128,6 +133,49 @@ func TestRefresh_FailureClearsCookie(t *testing.T) {
 	ck := refreshCookieOf(t, w)
 	assert.Empty(t, ck.Value)
 	assert.Less(t, ck.MaxAge, 0)
+}
+
+func TestRefresh_UnavailableKeepsCookie(t *testing.T) {
+	var logged bytes.Buffer
+	before := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(before)
+	mockAuth := new(mocks.MockAuthService)
+	h := handlers.NewAuthHandler(mockAuth)
+	mockAuth.On("RefreshToken", mock.Anything, "refresh-1", mock.Anything).
+		Return(nil, fmt.Errorf("%w: %w", services.ErrSessionCheckUnavailable, errors.New("connection refused")))
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequest("POST", "/api/v1/auth/refresh", nil)
+	c.Request.AddCookie(&http.Cookie{Name: "fg_refresh", Value: "refresh-1"})
+	h.RefreshToken(c)
+
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.JSONEq(t, `{"error":"can't check your sign-in right now, try again"}`, w.Body.String())
+	assert.Empty(t, w.Header().Values("Set-Cookie"))
+	assert.Contains(t, logged.String(), "connection refused")
+	assert.NotContains(t, logged.String(), "refresh-1")
+}
+
+func TestRefresh_PassesTheRequestOn(t *testing.T) {
+	type contextKey struct{}
+	mockAuth := new(mocks.MockAuthService)
+	h := handlers.NewAuthHandler(mockAuth)
+	ctx := context.WithValue(context.Background(), contextKey{}, "request")
+	mockAuth.On("RefreshToken", ctx, "refresh-1", mock.MatchedBy(func(h http.Header) bool {
+		return h.Get("Teleport-Jwt-Assertion") == "proxy-token"
+	})).Return(loginResponse(), nil).Once()
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequestWithContext(ctx, "POST", "/api/v1/auth/refresh", nil)
+	c.Request.AddCookie(&http.Cookie{Name: "fg_refresh", Value: "refresh-1"})
+	c.Request.Header.Set("Teleport-Jwt-Assertion", "proxy-token")
+	h.RefreshToken(c)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	mockAuth.AssertExpectations(t)
 }
 
 func TestLogout_RevokesSessionsAndClearsCookie(t *testing.T) {
@@ -171,13 +219,14 @@ func TestChangePassword_ReissuesTokensForThisSession(t *testing.T) {
 	resp := loginResponse()
 	resp.AccessToken = "access-new"
 	resp.RefreshToken = "refresh-new"
-	mockAuth.On("ChangePassword", user.ID, "oldpass12", "newpass12").Return(resp, nil)
+	mockAuth.On("ChangePassword", user.ID, "oldpass12", "newpass12", "refresh-1").Return(resp, nil)
 
 	body, _ := json.Marshal(map[string]string{"currentPassword": "oldpass12", "newPassword": "newpass12"})
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request, _ = http.NewRequest("PUT", "/api/v1/auth/password", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.AddCookie(&http.Cookie{Name: "fg_refresh", Value: "refresh-1"})
 	c.Set("user", user)
 	h.ChangePassword(c)
 
@@ -187,4 +236,24 @@ func TestChangePassword_ReissuesTokensForThisSession(t *testing.T) {
 	assert.Equal(t, "access-new", out["accessToken"])
 	assert.NotContains(t, w.Body.String(), "refresh-new")
 	assert.Equal(t, "refresh-new", refreshCookieOf(t, w).Value)
+}
+
+func TestChangePassword_WithoutRefreshTokenSetsNoCookie(t *testing.T) {
+	mockAuth := new(mocks.MockAuthService)
+	h := handlers.NewAuthHandler(mockAuth)
+	user := &models.User{ID: uuid.New()}
+	resp := &services.LoginResponse{AccessToken: "access-new", ExpiresAt: time.Now().Add(time.Hour)}
+	mockAuth.On("ChangePassword", user.ID, "oldpass12", "newpass12", "").Return(resp, nil)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request, _ = http.NewRequest("PUT", "/api/v1/auth/password",
+		strings.NewReader(`{"currentPassword":"oldpass12","newPassword":"newpass12"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("user", user)
+	h.ChangePassword(c)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "access-new")
+	assert.Empty(t, w.Header().Values("Set-Cookie"))
 }

@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
+	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -60,7 +63,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 // RefreshToken exchanges the refresh cookie for a new access token, and
 // rotates the cookie. It takes no body: the refresh token is never visible to
-// page scripts.
+// page scripts. The cookie is cleared when the session has ended, and kept when
+// that could not be checked.
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
 	secure := requestIsHTTPS(c, "")
 	refreshToken, err := c.Cookie(refreshCookieName)
@@ -69,7 +73,12 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 		return
 	}
 
-	response, err := h.authService.RefreshToken(refreshToken)
+	response, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, c.Request.Header)
+	if errors.Is(err, services.ErrSessionCheckUnavailable) {
+		log.Printf("Refresh failed: %v", err)
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": services.ErrSessionCheckUnavailable.Error()})
+		return
+	}
 	if err != nil {
 		clearRefreshCookie(c, secure)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
@@ -208,15 +217,19 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	response, err := h.authService.ChangePassword(user.ID, req.CurrentPassword, req.NewPassword)
+	// Without the cookie the value is empty, which ChangePassword allows.
+	refreshToken, _ := c.Cookie(refreshCookieName)
+	response, err := h.authService.ChangePassword(user.ID, req.CurrentPassword, req.NewPassword, refreshToken)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	// Every other session of the user just ended; this one continues with
-	// the new tokens.
-	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
+	// the new tokens. Without a valid cookie there is no new refresh token.
+	if response.RefreshToken != "" {
+		setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"message":     "Password changed successfully",
 		"accessToken": response.AccessToken,

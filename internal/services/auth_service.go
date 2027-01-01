@@ -1,20 +1,26 @@
 package services
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
+	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/config"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 // SSOPolicy reports whether a user must authenticate through SSO.
@@ -38,13 +44,20 @@ type TokenExpirySettings interface {
 	GetRefreshTokenExpiry() time.Duration
 }
 
+// ProxySessionChecker checks that the proxy JWT on a request still lets in the
+// person with this email. *ProxyJWTAuthenticator satisfies it.
+type ProxySessionChecker interface {
+	CheckSession(ctx context.Context, h http.Header, email string) error
+}
+
 // AuthService handles authentication logic
 type AuthService struct {
-	userRepo     repository.UserRepositoryInterface
-	apiTokenRepo repository.APITokenRepositoryInterface
-	config       *config.Config
-	sso          SSOPolicy
-	settings     TokenExpirySettings
+	userRepo      repository.UserRepositoryInterface
+	apiTokenRepo  repository.APITokenRepositoryInterface
+	config        *config.Config
+	sso           SSOPolicy
+	settings      TokenExpirySettings
+	proxySessions ProxySessionChecker
 }
 
 // AuthServiceDeps carries everything AuthService needs. Every field is
@@ -62,6 +75,10 @@ type AuthServiceDeps struct {
 	// Settings supplies the effective access/refresh token lifetimes.
 	// See TokenExpirySettings.
 	Settings TokenExpirySettings
+
+	// ProxySessions checks the sessions that started with a proxy JWT, on
+	// every refresh. See ProxySessionChecker.
+	ProxySessions ProxySessionChecker
 }
 
 // NewAuthService builds a fully-wired AuthService. It panics if a required
@@ -85,16 +102,20 @@ func NewAuthService(deps AuthServiceDeps) *AuthService {
 	if deps.Settings == nil {
 		missing = append(missing, "Settings")
 	}
+	if deps.ProxySessions == nil {
+		missing = append(missing, "ProxySessions")
+	}
 	if len(missing) > 0 {
 		panic("services.NewAuthService: missing required dependency: " + strings.Join(missing, ", "))
 	}
 
 	return &AuthService{
-		userRepo:     deps.UserRepo,
-		apiTokenRepo: deps.APITokenRepo,
-		config:       deps.Config,
-		sso:          deps.SSO,
-		settings:     deps.Settings,
+		userRepo:      deps.UserRepo,
+		apiTokenRepo:  deps.APITokenRepo,
+		config:        deps.Config,
+		sso:           deps.SSO,
+		settings:      deps.Settings,
+		proxySessions: deps.ProxySessions,
 	}
 }
 
@@ -105,6 +126,11 @@ func NewAuthService(deps AuthServiceDeps) *AuthService {
 const (
 	tokenTypeAccess  = "access"
 	tokenTypeRefresh = "refresh"
+	// tokenTypeRefreshProxy is the refresh token of a session that started
+	// with a proxy JWT. Each refresh needs a valid one for the same person.
+	// It is a type of its own so that older releases, which don't check the
+	// proxy, refuse it.
+	tokenTypeRefreshProxy = "refresh-jwt"
 )
 
 // Claims represents JWT claims
@@ -112,8 +138,8 @@ type Claims struct {
 	UserID   string `json:"userId"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
-	// TokenType is tokenTypeAccess or tokenTypeRefresh. Tokens issued before
-	// it existed have none and are refused.
+	// TokenType is one of the token types above. Tokens issued before it
+	// existed have none and are refused.
 	TokenType string `json:"typ"`
 	// TokenVersion must equal the user's current token_version.
 	TokenVersion int `json:"ver"`
@@ -121,7 +147,8 @@ type Claims struct {
 }
 
 // LoginResponse represents the login response. The refresh token never goes
-// in a response body: handlers put it in an HttpOnly cookie.
+// in a response body: handlers put it in an HttpOnly cookie. ChangePassword can
+// leave it empty.
 type LoginResponse struct {
 	AccessToken      string       `json:"accessToken"`
 	RefreshToken     string       `json:"-"`
@@ -130,37 +157,54 @@ type LoginResponse struct {
 	User             *models.User `json:"user"`
 }
 
+// ErrSessionCheckUnavailable means that a refresh could not be checked, for
+// example because the database or the proxy's keys are unavailable. The session
+// may still be good, so it must not end. An error that wraps it also has the
+// cause, which is for the log only.
+var ErrSessionCheckUnavailable = errors.New("can't check your sign-in right now, try again")
+
 var (
-	errInvalidToken = errors.New("invalid token")
-	errTokenRevoked = errors.New("token revoked")
+	errInvalidToken      = errors.New("invalid token")
+	errTokenRevoked      = errors.New("token revoked")
+	errProxySessionEnded = errors.New("the proxy no longer confirms this sign-in")
 )
 
-// parseToken checks signature, expiry, type and version, and returns the
-// token's user. An unusable token returns errInvalidToken; a token from before
-// the user's last revocation returns errTokenRevoked; a lookup failure is
-// returned as is.
-func (s *AuthService) parseToken(tokenString, wantType string) (*models.User, error) {
+// parseClaims checks signature, expiry and type. Any failure is
+// errInvalidToken.
+func (s *AuthService) parseClaims(tokenString string, wantTypes ...string) (*Claims, error) {
 	claims := &Claims{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
 		return []byte(s.config.JWTSecret), nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
-	if err != nil || !token.Valid || claims.TokenType != wantType {
+	if err != nil || !token.Valid || !slices.Contains(wantTypes, claims.TokenType) {
 		return nil, errInvalidToken
+	}
+	return claims, nil
+}
+
+// parseToken checks signature, expiry, type and version, and returns the
+// token's user and its type, which is one of wantTypes. An unusable token
+// returns errInvalidToken; a token from before the user's last revocation
+// returns errTokenRevoked; a lookup failure is returned as is.
+func (s *AuthService) parseToken(tokenString string, wantTypes ...string) (user *models.User, tokenType string, err error) {
+	claims, err := s.parseClaims(tokenString, wantTypes...)
+	if err != nil {
+		return nil, "", err
 	}
 
 	userID, err := uuid.Parse(claims.UserID)
 	if err != nil {
-		return nil, errInvalidToken
+		return nil, "", errInvalidToken
 	}
 
-	user, err := s.userRepo.GetByID(userID)
+	user, err = s.userRepo.GetByID(userID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if user.TokenVersion != claims.TokenVersion {
-		return nil, errTokenRevoked
+		return nil, "", errTokenRevoked
 	}
-	return user, nil
+	return user, claims.TokenType, nil
 }
 
 // RevokeSessions ends every access and refresh token issued for the user so
@@ -170,14 +214,20 @@ func (s *AuthService) RevokeSessions(userID uuid.UUID) error {
 	return err
 }
 
+// IssueProxyJWTTokens returns the tokens of a new session for a person whom a
+// proxy JWT signed in. The caller must have checked the JWT and the account.
+func (s *AuthService) IssueProxyJWTTokens(user *models.User) (*LoginResponse, error) {
+	return s.issueTokens(user, tokenTypeRefreshProxy)
+}
+
 // issueTokens returns a fresh access and refresh token for the user's current
-// token version.
-func (s *AuthService) issueTokens(user *models.User) (*LoginResponse, error) {
+// token version. refreshType is the type of the refresh token.
+func (s *AuthService) issueTokens(user *models.User, refreshType string) (*LoginResponse, error) {
 	accessToken, expiresAt, err := s.generateAccessToken(user)
 	if err != nil {
 		return nil, err
 	}
-	refreshToken, refreshExpiresAt, err := s.generateRefreshToken(user)
+	refreshToken, refreshExpiresAt, err := s.generateRefreshToken(user, refreshType)
 	if err != nil {
 		return nil, err
 	}
@@ -219,32 +269,59 @@ func (s *AuthService) Login(username, password string) (*LoginResponse, error) {
 		return nil, errors.New("invalid credentials")
 	}
 
-	return s.issueTokens(user)
+	return s.issueTokens(user, tokenTypeRefresh)
 }
 
-// RefreshToken exchanges a valid refresh token for a new access and refresh
-// token. Only a refresh token of the user's current token version works.
-func (s *AuthService) RefreshToken(refreshToken string) (*LoginResponse, error) {
-	user, err := s.parseToken(refreshToken, tokenTypeRefresh)
+// RefreshToken exchanges a valid refresh token for a new access token and a new
+// refresh token of the same type. Only a refresh token of the user's current
+// token version works. When the session started with a proxy JWT, h must hold a
+// valid one for the same person. The error wraps ErrSessionCheckUnavailable
+// when the session could not be checked; any other error ends it.
+func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, h http.Header) (*LoginResponse, error) {
+	user, tokenType, err := s.parseToken(refreshToken, tokenTypeRefresh, tokenTypeRefreshProxy)
 	switch {
 	case errors.Is(err, errInvalidToken):
 		return nil, errors.New("invalid refresh token")
 	case errors.Is(err, errTokenRevoked):
 		return nil, err
-	case err != nil:
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, errors.New("user not found")
+	case err != nil:
+		return nil, fmt.Errorf("%w: find the user: %w", ErrSessionCheckUnavailable, err)
 	}
 
 	if !user.IsActive {
 		return nil, errors.New("user account is disabled")
 	}
 
-	return s.issueTokens(user)
+	if tokenType == tokenTypeRefreshProxy {
+		if err := s.checkProxySession(ctx, h, user); err != nil {
+			return nil, err
+		}
+	}
+	return s.issueTokens(user, tokenType)
+}
+
+// checkProxySession returns errProxySessionEnded when the proxy JWT in h does
+// not let the user in any more. Every error it does not know counts as "could
+// not be checked", so that a failure never ends a valid session.
+func (s *AuthService) checkProxySession(ctx context.Context, h http.Header, user *models.User) error {
+	err := s.proxySessions.CheckSession(ctx, h, user.Email)
+	if err == nil {
+		return nil
+	}
+	var denied *SignInDeniedError
+	if errors.Is(err, proxyjwt.ErrNoValidToken) || errors.Is(err, errAnotherPerson) || errors.As(err, &denied) {
+		log.Printf("Ended the proxy session of user %s: %v", user.ID, err)
+		return errProxySessionEnded
+	}
+	return fmt.Errorf("%w: %w", ErrSessionCheckUnavailable, err)
 }
 
 // ValidateToken validates a JWT token and returns the user
 func (s *AuthService) ValidateToken(tokenString string) (*models.User, error) {
-	return s.parseToken(tokenString, tokenTypeAccess)
+	user, _, err := s.parseToken(tokenString, tokenTypeAccess)
+	return user, err
 }
 
 // ValidateAPIToken validates an API token and returns the user
@@ -331,8 +408,10 @@ func HashPassword(password string) (string, error) {
 
 // ChangePassword changes a user's password after validating the current
 // password. It revokes every session of the user, on every device, and
-// returns new tokens so the caller's own session carries on.
-func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassword string) (*LoginResponse, error) {
+// returns new tokens so the caller's own session carries on. refreshToken is
+// that session's current one, and the new one has the same type. Without a
+// valid one the type is not known, so only an access token is returned.
+func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassword, refreshToken string) (*LoginResponse, error) {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
 		return nil, errors.New("user not found")
@@ -357,6 +436,9 @@ func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassw
 		return nil, errors.New("failed to hash password")
 	}
 
+	// Read it before the new version makes the token invalid.
+	refreshType := s.refreshTypeFor(user, refreshToken)
+
 	user.PasswordHash = &newHash
 	if err := s.userRepo.Update(user); err != nil {
 		return nil, err
@@ -368,7 +450,24 @@ func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassw
 	}
 	user.TokenVersion = version
 
-	return s.issueTokens(user)
+	if refreshType == "" {
+		accessToken, expiresAt, err := s.generateAccessToken(user)
+		if err != nil {
+			return nil, err
+		}
+		return &LoginResponse{AccessToken: accessToken, ExpiresAt: expiresAt, User: user}, nil
+	}
+	return s.issueTokens(user, refreshType)
+}
+
+// refreshTypeFor returns the type of a refresh token, or "" when it is not a
+// valid one of this user.
+func (s *AuthService) refreshTypeFor(user *models.User, refreshToken string) string {
+	claims, err := s.parseClaims(refreshToken, tokenTypeRefresh, tokenTypeRefreshProxy)
+	if err != nil || claims.UserID != user.ID.String() || claims.TokenVersion != user.TokenVersion {
+		return ""
+	}
+	return claims.TokenType
 }
 
 // GenerateTokensForUser generates access and refresh tokens for a given user.
@@ -379,7 +478,7 @@ func (s *AuthService) GenerateTokensForUser(user *models.User) (accessToken, ref
 		return "", "", err
 	}
 
-	refresh, _, err := s.generateRefreshToken(user)
+	refresh, _, err := s.generateRefreshToken(user, tokenTypeRefresh)
 	if err != nil {
 		return "", "", err
 	}
@@ -413,7 +512,7 @@ func (s *AuthService) generateAccessToken(user *models.User) (string, time.Time,
 	return tokenString, expiresAt, nil
 }
 
-func (s *AuthService) generateRefreshToken(user *models.User) (string, time.Time, error) {
+func (s *AuthService) generateRefreshToken(user *models.User, tokenType string) (string, time.Time, error) {
 	// SystemSettingsService.GetRefreshTokenExpiry falls back to
 	// config.RefreshTokenExpiry when nothing is stored.
 	expiresAt := time.Now().Add(s.settings.GetRefreshTokenExpiry())
@@ -421,7 +520,7 @@ func (s *AuthService) generateRefreshToken(user *models.User) (string, time.Time
 		UserID:       user.ID.String(),
 		Username:     user.Username,
 		Role:         string(user.Role),
-		TokenType:    tokenTypeRefresh,
+		TokenType:    tokenType,
 		TokenVersion: user.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expiresAt),

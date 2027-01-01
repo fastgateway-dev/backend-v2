@@ -1,6 +1,7 @@
 package services_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -55,6 +56,8 @@ func newTestAuthService() (*services.AuthService, *mocks.MockUserRepository, *mo
 		Config:       cfg,
 		SSO:          noForceSSOPolicy{},
 		Settings:     configExpirySettings{cfg: cfg},
+		// Without any set-up it panics when it is asked.
+		ProxySessions: new(mocks.MockProxySessionChecker),
 	})
 	return svc, mockUserRepo, mockAPITokenRepo
 }
@@ -237,7 +240,7 @@ func TestAuthService_ChangePassword_Success(t *testing.T) {
 	mockUserRepo.On("Update", mock.AnythingOfType("*models.User")).Return(nil)
 	mockUserRepo.On("BumpTokenVersion", userID).Return(1, nil)
 
-	_, err := svc.ChangePassword(userID, "old-password", "new-password-123")
+	_, err := svc.ChangePassword(userID, "old-password", "new-password-123", "")
 
 	require.NoError(t, err)
 	mockUserRepo.AssertExpectations(t)
@@ -255,7 +258,7 @@ func TestAuthService_ChangePassword_WrongCurrent(t *testing.T) {
 
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
 
-	_, err := svc.ChangePassword(userID, "wrong-password", "new-password-123")
+	_, err := svc.ChangePassword(userID, "wrong-password", "new-password-123", "")
 
 	assert.EqualError(t, err, "current password is incorrect")
 	mockUserRepo.AssertExpectations(t)
@@ -273,7 +276,7 @@ func TestAuthService_ChangePassword_TooShort(t *testing.T) {
 
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
 
-	_, err := svc.ChangePassword(userID, "old-password", "short")
+	_, err := svc.ChangePassword(userID, "old-password", "short", "")
 
 	assert.EqualError(t, err, "new password must be at least 8 characters")
 	mockUserRepo.AssertExpectations(t)
@@ -285,7 +288,7 @@ func TestAuthService_ChangePassword_UserNotFound(t *testing.T) {
 	userID := uuid.New()
 	mockUserRepo.On("GetByID", userID).Return(nil, gorm.ErrRecordNotFound)
 
-	_, err := svc.ChangePassword(userID, "old", "new-password-123")
+	_, err := svc.ChangePassword(userID, "old", "new-password-123", "")
 
 	assert.EqualError(t, err, "user not found")
 	mockUserRepo.AssertExpectations(t)
@@ -339,7 +342,7 @@ func TestAuthService_RefreshToken_Success(t *testing.T) {
 
 	mockUserRepo.On("GetByID", user.ID).Return(user, nil)
 
-	resp, err := svc.RefreshToken(refreshToken)
+	resp, err := svc.RefreshToken(context.Background(), refreshToken, nil)
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, resp.AccessToken)
@@ -352,7 +355,7 @@ func TestAuthService_RefreshToken_Success(t *testing.T) {
 func TestAuthService_RefreshToken_InvalidToken(t *testing.T) {
 	svc, _, _ := newTestAuthService()
 
-	resp, err := svc.RefreshToken("invalid-token-string")
+	resp, err := svc.RefreshToken(context.Background(), "invalid-token-string", nil)
 
 	assert.Nil(t, resp)
 	assert.EqualError(t, err, "invalid refresh token")
@@ -380,7 +383,7 @@ func TestAuthService_RefreshToken_InactiveUser(t *testing.T) {
 	}
 	mockUserRepo.On("GetByID", user.ID).Return(inactiveUser, nil)
 
-	resp, err := svc.RefreshToken(refreshToken)
+	resp, err := svc.RefreshToken(context.Background(), refreshToken, nil)
 
 	assert.Nil(t, resp)
 	assert.EqualError(t, err, "user account is disabled")
@@ -402,7 +405,7 @@ func TestAuthService_RefreshToken_UserNotFound(t *testing.T) {
 
 	mockUserRepo.On("GetByID", user.ID).Return(nil, gorm.ErrRecordNotFound)
 
-	resp, err := svc.RefreshToken(refreshToken)
+	resp, err := svc.RefreshToken(context.Background(), refreshToken, nil)
 
 	assert.Nil(t, resp)
 	assert.EqualError(t, err, "user not found")
@@ -594,11 +597,12 @@ func TestAuthService_Login_ForceSSO(t *testing.T) {
 		RefreshTokenExpiry: 24 * time.Hour,
 	}
 	svc2 := services.NewAuthService(services.AuthServiceDeps{
-		UserRepo:     mockUserRepo,
-		APITokenRepo: new(mocks.MockAPITokenRepository),
-		Config:       cfg,
-		SSO:          ssoSvc,
-		Settings:     configExpirySettings{cfg: cfg},
+		UserRepo:      mockUserRepo,
+		APITokenRepo:  new(mocks.MockAPITokenRepository),
+		Config:        cfg,
+		SSO:           ssoSvc,
+		Settings:      configExpirySettings{cfg: cfg},
+		ProxySessions: new(mocks.MockProxySessionChecker),
 	})
 
 	passwordHash, _ := services.HashPassword("password")
@@ -631,26 +635,30 @@ func TestNewAuthService_RequiresEveryDependency(t *testing.T) {
 	cfg := &config.Config{JWTExpiry: time.Hour, RefreshTokenExpiry: 24 * time.Hour}
 	full := func() services.AuthServiceDeps {
 		return services.AuthServiceDeps{
-			UserRepo:     new(mocks.MockUserRepository),
-			APITokenRepo: new(mocks.MockAPITokenRepository),
-			Config:       cfg,
-			SSO:          noForceSSOPolicy{},
-			Settings:     services.NewSystemSettingsService(new(mocks.MockSystemSettingsRepository), cfg),
+			UserRepo:      new(mocks.MockUserRepository),
+			APITokenRepo:  new(mocks.MockAPITokenRepository),
+			Config:        cfg,
+			SSO:           noForceSSOPolicy{},
+			Settings:      services.NewSystemSettingsService(new(mocks.MockSystemSettingsRepository), cfg),
+			ProxySessions: new(mocks.MockProxySessionChecker),
 		}
 	}
 	require.NotPanics(t, func() { services.NewAuthService(full()) })
 
-	// *SystemSettingsService is the production TokenExpirySettings, and
-	// *ForceSSOPolicy the production SSOPolicy.
+	// *SystemSettingsService is the production TokenExpirySettings,
+	// *ForceSSOPolicy the production SSOPolicy, and *ProxyJWTAuthenticator the
+	// production ProxySessionChecker.
 	var _ services.TokenExpirySettings = (*services.SystemSettingsService)(nil)
 	var _ services.SSOPolicy = (*services.ForceSSOPolicy)(nil)
+	var _ services.ProxySessionChecker = (*services.ProxyJWTAuthenticator)(nil)
 
 	cases := map[string]func(*services.AuthServiceDeps){
-		"UserRepo":     func(d *services.AuthServiceDeps) { d.UserRepo = nil },
-		"APITokenRepo": func(d *services.AuthServiceDeps) { d.APITokenRepo = nil },
-		"Config":       func(d *services.AuthServiceDeps) { d.Config = nil },
-		"SSO":          func(d *services.AuthServiceDeps) { d.SSO = nil },
-		"Settings":     func(d *services.AuthServiceDeps) { d.Settings = nil },
+		"UserRepo":      func(d *services.AuthServiceDeps) { d.UserRepo = nil },
+		"APITokenRepo":  func(d *services.AuthServiceDeps) { d.APITokenRepo = nil },
+		"Config":        func(d *services.AuthServiceDeps) { d.Config = nil },
+		"SSO":           func(d *services.AuthServiceDeps) { d.SSO = nil },
+		"Settings":      func(d *services.AuthServiceDeps) { d.Settings = nil },
+		"ProxySessions": func(d *services.AuthServiceDeps) { d.ProxySessions = nil },
 	}
 	for name, breakIt := range cases {
 		t.Run("nil "+name, func(t *testing.T) {
@@ -675,11 +683,12 @@ func TestAuthService_GenerateAccessToken_WithSystemSettings(t *testing.T) {
 	mockSettingsRepo := new(mocks.MockSystemSettingsRepository)
 	settingsSvc := services.NewSystemSettingsService(mockSettingsRepo, cfg)
 	svc := services.NewAuthService(services.AuthServiceDeps{
-		UserRepo:     mockUserRepo,
-		APITokenRepo: mockAPITokenRepo,
-		Config:       cfg,
-		SSO:          noForceSSOPolicy{},
-		Settings:     settingsSvc,
+		UserRepo:      mockUserRepo,
+		APITokenRepo:  mockAPITokenRepo,
+		Config:        cfg,
+		SSO:           noForceSSOPolicy{},
+		Settings:      settingsSvc,
+		ProxySessions: new(mocks.MockProxySessionChecker),
 	})
 
 	settings := &models.SystemSettings{JWTExpiry: "30m", RefreshTokenExpiry: "12h"}
@@ -736,7 +745,7 @@ func TestAuthService_ChangePassword_NoPasswordHash(t *testing.T) {
 	}
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
 
-	_, err := svc.ChangePassword(userID, "old", "new-password-123")
+	_, err := svc.ChangePassword(userID, "old", "new-password-123", "")
 
 	assert.EqualError(t, err, "password login not available for this account")
 	mockUserRepo.AssertExpectations(t)

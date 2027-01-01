@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/ai"
@@ -47,14 +48,14 @@ type AuditServiceInterface interface {
 // AuthServiceInterface defines the public methods of AuthService
 type AuthServiceInterface interface {
 	Login(username, password string) (*services.LoginResponse, error)
-	RefreshToken(refreshToken string) (*services.LoginResponse, error)
+	RefreshToken(ctx context.Context, refreshToken string, h http.Header) (*services.LoginResponse, error)
 	ValidateToken(tokenString string) (*models.User, error)
 	ValidateAPIToken(tokenString string) (*models.User, error)
 	CreateAPIToken(userID uuid.UUID, name string, expiresAt *time.Time) (*models.APIToken, string, error)
 	ListAPITokens(userID uuid.UUID) ([]models.APIToken, error)
 	CountAPITokens(userID uuid.UUID) (int64, error)
 	RevokeAPIToken(tokenID, userID uuid.UUID) error
-	ChangePassword(userID uuid.UUID, currentPassword, newPassword string) (*services.LoginResponse, error)
+	ChangePassword(userID uuid.UUID, currentPassword, newPassword, refreshToken string) (*services.LoginResponse, error)
 	RevokeSessions(userID uuid.UUID) error
 	GenerateTokensForUser(user *models.User) (accessToken, refreshToken string, err error)
 }

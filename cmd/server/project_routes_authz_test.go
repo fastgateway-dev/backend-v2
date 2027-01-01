@@ -49,11 +49,12 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	userRepo := new(mocks.MockUserRepository)
 	userRepo.On("GetByID", user.ID).Return(user, nil).Maybe()
 	authService := services.NewAuthService(services.AuthServiceDeps{
-		UserRepo:     userRepo,
-		APITokenRepo: new(mocks.MockAPITokenRepository),
-		Config:       &config.Config{JWTSecret: "project-route-authz-test-secret"},
-		SSO:          noForcedSSO{},
-		Settings:     fixedTokenExpiry{},
+		UserRepo:      userRepo,
+		APITokenRepo:  new(mocks.MockAPITokenRepository),
+		Config:        &config.Config{JWTSecret: "project-route-authz-test-secret"},
+		SSO:           noForcedSSO{},
+		Settings:      fixedTokenExpiry{},
+		ProxySessions: new(mocks.MockProxySessionChecker),
 	})
 	token, _, err := authService.GenerateTokensForUser(user)
 	require.NoError(t, err)

@@ -17,6 +17,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/leaderlock"
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
@@ -112,12 +113,16 @@ func main() {
 	// be a construction cycle. It needs only the SSO config repository, so it
 	// can be built before either service and both dependencies stay required.
 	ssoForcePolicy := services.NewForceSSOPolicy(ssoConfigRepo)
+	// One verifier for the whole process: it caches the proxies' keys and
+	// limits how often they are fetched.
+	proxyAuthenticator := services.NewProxyJWTAuthenticator(ssoConfigRepo, proxyjwt.NewVerifier())
 	authService := services.NewAuthService(services.AuthServiceDeps{
-		UserRepo:     userRepo,
-		APITokenRepo: apiTokenRepo,
-		Config:       cfg,
-		SSO:          ssoForcePolicy,
-		Settings:     systemSettingsService,
+		UserRepo:      userRepo,
+		APITokenRepo:  apiTokenRepo,
+		Config:        cfg,
+		SSO:           ssoForcePolicy,
+		Settings:      systemSettingsService,
+		ProxySessions: proxyAuthenticator,
 	})
 	ssoService := services.NewSSOService(services.SSOServiceDeps{
 		SSOConfigRepo: ssoConfigRepo,
