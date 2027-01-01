@@ -2,7 +2,9 @@ package proxyjwt
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -135,16 +137,33 @@ func TestKeySet_RotationIsSeenAfterTheInterval(t *testing.T) {
 	requireVerifies(t, ks, oldKey.sign(t, testPayload))
 
 	server.setKeys(newKey)
+	// Nobody has looked for the new key yet, so it must not be called invalid.
 	clock.advance(30*time.Second - time.Nanosecond)
-	requireInvalid(t, ks, newKey.sign(t, testPayload))
+	requireUnavailable(t, ks, newKey.sign(t, testPayload))
 	assert.EqualValues(t, 1, server.requests.Load())
 
 	clock.advance(time.Nanosecond)
 	requireVerifies(t, ks, newKey.sign(t, testPayload))
 	assert.EqualValues(t, 2, server.requests.Load())
 
-	// The old key is gone from the list, so it is no longer trusted.
+	// The old key is gone from the list, so it is no longer trusted. Only the
+	// next fetch can say that it is invalid.
+	requireUnavailable(t, ks, oldKey.sign(t, testPayload))
+	clock.advance(30 * time.Second)
 	requireInvalid(t, ks, oldKey.sign(t, testPayload))
+	assert.EqualValues(t, 3, server.requests.Load())
+}
+
+// waitingContext reports each call to Done. The key set makes one per request,
+// when the request starts to wait for its turn to fetch.
+type waitingContext struct {
+	context.Context
+	waiting chan struct{}
+}
+
+func (c waitingContext) Done() <-chan struct{} {
+	c.waiting <- struct{}{}
+	return c.Context.Done()
 }
 
 func TestKeySet_ConcurrentUnknownKidsShareOneFetch(t *testing.T) {
@@ -153,12 +172,16 @@ func TestKeySet_ConcurrentUnknownKidsShareOneFetch(t *testing.T) {
 	started, release := server.hang(t)
 	ks, clock := newTestKeySet(server)
 
+	ctx := waitingContext{context.Background(), make(chan struct{}, 50)}
 	var results []<-chan verifyResult
 	for i := range 50 {
 		raw := attacker.withKid(fmt.Sprintf("random-%d", i)).sign(t, testPayload)
-		results = append(results, verifyAsync(context.Background(), ks, raw))
+		results = append(results, verifyAsync(ctx, ks, raw))
 	}
 	receive(t, started, "the fetch to start")
+	for range results {
+		receive(t, ctx.waiting, "every request to wait")
+	}
 	release()
 
 	for _, result := range results {
@@ -167,7 +190,7 @@ func TestKeySet_ConcurrentUnknownKidsShareOneFetch(t *testing.T) {
 		require.NotErrorIs(t, got.err, ErrKeysUnavailable)
 	}
 	clock.advance(29 * time.Second)
-	requireInvalid(t, ks, attacker.withKid("random-late").sign(t, testPayload))
+	requireUnavailable(t, ks, attacker.withKid("random-late").sign(t, testPayload))
 	assert.EqualValues(t, 1, server.requests.Load())
 }
 
@@ -270,11 +293,40 @@ func TestKeySet_EmptyListKeepsTheCachedKeys(t *testing.T) {
 func TestKeySet_UnknownKeyWithServerUpIsInvalid(t *testing.T) {
 	served, other := newTestKey(t, jose.ES256, "key-1"), newTestKey(t, jose.ES256, "key-2")
 	server := newJWKSServer(t, served)
-	ks, _ := newTestKeySet(server)
+	ks, clock := newTestKeySet(server)
 
 	requireInvalid(t, ks, other.sign(t, testPayload))
+	clock.advance(30 * time.Second)
 	requireInvalid(t, ks, other.withKid("").sign(t, testPayload))
-	assert.EqualValues(t, 1, server.requests.Load())
+	assert.EqualValues(t, 2, server.requests.Load())
+}
+
+func TestKeySet_FailedFetchAfterASuccessIsNotInvalid(t *testing.T) {
+	served, other := newTestKey(t, jose.ES256, "key-1"), newTestKey(t, jose.ES256, "key-2")
+	server := newJWKSServer(t, served)
+	ks, clock := newTestKeySet(server)
+	requireInvalid(t, ks, other.sign(t, testPayload))
+
+	// The earlier fetch did not list the key, but that was 30 seconds ago.
+	server.respondStatus(http.StatusBadGateway)
+	clock.advance(30 * time.Second)
+	requireUnavailable(t, ks, other.sign(t, testPayload))
+	assert.EqualValues(t, 2, server.requests.Load())
+}
+
+func TestKeySet_MalformedTokenErrorHasNoTokenContent(t *testing.T) {
+	ks, _ := newTestKeySet(newJWKSServer(t))
+	encode := base64.RawURLEncoding.EncodeToString
+
+	for _, header := range []string{
+		`{"alg":"` + strings.Repeat("attacker", 1000) + `"}`,
+		`{"alg":"ES256","kid":{"attacker":1}}`,
+		`attacker`,
+	} {
+		_, err := ks.VerifySignature(context.Background(), encode([]byte(header))+"."+encode([]byte(testPayload))+".AA")
+		require.EqualError(t, err, "malformed token")
+		require.Nil(t, errors.Unwrap(err))
+	}
 }
 
 func TestKeySet_KnownKidWithWrongSignatureIsFinal(t *testing.T) {
@@ -286,6 +338,24 @@ func TestKeySet_KnownKidWithWrongSignatureIsFinal(t *testing.T) {
 	clock.advance(59 * time.Minute) // the 30-second limit would allow a fetch
 	requireInvalid(t, ks, forger.sign(t, testPayload))
 	assert.EqualValues(t, 1, server.requests.Load())
+}
+
+func TestKeySet_KnownKidWithWrongSignatureIsFinalWhenTheKeysAreOld(t *testing.T) {
+	served, forger := newTestKey(t, jose.ES256, "key-1"), newTestKey(t, jose.ES256, "key-1")
+	server := newJWKSServer(t, served)
+	ks, clock := newTestKeySet(server)
+	requireVerifies(t, ks, served.sign(t, testPayload))
+
+	clock.advance(60 * time.Minute)
+	started, release := server.hang(t)
+	got := receive(t, verifyAsync(context.Background(), ks, forger.sign(t, testPayload)), "the refusal during the fetch")
+	require.ErrorIs(t, got.err, errBadSignature)
+	require.NotErrorIs(t, got.err, ErrKeysUnavailable)
+
+	receive(t, started, "the fetch to start")
+	release()
+	waitForFetch(t, ks)
+	assert.EqualValues(t, 2, server.requests.Load())
 }
 
 func TestKeySet_TokenWithoutKidMayRefetch(t *testing.T) {
@@ -375,14 +445,19 @@ func TestKeySet_WithdrawnKeyIsRefusedAfterTheHourlyFetch(t *testing.T) {
 	waitForFetch(t, ks)
 	assert.EqualValues(t, 2, server.requests.Load())
 
-	requireInvalid(t, ks, raw)
+	// It is refused from now on, and called invalid once a fetch of its own
+	// has confirmed that.
+	requireUnavailable(t, ks, raw)
 	requireVerifies(t, ks, current.sign(t, testPayload))
+	clock.advance(30 * time.Second)
+	requireInvalid(t, ks, raw)
+	assert.EqualValues(t, 3, server.requests.Load())
 
 	// The hour starts again with the new list.
 	clock.advance(59 * time.Minute)
 	requireVerifies(t, ks, current.sign(t, testPayload))
 	waitForFetch(t, ks)
-	assert.EqualValues(t, 2, server.requests.Load())
+	assert.EqualValues(t, 3, server.requests.Load())
 }
 
 func TestKeySet_FailedHourlyFetchKeepsTheKeys(t *testing.T) {
