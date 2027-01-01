@@ -14,3 +14,9 @@ func ValidateStreamPortsForTest(s *StreamService, tmpl *models.DomainTemplate, s
 func CheckUsedClaimsKeptForTest(s *StreamService, stream *models.Stream, next models.StreamPorts) error {
 	return s.checkUsedClaimsKept(stream, next)
 }
+
+// EmailExplicitlyUnverifiedForTest exposes the email_verified reading to the
+// external test package; HandleCallback calls it.
+func EmailExplicitlyUnverifiedForTest(claim any) bool {
+	return emailExplicitlyUnverified(claim)
+}
