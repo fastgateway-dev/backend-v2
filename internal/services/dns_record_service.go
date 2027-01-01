@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/fastgateway-dev/backend-v2/internal/dnsprovider"
-	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 var (
@@ -148,6 +148,17 @@ func isValidRecordType(rt models.DNSRecordType) bool {
 // to resolve its load-balancer address.
 func gatewayNameForDomain(domain *models.Domain) string { return domain.K8sGatewayName }
 
+// domainGateway reads the domain's own Gateway from the project's cluster, in
+// the domain's namespace. A domain whose Gateway has not been created yet
+// (no name) returns (nil, nil) without asking the cluster.
+func (s *DNSRecordService) domainGateway(domain *models.Domain) (*unstructured.Unstructured, error) {
+	name := gatewayNameForDomain(domain)
+	if name == "" {
+		return nil, nil
+	}
+	return s.gateways.GetGateway(context.Background(), domain.ProjectID, domain.Namespace, name)
+}
+
 // DNSCredentialReader is the narrow role DNSRecordService needs from
 // DNSCredentialService: decrypt a stored DNS provider credential by id so
 // the direct-provider reconcile can authenticate to the provider.
@@ -171,22 +182,23 @@ type DNSRecordService struct {
 	domainRepo repository.DomainRepositoryInterface
 	zoneRepo   repository.DNSHostedZoneRepositoryInterface
 	creds      DNSCredentialReader
-	cp         CertInfraApplier
+	gateways   GatewayStatusReader
 }
 
 // DNSRecordServiceDeps are DNSRecordService's required dependencies.
 // NewDNSRecordService panics if any of them is nil, following the house
 // pattern for services with required constructor dependencies.
 type DNSRecordServiceDeps struct {
-	Repo         repository.DomainDNSRecordRepositoryInterface
-	DomainRepo   repository.DomainRepositoryInterface
-	ZoneRepo     repository.DNSHostedZoneRepositoryInterface
-	Creds        DNSCredentialReader
-	ControlPlane CertInfraApplier
+	Repo       repository.DomainDNSRecordRepositoryInterface
+	DomainRepo repository.DomainRepositoryInterface
+	ZoneRepo   repository.DNSHostedZoneRepositoryInterface
+	Creds      DNSCredentialReader
+	// Gateways reads the domain's Gateway from the project's cluster.
+	Gateways GatewayStatusReader
 }
 
 func NewDNSRecordService(deps DNSRecordServiceDeps) *DNSRecordService {
-	if deps.Repo == nil || deps.DomainRepo == nil || deps.ZoneRepo == nil || deps.Creds == nil || deps.ControlPlane == nil {
+	if deps.Repo == nil || deps.DomainRepo == nil || deps.ZoneRepo == nil || deps.Creds == nil || deps.Gateways == nil {
 		panic("services.NewDNSRecordService: missing required dependency")
 	}
 	return &DNSRecordService{
@@ -194,7 +206,7 @@ func NewDNSRecordService(deps DNSRecordServiceDeps) *DNSRecordService {
 		domainRepo: deps.DomainRepo,
 		zoneRepo:   deps.ZoneRepo,
 		creds:      deps.Creds,
-		cp:         deps.ControlPlane,
+		gateways:   deps.Gateways,
 	}
 }
 
@@ -343,10 +355,8 @@ func (s *DNSRecordService) gatewayAddressDrifted(rec *models.DomainDNSRecord) bo
 	if err != nil || domain == nil {
 		return false
 	}
-	// v1 limitation (carried forward from the pre-swap behavior): the applier
-	// reads the Gateway from its single fixed namespace, not domain.Namespace.
-	gw, err := s.cp.Get(context.Background(), kubernetes.GatewayGVR, gatewayNameForDomain(domain), true)
-	if err != nil {
+	gw, err := s.domainGateway(domain)
+	if err != nil || gw == nil {
 		return false
 	}
 	addr, ok := resolveGatewayAddress(gw)
@@ -496,10 +506,8 @@ func (s *DNSRecordService) reconcile(rec *models.DomainDNSRecord) {
 	}
 
 	// Resolve the gateway load-balancer address.
-	// v1 limitation (carried forward from the pre-swap behavior): the applier
-	// reads the Gateway from its single fixed namespace, not domain.Namespace.
-	gw, err := s.cp.Get(context.Background(), kubernetes.GatewayGVR, gatewayNameForDomain(domain), true)
-	if err != nil {
+	gw, err := s.domainGateway(domain)
+	if err != nil || gw == nil {
 		setPending("waiting for the gateway")
 		return
 	}
