@@ -1,7 +1,7 @@
 # Domain entry point: bring your own certificate and DNS
 
 **Date:** 2027-01-01
-**Status:** Design approved in brainstorming; grilling in progress
+**Status:** Design approved in brainstorming and grilling
 **Repos:** backend-v2 (endpoint), frontend-v2 (display), fastgateway-site (docs)
 
 ## Goal
@@ -68,18 +68,25 @@ stream entry point's Gateway lookup and the `resolveGatewayAddress` /
   "addresses": [
     { "value": "203.0.113.10", "type": "ip", "recordType": "A" }
   ],
-  "mode": "dedicated"
+  "mode": "dedicated",
+  "status": "active",
+  "statusMessage": ""
 }
 ```
 
 - `addresses`: every usable entry of `status.addresses`, in status order, not
   only the first. A dual-stack load balancer gives both an `A` and an `AAAA`.
-  Entries with an empty value are skipped.
+  Entries with an empty value are skipped, and so are entries whose Gateway
+  API `type` is set to anything other than `IPAddress` or `Hostname` (for
+  example `NamedAddress`), since DNS cannot point at them.
 - `type`: `ip` or `hostname`.
 - `recordType`: `A` for IPv4, `AAAA` for IPv6, `CNAME` for a hostname, from
   the same rule the built-in DNS uses (`recordTypeForAddress` in auto mode).
 - `mode`: `dedicated` or `shared` (`entrypointMode(template)`), so the caller
   knows whether other domains share the address.
+- `status` / `statusMessage`: the domain row's `status` (`pending`, `active`,
+  `error`) and message. `ready` depends on addresses alone: a domain whose
+  latest update failed still has a working address.
 
 **Not ready:** `200` with `"ready": false` and `"addresses": []`. This covers
 a Gateway that does not exist yet and a load balancer with no address yet. The
@@ -88,9 +95,11 @@ caller polls until `ready` is true.
 **Errors:**
 
 - `404`: unknown domain, or a domain in another project.
-- Cluster unreachable, or a Gateway read that fails with anything other than
-  NotFound: an error status, never `ready: false`, so the caller can tell
-  "not ready" from "could not check".
+- `502`: cluster unreachable, or a Gateway read that fails with anything other
+  than NotFound. Never `ready: false`, so the caller can tell "not ready" from
+  "could not check", and knows to retry.
+- `500`: anything else (a bug or a database failure).
+- No cache: every call reads the Gateway live.
 
 **Out of scope:**
 
@@ -128,6 +137,13 @@ caller polls until `ready` is true.
   `tlsSecretName` / `tlsSecretNamespace` without `dns`, polling the entry
   point until `ready`, and creating the record with the returned `recordType`.
   It notes that renewing in the same Secret needs no FastGateway call.
+- Polling: every 5 seconds for up to 10 minutes; stop early when `status` is
+  `error` while `ready` is still false. No webhook or long-poll.
+- The bot user: a system admin creates a dedicated user; a project admin
+  makes it admin of only the projects the other system manages; someone signs
+  in as it once and creates a token with a 90-day expiry, rotated before it
+  expires, stored in the other system's secret store. Scoped tokens are a
+  possible later feature.
 - One linking line each in `concepts/certificates.md` and
   `concepts/dns-management.md`.
 
@@ -136,8 +152,9 @@ caller polls until `ready` is true.
 **Backend tests**
 
 - Add `resolveGatewayAddresses` (all addresses) and rebuild
-  `resolveGatewayAddress` (first only) on top of it. Existing DNS tests pass
-  unchanged.
+  `resolveGatewayAddress` (first only) on top of it. Both skip non-`IPAddress`
+  / non-`Hostname` entries; this also changes built-in DNS and the stream and
+  template entry points, each with a test. Existing tests pass unchanged.
 - Service table tests:
 
 | Input | Expected |
@@ -151,6 +168,8 @@ caller polls until `ready` is true.
 | Entries with an empty value | skipped |
 | Merged template | `mode: shared` |
 | Cluster read error | an error, not `ready: false` |
+| `NamedAddress` entry | skipped |
+| Domain `status: error` with an address | `ready: true`, status reported |
 
 - Handler tests: `200` shape, `404` for a domain in another project, the
   error status when the cluster cannot be read.
@@ -178,3 +197,27 @@ page.
 3. Site docs, committed at release time.
 
 Each PR waits for the owner's merge.
+
+## Known gap, out of scope
+
+Built-in DNS (`DNSRecordService`) reads the Gateway through the control-plane
+client: the backend's own cluster, in its single fixed namespace, not the
+project's cluster at `domain.Namespace`. It only gets an address when the
+project's cluster is the one FastGateway runs in and the domain is in that
+namespace. The new endpoint reads the right cluster and namespace. Fixing
+built-in DNS is a separate PR after this one, reusing the new helper.
+
+## Decisions log (grilling, 2027-01-01)
+
+1. The other system uses a dedicated bot user's API token; no scoped tokens.
+2. The response adds `status` and `statusMessage`.
+3. Cluster read failures return `502`; other failures `500`.
+4. `NamedAddress` and other non-IP/hostname entries are skipped in both
+   helpers.
+5. Documented polling only (5 s, up to 10 min); no webhook.
+6. No cache.
+7. Built-in DNS's wrong-cluster lookup is out of scope, fixed separately.
+8. `ready` depends on addresses alone; `status` is reported beside it.
+9. The docs recommend a 90-day expiring bot token.
+10. The skip also applies to stream and template entry points, with a test.
+11. The built-in DNS fix starts after this work lands.
