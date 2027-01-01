@@ -219,6 +219,9 @@ ProjectCapabilities:
     udpClientIPRulesAvailable:
       type: boolean
       description: Whether client IP rules on UDP are available (Envoy Gateway 1.10+)
+    wasmVMSharingAvailable:
+      type: boolean
+      description: Whether WAF routes can share a Wasm VM (Envoy Gateway 1.10+)
     envoyGatewayVersionKnown:
       type: boolean
       description: Whether the Envoy Gateway version was detected; when false, the 1.10 features are reported as unavailable
