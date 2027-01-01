@@ -340,6 +340,12 @@ func main() {
 	routeService.SetL4PortChecker(streamService)
 	domainService.SetStreamPorts(streamRepo)
 	domainTemplateService.SetPortSources(streamRepo, domainRepo)
+	domainEntrypointService := services.NewDomainEntrypointService(services.DomainEntrypointServiceDeps{
+		Domains:   domainRepo,
+		Templates: domainTemplateRepo,
+		Gateways:  k8sService,
+	})
+	domainEntrypointHandler := handlers.NewDomainEntrypointHandler(domainEntrypointService)
 	streamViewService := services.NewStreamViewService(services.StreamViewServiceDeps{
 		Streams:   streamRepo,
 		Templates: domainTemplateRepo,
@@ -538,6 +544,7 @@ func main() {
 		DomainTemplateHandler:     domainTemplateHandler,
 		ProjectNamespaceHandler:   projectNamespaceHandler,
 		DomainHandler:             domainHandler,
+		DomainEntrypointHandler:   domainEntrypointHandler,
 		StreamHandler:             streamHandler,
 		TopologyHandler:           topologyHandler,
 		OpenAPIImportHandler:      openapiImportHandler,
@@ -615,6 +622,7 @@ type RouterDeps struct {
 	DomainTemplateHandler     *handlers.DomainTemplateHandler
 	ProjectNamespaceHandler   *handlers.ProjectNamespaceHandler
 	DomainHandler             *handlers.DomainHandler
+	DomainEntrypointHandler   *handlers.DomainEntrypointHandler
 	StreamHandler             *handlers.StreamHandler
 	TopologyHandler           *handlers.TopologyHandler
 	OpenAPIImportHandler      *handlers.OpenAPIImportHandler
@@ -1055,6 +1063,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 					domains.POST("/:domainId/settings/mtls/ca", deps.DomainHandler.AddDomainMTLSCA)            // Permission check in handler
 					domains.DELETE("/:domainId/settings/mtls/ca/:caId", deps.DomainHandler.RemoveDomainMTLSCA) // Permission check in handler
 					domains.GET("/:domainId/yamls", deps.DomainHandler.GetYAMLs)
+					domains.GET("/:domainId/entrypoint", deps.DomainEntrypointHandler.Get)
 					domains.GET("/:domainId/metrics", deps.MetricsHandler.GetDomainMetrics)
 					domains.GET("/:domainId/logs", deps.LogsHandler.GetDomainLogs)
 					domains.GET("/:domainId/topology", deps.TopologyHandler.GetDomainTopology)

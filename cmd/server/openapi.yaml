@@ -3792,6 +3792,45 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '502':
           $ref: '#/components/responses/ClusterCleanupFailed'
+  /projects/{projectId}/domains/{domainId}/entrypoint:
+    get:
+      tags:
+        - Domains
+      summary: Get where a domain's traffic must be pointed
+      description: The domain's hostname, the addresses assigned to its Gateway and the DNS record type each one needs. Read-only.
+      operationId: getDomainEntrypoint
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+        - $ref: '#/components/parameters/domainId'
+      responses:
+        '200':
+          description: The domain's entry point
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomainEntrypoint'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Domain not found (including domains of other projects)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Unexpected server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The domain's Gateway could not be read from the cluster
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /projects/{projectId}/domains/{domainId}/yamls:
     get:
       tags:
@@ -8555,6 +8594,67 @@ components:
             $ref: '#/components/schemas/Domain'
         pagination:
           $ref: '#/components/schemas/Pagination'
+    DomainEntrypoint:
+      type: object
+      description: |
+        Where a domain's traffic must be pointed. `ready` is true when the
+        domain's Gateway has at least one address; it is independent of `status`.
+        `ready` is false, with `addresses` empty, when the domain is not deployed
+        yet, its Gateway does not exist in the cluster, or no address has been
+        assigned to it.
+      required:
+        - hostname
+        - ready
+        - addresses
+        - mode
+        - status
+        - statusMessage
+      properties:
+        hostname:
+          type: string
+        ready:
+          type: boolean
+        addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/DomainEntrypointAddress'
+        mode:
+          type: string
+          enum:
+            - dedicated
+            - shared
+          description: Shared when the domain's template merges Gateways.
+        status:
+          type: string
+          enum:
+            - pending
+            - active
+            - error
+        statusMessage:
+          type: string
+          description: May be empty.
+    DomainEntrypointAddress:
+      type: object
+      required:
+        - value
+        - type
+        - recordType
+      properties:
+        value:
+          type: string
+          description: IP address or hostname assigned to the Gateway.
+        type:
+          type: string
+          enum:
+            - ip
+            - hostname
+        recordType:
+          type: string
+          enum:
+            - A
+            - AAAA
+            - CNAME
+          description: The DNS record that points the domain's hostname at this address.
     CreateDomainRequest:
       type: object
       required:

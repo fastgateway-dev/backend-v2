@@ -319,6 +319,8 @@ paths:
     $ref: 'paths/domains.yaml#/domain-mtls-ca'
   /projects/{projectId}/domains/{domainId}/settings/mtls/ca/{caId}:
     $ref: 'paths/domains.yaml#/domain-mtls-ca_{caId}'
+  /projects/{projectId}/domains/{domainId}/entrypoint:
+    $ref: 'paths/domains.yaml#/domains_{id}_entrypoint'
   /projects/{projectId}/domains/{domainId}/yamls:
     $ref: 'paths/domains.yaml#/domain-yamls'
   /projects/{projectId}/domains/{domainId}/settings/preview:
@@ -723,6 +725,10 @@ components:
       $ref: 'schemas/domain.yaml#/Domain'
     DomainList:
       $ref: 'schemas/domain.yaml#/DomainList'
+    DomainEntrypoint:
+      $ref: 'schemas/domain.yaml#/DomainEntrypoint'
+    DomainEntrypointAddress:
+      $ref: 'schemas/domain.yaml#/DomainEntrypointAddress'
     CreateDomainRequest:
       $ref: 'schemas/domain.yaml#/CreateDomainRequest'
     UpdateDomainRequest:

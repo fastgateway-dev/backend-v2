@@ -1,6 +1,7 @@
 package services
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -34,6 +35,54 @@ func TestResolveGatewayAddress_Hostname(t *testing.T) {
 func TestResolveGatewayAddress_None(t *testing.T) {
 	if _, ok := resolveGatewayAddress(gw()); ok {
 		t.Fatal("expected not found for empty addresses")
+	}
+}
+
+func TestResolveGatewayAddresses_DualStack(t *testing.T) {
+	got := resolveGatewayAddresses(gw(
+		map[string]interface{}{"type": "IPAddress", "value": "203.0.113.5"},
+		map[string]interface{}{"type": "IPAddress", "value": "2001:db8::5"},
+	))
+	want := []GatewayAddress{{Value: "203.0.113.5", Kind: "ip"}, {Value: "2001:db8::5", Kind: "ip"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestResolveGatewayAddresses_SkipsNamedAndEmpty(t *testing.T) {
+	got := resolveGatewayAddresses(gw(
+		map[string]interface{}{"type": "NamedAddress", "value": "my-lb"},
+		map[string]interface{}{"type": "IPAddress", "value": ""},
+		map[string]interface{}{"type": "Hostname", "value": "lb.example.net"},
+	))
+	want := []GatewayAddress{{Value: "lb.example.net", Kind: "hostname"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestResolveGatewayAddresses_UntypedEntryKept(t *testing.T) {
+	got := resolveGatewayAddresses(gw(map[string]interface{}{"value": "203.0.113.7"}))
+	want := []GatewayAddress{{Value: "203.0.113.7", Kind: "ip"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestResolveGatewayAddresses_NoStatus(t *testing.T) {
+	got := resolveGatewayAddresses(&unstructured.Unstructured{Object: map[string]interface{}{}})
+	if got == nil || len(got) != 0 {
+		t.Fatalf("want empty non-nil slice, got %#v", got)
+	}
+}
+
+func TestResolveGatewayAddress_SkipsNamedAddress(t *testing.T) {
+	a, ok := resolveGatewayAddress(gw(
+		map[string]interface{}{"type": "NamedAddress", "value": "my-lb"},
+		map[string]interface{}{"type": "IPAddress", "value": "203.0.113.5"},
+	))
+	if !ok || a.Value != "203.0.113.5" || a.Kind != "ip" {
+		t.Fatalf("got %+v ok=%v", a, ok)
 	}
 }
 

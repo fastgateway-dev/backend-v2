@@ -331,6 +331,47 @@ domain-mtls-ca_{caId}:
       '502':
         $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 
+domains_{id}_entrypoint:
+  get:
+    tags: [Domains]
+    summary: Get where a domain's traffic must be pointed
+    description: >-
+      The domain's hostname, the addresses assigned to its Gateway and the DNS
+      record type each one needs. Read-only.
+    operationId: getDomainEntrypoint
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+      - $ref: '../components/parameters.yaml#/domainId'
+    responses:
+      '200':
+        description: The domain's entry point
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/domain.yaml#/DomainEntrypoint'
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '404':
+        description: Domain not found (including domains of other projects)
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '500':
+        description: Unexpected server error
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '502':
+        description: The domain's Gateway could not be read from the cluster
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+
 domain-yamls:
   get:
     tags: [Domains]

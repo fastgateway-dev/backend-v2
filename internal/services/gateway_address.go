@@ -13,16 +13,22 @@ type GatewayAddress struct {
 	Kind  string // "ip" | "hostname"
 }
 
-// resolveGatewayAddress reads the first usable address from a Gateway's
-// status.addresses. ok=false means no address is assigned yet.
-func resolveGatewayAddress(obj *unstructured.Unstructured) (GatewayAddress, bool) {
+// resolveGatewayAddresses reads every usable address from a Gateway's
+// status.addresses, in status order. Entries with an empty value, or with a
+// type other than IPAddress or Hostname (e.g. NamedAddress), are skipped. The
+// result is empty, never nil, when there is none.
+func resolveGatewayAddresses(obj *unstructured.Unstructured) []GatewayAddress {
+	out := []GatewayAddress{}
 	addrs, found, err := unstructured.NestedSlice(obj.Object, "status", "addresses")
-	if err != nil || !found || len(addrs) == 0 {
-		return GatewayAddress{}, false
+	if err != nil || !found {
+		return out
 	}
 	for _, a := range addrs {
 		m, ok := a.(map[string]interface{})
 		if !ok {
+			continue
+		}
+		if t, _ := m["type"].(string); t != "" && t != "IPAddress" && t != "Hostname" {
 			continue
 		}
 		val, _ := m["value"].(string)
@@ -33,9 +39,19 @@ func resolveGatewayAddress(obj *unstructured.Unstructured) (GatewayAddress, bool
 		if net.ParseIP(val) != nil {
 			kind = "ip"
 		}
-		return GatewayAddress{Value: val, Kind: kind}, true
+		out = append(out, GatewayAddress{Value: val, Kind: kind})
 	}
-	return GatewayAddress{}, false
+	return out
+}
+
+// resolveGatewayAddress returns the first usable address of a Gateway.
+// ok=false means no address is assigned yet.
+func resolveGatewayAddress(obj *unstructured.Unstructured) (GatewayAddress, bool) {
+	addrs := resolveGatewayAddresses(obj)
+	if len(addrs) == 0 {
+		return GatewayAddress{}, false
+	}
+	return addrs[0], true
 }
 
 // recordTypeForAddress resolves the effective record type, honoring a forced

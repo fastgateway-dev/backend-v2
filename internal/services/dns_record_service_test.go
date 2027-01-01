@@ -115,6 +115,7 @@ func (r *recZoneRepo) GetByID(uuid.UUID) (*models.DNSHostedZone, error) {
 type recApplier struct {
 	CertInfraApplier
 	addrValue string // "" => no load-balancer address yet
+	addrType  string // "" => the entry carries no type
 	getErr    error
 }
 
@@ -124,9 +125,11 @@ func (a *recApplier) Get(_ context.Context, _ schema.GroupVersionResource, _ str
 	}
 	obj := &unstructured.Unstructured{Object: map[string]interface{}{}}
 	if a.addrValue != "" {
-		_ = unstructured.SetNestedSlice(obj.Object, []interface{}{
-			map[string]interface{}{"value": a.addrValue},
-		}, "status", "addresses")
+		addr := map[string]interface{}{"value": a.addrValue}
+		if a.addrType != "" {
+			addr["type"] = a.addrType
+		}
+		_ = unstructured.SetNestedSlice(obj.Object, []interface{}{addr}, "status", "addresses")
 	}
 	return obj, nil
 }
@@ -336,6 +339,19 @@ func TestEnable_NoGatewayAddress_PendingNoWrite(t *testing.T) {
 	require.Empty(t, rec.ResolvedTarget)
 	require.Equal(t, 0, client.upsertCalls, "no provider write when the address is unresolved")
 	require.Equal(t, 0, client.getCalls, "no clobber check when the address is unresolved")
+}
+
+func TestEnable_NamedAddressOnly_PendingNoWrite(t *testing.T) {
+	client := &recDNSClient{}
+	h := newRecHarness(t, "app.example.com", "example.com", "my-lb", "faketest", client)
+	h.applier.addrType = "NamedAddress"
+
+	rec, err := h.svc.Enable(h.domainID, h.projectID, h.userID, DNSRecordInput{HostedZoneID: &h.zoneID})
+	require.NoError(t, err)
+	require.Equal(t, models.DNSRecordStatusPending, rec.Status)
+	require.Equal(t, "waiting for the gateway load-balancer address", rec.StatusMessage)
+	require.Empty(t, rec.ResolvedTarget)
+	require.Equal(t, 0, client.upsertCalls, "no provider write for a named address")
 }
 
 func TestEnable_ForeignRecord_ClobberError(t *testing.T) {
