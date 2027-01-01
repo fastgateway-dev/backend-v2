@@ -174,6 +174,12 @@ type DomainPolicyReader interface {
 	GetDomainEnvoyExtensionPolicy(domainID uuid.UUID) (*models.EnvoyExtensionPolicy, error)
 }
 
+// DomainEntrypointServiceInterface defines the public methods of
+// DomainEntrypointService
+type DomainEntrypointServiceInterface interface {
+	Entrypoint(ctx context.Context, projectID, domainID uuid.UUID) (*services.DomainEntrypoint, error)
+}
+
 // DomainServiceInterface defines the public methods of DomainService
 type DomainServiceInterface interface {
 	Create(projectID uuid.UUID, input *services.CreateDomainInput, createdBy uuid.UUID) (*models.Domain, error)
