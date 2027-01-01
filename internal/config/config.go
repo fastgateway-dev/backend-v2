@@ -126,8 +126,10 @@ func Load() (*Config, error) {
 	cfg.AdminEmail = getEnv("ADMIN_EMAIL", "admin@fastgateway.local")
 
 	// WAF (coraza-proxy-wasm)
-	cfg.WAFImage = getEnv("WAF_IMAGE", "ghcr.io/corazawaf/coraza-proxy-wasm")
-	cfg.WAFTag = getEnv("WAF_TAG", "0.6.0")
+	// Unset means the built-in image that fits the cluster's Envoy Gateway
+	// version; see routeplan.WAFConfig.
+	cfg.WAFImage = getEnv("WAF_IMAGE", "")
+	cfg.WAFTag = getEnv("WAF_TAG", "")
 	cfg.WAFSHA256 = getEnv("WAF_SHA256", "") // Optional, for pinning
 
 	// AI (optional)

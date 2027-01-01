@@ -252,6 +252,7 @@ func NewRouteService(deps RouteServiceDeps) *RouteService {
 		clientHeaderRepo:     deps.ClientHeaderRepo,
 		k8sAPIKeys:           deps.K8sAPIKeys,
 		wafConfig:            deps.WafConfig,
+		capabilities:         deps.Capabilities,
 		idgen:                svc.idgen,
 	}
 	svc.query = &routeQuery{

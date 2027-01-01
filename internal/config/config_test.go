@@ -78,8 +78,8 @@ func TestLoad_AllDefaults(t *testing.T) {
 	assert.Equal(t, "admin@fastgateway.local", cfg.AdminEmail)
 
 	// WAF defaults
-	assert.Equal(t, "ghcr.io/corazawaf/coraza-proxy-wasm", cfg.WAFImage)
-	assert.Equal(t, "0.6.0", cfg.WAFTag)
+	assert.Empty(t, cfg.WAFImage)
+	assert.Empty(t, cfg.WAFTag)
 	assert.Empty(t, cfg.WAFSHA256)
 
 	// Control plane / cert distributor defaults

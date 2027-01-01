@@ -20,6 +20,7 @@ type ApprovalService struct {
 	routeRepo    repository.RouteRepositoryInterface
 	domainRepo   repository.DomainRepositoryInterface
 	wafConfig    routeplan.WAFConfig
+	capabilities l4VersionResolver
 
 	// streams resolves an L4 route's Stream; l4Manifests renders its
 	// TCPRoute/UDPRoute and BackendTrafficPolicy. Both are required.
@@ -48,6 +49,7 @@ type ApprovalServiceDeps struct {
 	RouteRepo    repository.RouteRepositoryInterface
 	DomainRepo   repository.DomainRepositoryInterface
 	WafConfig    routeplan.WAFConfig
+	Capabilities l4VersionResolver
 
 	// Approvals owns approval planning and traversal. The engine calls back
 	// into the entity services as Completers, so main.go builds the engine
@@ -116,6 +118,7 @@ func NewApprovalService(deps ApprovalServiceDeps) *ApprovalService {
 		routeRepo:    deps.RouteRepo,
 		domainRepo:   deps.DomainRepo,
 		wafConfig:    deps.WafConfig,
+		capabilities: deps.Capabilities,
 		engine:       deps.Approvals,
 		streams:      deps.Streams,
 		l4Manifests:  deps.L4Manifests,
@@ -401,7 +404,7 @@ func (s *ApprovalService) GetDiff(id uuid.UUID) (*ApprovalDiffResult, error) {
 			}
 		}
 
-		return routeplan.GenerateEnvoyExtensionPolicyYAMLFromSnapshot(tempRoute, domain, extPolicy, wafPolicy, s.wafConfig)
+		return routeplan.GenerateEnvoyExtensionPolicyYAMLFromSnapshot(tempRoute, domain, extPolicy, wafPolicy, wafConfigFor(s.capabilities, domain.ProjectID, s.wafConfig))
 	}
 
 	// Parse config snapshot and previous config from json.RawMessage

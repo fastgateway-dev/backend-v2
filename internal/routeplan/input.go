@@ -15,6 +15,10 @@ import (
 const (
 	defaultWAFImage = "ghcr.io/corazawaf/coraza-proxy-wasm"
 	defaultWAFTag   = "0.6.0"
+
+	// The build made with standard Go; see capabilities.CapWAFGoBuild.
+	goBuildWAFImage = "ghcr.io/zufardhiyaulhaq/coraza-proxy-wasm"
+	goBuildWAFTag   = "1.1.0"
 )
 
 // WAFConfig is the coraza-proxy-wasm image the WAF EnvoyExtensionPolicy points
@@ -23,6 +27,16 @@ const (
 type WAFConfig struct {
 	Image string
 	Tag   string
+}
+
+// ForCluster picks the built-in image for a cluster: the standard Go build when
+// its Envoy can run it, the TinyGo one otherwise. An image or tag set by the
+// operator always wins.
+func (c WAFConfig) ForCluster(goBuild bool) WAFConfig {
+	if goBuild && c == (WAFConfig{}) {
+		return WAFConfig{Image: goBuildWAFImage, Tag: goBuildWAFTag}
+	}
+	return c
 }
 
 // ImageURL renders the image reference used in the EnvoyExtensionPolicy,

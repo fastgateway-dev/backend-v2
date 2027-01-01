@@ -21,6 +21,7 @@ type routeAssembler struct {
 	clientHeaderRepo     repository.ClientHeaderRepositoryInterface
 	k8sAPIKeys           APIKeySecretApplier
 	wafConfig            routeplan.WAFConfig
+	capabilities         l4VersionResolver
 	idgen                func() uuid.UUID
 }
 
