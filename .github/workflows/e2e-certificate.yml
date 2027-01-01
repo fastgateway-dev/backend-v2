@@ -65,7 +65,7 @@ jobs:
       # switch is required across the matrix (unlike e2e.yml's L4 suite).
       GATEWAY_API_VERSION: ${{ inputs.gateway-api-version || '1.6.1' }}
       ENVOY_GATEWAY_VERSION: ${{ inputs.envoy-gateway-version || '1.10.1' }}
-      CERT_MANAGER_VERSION: "v1.16.2"
+      CERT_MANAGER_VERSION: "v1.22.0"
     steps:
       - uses: actions/checkout@v4
 
@@ -139,14 +139,17 @@ jobs:
       # Certificates, CertificateRequests). It must be
       # Ready before the backend starts, since the backend's certdist
       # controller and certificate services talk to these CRDs from the
-      # very first reconcile.
+      # very first reconcile. ML-DSA private keys are behind a feature gate
+      # that both the controller and the webhook need.
       - name: Install cert-manager (Helm)
         run: |
           helm repo add jetstack https://charts.jetstack.io
           helm repo update
           helm install cert-manager jetstack/cert-manager \
             --namespace cert-manager --create-namespace \
-            --set installCRDs=true \
+            --set crds.enabled=true \
+            --set featureGates=MLDSAPrivateKeys=true \
+            --set webhook.featureGates=MLDSAPrivateKeys=true \
             --version "${CERT_MANAGER_VERSION}"
           kubectl -n cert-manager rollout status deploy/cert-manager --timeout=180s
           kubectl -n cert-manager rollout status deploy/cert-manager-webhook --timeout=180s

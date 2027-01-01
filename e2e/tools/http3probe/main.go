@@ -21,7 +21,10 @@ import (
 type result struct {
 	Connected bool   `json:"connected"`
 	Curve     string `json:"curve"`
-	Error     string `json:"error"`
+	// LeafKeyAlgorithm is the public key algorithm of the certificate the
+	// server presented, e.g. "RSA" or "ML-DSA". The certificate is not verified.
+	LeafKeyAlgorithm string `json:"leafKeyAlgorithm"`
+	Error            string `json:"error"`
 }
 
 func main() {
@@ -45,11 +48,9 @@ func main() {
 		usageError(fmt.Sprintf("unknown curve %q", *curve))
 	}
 
-	var res result
-	if negotiated, err := probe(*addr, *sni, id, *timeout); err != nil {
-		res.Error = err.Error()
-	} else {
-		res.Connected, res.Curve = true, negotiated
+	res, err := probe(*addr, *sni, id, *timeout)
+	if err != nil {
+		res = result{Error: err.Error()}
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(res); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -62,22 +63,25 @@ func usageError(msg string) {
 	os.Exit(2)
 }
 
-// probe returns the curve the handshake negotiated.
-func probe(addr, sni string, id tls.CurveID, timeout time.Duration) (string, error) {
-
+// probe returns what the handshake negotiated.
+func probe(addr, sni string, id tls.CurveID, timeout time.Duration) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	conn, err := quic.DialAddr(ctx, addr, &tls.Config{
-		InsecureSkipVerify: true, // only the key exchange is under test
+		InsecureSkipVerify: true, // trust is not under test
 		ServerName:         sni,
 		NextProtos:         []string{"h3"},
 		CurvePreferences:   []tls.CurveID{id},
 	}, &quic.Config{HandshakeIdleTimeout: timeout})
 	if err != nil {
-		return "", err
+		return result{}, err
 	}
-	negotiated := conn.ConnectionState().TLS.CurveID
+	state := conn.ConnectionState().TLS
+	res := result{Connected: true, Curve: state.CurveID.String()}
+	if len(state.PeerCertificates) > 0 {
+		res.LeafKeyAlgorithm = state.PeerCertificates[0].PublicKeyAlgorithm.String()
+	}
 	_ = conn.CloseWithError(0, "")
-	return negotiated.String(), nil
+	return res, nil
 }

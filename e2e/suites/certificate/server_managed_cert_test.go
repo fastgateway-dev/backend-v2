@@ -87,11 +87,27 @@ func pollUntil(t *testing.T, ctx context.Context, timeout time.Duration, what st
 // which only this Tier 1 happy-path flow needs so far.
 func createSelfSignedCAIssuer(t *testing.T, ctx context.Context, name string) string {
 	t.Helper()
+	return createSelfSignedCAIssuerWithKey(t, ctx, name, "e2e Test CA", "", 0, nil)
+}
+
+// createSelfSignedCAIssuerWithKey is createSelfSignedCAIssuer with the CA's
+// common name and key spec chosen by the caller; an empty keyAlgorithm and a
+// zero keySize leave the server's defaults. onCreated, when not nil, runs as
+// soon as the issuer exists, before the readiness poll, so a caller can
+// register cleanup that also covers an issuer that never becomes ready.
+func createSelfSignedCAIssuerWithKey(t *testing.T, ctx context.Context, name, commonName, keyAlgorithm string, keySize int, onCreated func(issuerID string)) string {
+	t.Helper()
 
 	body := map[string]any{
 		"type":       "self_signed_ca",
 		"name":       name,
-		"commonName": "e2e Test CA",
+		"commonName": commonName,
+	}
+	if keyAlgorithm != "" {
+		body["keyAlgorithm"] = keyAlgorithm
+	}
+	if keySize != 0 {
+		body["keySize"] = keySize
 	}
 	created, err := env.Admin.CreateIssuer(ctx, body)
 	if err != nil {
@@ -99,6 +115,9 @@ func createSelfSignedCAIssuer(t *testing.T, ctx context.Context, name string) st
 	}
 	if created.ID == "" {
 		t.Fatalf("create self-signed CA issuer %q: response had no id", name)
+	}
+	if onCreated != nil {
+		onCreated(created.ID)
 	}
 
 	var lastStatus, lastMessage string
