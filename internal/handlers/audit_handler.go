@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +20,10 @@ import (
 const (
 	defaultAuditLimit = 20
 	maxAuditLimit     = 100
+	// Far past any real log, and small enough that the offset cannot overflow.
+	maxAuditPage = math.MaxInt32
+	// A hundred years. Postgres cannot subtract a few million days from now.
+	maxAuditCleanupDays = 36500
 )
 
 // AuditHandler handles audit log endpoints
@@ -27,6 +33,9 @@ type AuditHandler struct {
 
 // NewAuditHandler creates a new audit handler
 func NewAuditHandler(auditService AuditServiceInterface) *AuditHandler {
+	if auditService == nil {
+		panic("handlers.NewAuditHandler: missing required dependency: AuditService")
+	}
 	return &AuditHandler{
 		auditService: auditService,
 	}
@@ -106,15 +115,18 @@ func auditFilters(c *gin.Context) (resourceType, action string, userID *uuid.UUI
 
 // auditPaging reads the page and the page size, and keeps both in bounds.
 func auditPaging(c *gin.Context) (page, limit int) {
-	page, err := strconv.Atoi(c.Query("page"))
-	if err != nil || page < 1 {
-		page = 1
+	page = min(positiveQuery(c, "page", 1), maxAuditPage)
+	return page, min(positiveQuery(c, "limit", defaultAuditLimit), maxAuditLimit)
+}
+
+// positiveQuery reads a number of at least 1, or gives fallback. A number too
+// large for an int is still a large number, so Atoi's largest int stands.
+func positiveQuery(c *gin.Context, name string, fallback int) int {
+	n, err := strconv.Atoi(c.Query(name))
+	if (err != nil && !errors.Is(err, strconv.ErrRange)) || n < 1 {
+		return fallback
 	}
-	limit, err = strconv.Atoi(c.Query("limit"))
-	if err != nil || limit < 1 {
-		limit = defaultAuditLimit
-	}
-	return page, min(limit, maxAuditLimit)
+	return n
 }
 
 // csvText keeps a spreadsheet from running a cell as a formula. It is for the
@@ -182,7 +194,7 @@ func writeAuditCSV(c *gin.Context, export func(resourceType, action string, user
 		}
 
 		writer.Write([]string{
-			entry.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			entry.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			csvText(entry.Username),
 			csvText(entry.Action),
 			csvText(entry.ResourceType),
@@ -208,6 +220,11 @@ func (h *AuditHandler) cleanUp(c *gin.Context, projectID *uuid.UUID, cleanup fun
 
 	if req.Days < 1 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "days must be at least 1"})
+		return
+	}
+
+	if req.Days > maxAuditCleanupDays {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("days must be at most %d", maxAuditCleanupDays)})
 		return
 	}
 

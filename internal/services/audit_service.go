@@ -15,6 +15,9 @@ type AuditService struct {
 
 // NewAuditService creates a new audit service
 func NewAuditService(auditRepo repository.AuditLogRepositoryInterface) *AuditService {
+	if auditRepo == nil {
+		panic("services.NewAuditService: missing required dependency: AuditLogRepository")
+	}
 	return &AuditService{
 		auditRepo: auditRepo,
 	}

@@ -33,3 +33,8 @@ func TestAuditService_System(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), deleted)
 }
+
+func TestNewAuditService_PanicsWithoutItsRepository(t *testing.T) {
+	assert.PanicsWithValue(t, "services.NewAuditService: missing required dependency: AuditLogRepository",
+		func() { services.NewAuditService(nil) })
+}

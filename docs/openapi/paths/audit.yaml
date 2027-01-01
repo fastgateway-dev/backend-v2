@@ -2,7 +2,9 @@ audit:
   get:
     tags: [Audit]
     summary: List audit logs
-    description: Requires audit.view permission, Owner, or Project Admin role.
+    description: >
+      Requires audit.view permission, Owner, or Project Admin role.
+      A page above 2147483647 is cut to it, and a limit above 100 to 100.
     operationId: listAuditLogs
     security:
       - bearerAuth: []
@@ -148,7 +150,7 @@ audit-cleanup:
             schema:
               $ref: '../schemas/audit.yaml#/AuditCleanupResponse'
       '400':
-        description: Invalid request (days must be >= 1)
+        description: Invalid request (days must be from 1 to 36500)
         content:
           application/json:
             schema:
@@ -164,6 +166,7 @@ system-audit:
       Lists the entries that belong to no project: sign-ins, changes to the
       sign-in settings, other system-wide actions and the entries of deleted
       projects. Owner only.
+      A page above 2147483647 is cut to it, and a limit above 100 to 100.
     operationId: listSystemAuditLogs
     security:
       - bearerAuth: []
@@ -265,7 +268,7 @@ system-audit-cleanup:
             schema:
               $ref: '../schemas/audit.yaml#/AuditCleanupResponse'
       '400':
-        description: Invalid request (days must be >= 1)
+        description: Invalid request (days must be from 1 to 36500)
         content:
           application/json:
             schema:

@@ -48,7 +48,8 @@ AuditCleanupRequest:
     days:
       type: integer
       minimum: 1
-      description: Delete audit logs older than this many days
+      maximum: 36500
+      description: Delete audit logs older than this many days, at most 36500
       example: 90
 
 AuditCleanupResponse:

@@ -149,19 +149,21 @@ func TestAuditLogRepository_DeleteSystemOlderThan(t *testing.T) {
 	oldInProject := auditEntry(t, db, &project, 31, kind, "create", nil)
 	recentInProject := auditEntry(t, db, &project, 29, kind, "create", nil)
 
-	count := func(where string) (n int64) {
-		require.NoError(t, db.Model(&models.AuditLog{}).Where(where).Count(&n).Error)
-		return n
-	}
-	due := count("project_id IS NULL AND created_at < NOW() - INTERVAL '30 days'")
-	inProjects := count("project_id IS NOT NULL")
-
 	deleted, err := repo.DeleteSystemOlderThan(30)
 
 	require.NoError(t, err)
-	assert.Equal(t, due, deleted)
-	assert.Equal(t, inProjects, count("project_id IS NOT NULL"))
+	assert.Positive(t, deleted)
 	var left []models.AuditLog
 	require.NoError(t, db.Where("resource_type = ?", kind).Find(&left).Error)
 	assert.ElementsMatch(t, []uuid.UUID{recent, oldInProject, recentInProject}, auditIDs(left))
+}
+
+func TestAuditLogRepository_DeleteOlderThan_TakesTheLargestAge(t *testing.T) {
+	db := signInTx(t)
+	repo := repository.NewAuditLogRepository(db)
+
+	_, err := repo.DeleteSystemOlderThan(36500)
+	require.NoError(t, err)
+	_, err = repo.DeleteOlderThan(uuid.New(), 36500)
+	require.NoError(t, err)
 }

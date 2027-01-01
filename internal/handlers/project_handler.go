@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -192,9 +193,10 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	// Audit log
-	h.auditService.LogAction(
-		&id,
+	// Audit log. The project is gone, so the entry cannot carry its ID: it goes
+	// to the system log.
+	err = h.auditService.LogAction(
+		nil,
 		user,
 		"delete",
 		"project",
@@ -204,6 +206,9 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 		c.ClientIP(),
 		c.Request.UserAgent(),
 	)
+	if err != nil {
+		log.Printf("Failed to write the delete audit entry of project %s: %v", id, err)
+	}
 
 	c.Status(http.StatusNoContent)
 }

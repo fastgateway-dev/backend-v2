@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,7 +72,11 @@ func TestAuditHandler_List_BoundsThePage(t *testing.T) {
 		{"?page=0", 1, 20},
 		{"?page=-2", 1, 20},
 		{"?page=abc", 1, 20},
-		{"?page=99999999999999999999", 1, 20},
+		{"?page=99999999999999999999", math.MaxInt32, 20},
+		{"?page=-99999999999999999999", 1, 20},
+		{"?page=9223372036854775807", math.MaxInt32, 20},
+		{"?page=2147483647", math.MaxInt32, 20},
+		{"?limit=99999999999999999999", 1, 100},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			audit := mocks.NewMockAuditService(t)
@@ -142,5 +148,41 @@ func TestAuditHandler_Cleanup_IsRecordedInTheLogItCleaned(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The Z in a timestamp says UTC, and the database answers in its own zone.
+func TestAuditHandler_Export_WritesUTC(t *testing.T) {
+	audit := mocks.NewMockAuditService(t)
+	audit.On("ExportSystem", "", "", (*uuid.UUID)(nil)).Return([]models.AuditLog{
+		{CreatedAt: time.Date(2027, 1, 1, 6, 30, 0, 0, time.FixedZone("WIB", 7*60*60))},
+	}, nil).Once()
+
+	w := serveAudit(handlers.NewAuditHandler(audit).ExportSystem, "GET", "/export", "")
+
+	assert.Contains(t, w.Body.String(), "\n2026-12-31T23:30:00Z,")
+}
+
+// Postgres cannot reach back further than a few million days.
+func TestAuditHandler_Cleanup_BoundsDays(t *testing.T) {
+	audit := mocks.NewMockAuditService(t)
+	h := handlers.NewAuditHandler(audit)
+	projectID := uuid.New()
+	param := gin.Param{Key: "projectId", Value: projectID.String()}
+
+	for _, body := range []string{`{"days":36501}`, `{"days":2147483648}`} {
+		for _, handle := range []gin.HandlerFunc{h.Cleanup, h.CleanupSystem} {
+			w := serveAudit(handle, "DELETE", "/cleanup", body, param)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.JSONEq(t, `{"error":"days must be at most 36500"}`, w.Body.String())
+		}
+	}
+
+	audit.On("CleanupSystemOlderThan", 36500).Return(int64(0), nil).Once()
+	audit.On("CleanupOlderThan", projectID, 36500).Return(int64(0), nil).Once()
+	audit.On("LogAction", mock.Anything, mock.Anything, "delete", "audit_log", mock.Anything,
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Twice()
+	for _, handle := range []gin.HandlerFunc{h.Cleanup, h.CleanupSystem} {
+		assert.Equal(t, http.StatusOK, serveAudit(handle, "DELETE", "/cleanup", `{"days":36500}`, param).Code)
 	}
 }
