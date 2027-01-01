@@ -48,7 +48,7 @@ func loginResponse() *services.LoginResponse {
 func doLogin(t *testing.T, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, anyAudit(nil))
 	mockAuth.On("Login", "admin", "pass123").Return(loginResponse(), nil)
 
 	body, _ := json.Marshal(map[string]string{"username": "admin", "password": "pass123"})
@@ -102,7 +102,7 @@ func TestLogin_CookieSecureFollowsBrowserScheme(t *testing.T) {
 
 func TestRefresh_RotatesCookie(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 	resp := loginResponse()
 	resp.RefreshToken = "refresh-2"
 	mockAuth.On("RefreshToken", mock.Anything, "refresh-1", mock.Anything).Return(resp, nil)
@@ -120,7 +120,7 @@ func TestRefresh_RotatesCookie(t *testing.T) {
 
 func TestRefresh_FailureClearsCookie(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 	mockAuth.On("RefreshToken", mock.Anything, "revoked", mock.Anything).Return(nil, errors.New("token revoked"))
 
 	w := httptest.NewRecorder()
@@ -141,7 +141,7 @@ func TestRefresh_UnavailableKeepsCookie(t *testing.T) {
 	log.SetOutput(&logged)
 	defer log.SetOutput(before)
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 	mockAuth.On("RefreshToken", mock.Anything, "refresh-1", mock.Anything).
 		Return(nil, fmt.Errorf("%w: %w", services.ErrSessionCheckUnavailable, errors.New("connection refused")))
 
@@ -161,7 +161,7 @@ func TestRefresh_UnavailableKeepsCookie(t *testing.T) {
 func TestRefresh_PassesTheRequestOn(t *testing.T) {
 	type contextKey struct{}
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 	ctx := context.WithValue(context.Background(), contextKey{}, "request")
 	mockAuth.On("RefreshToken", ctx, "refresh-1", mock.MatchedBy(func(h http.Header) bool {
 		return h.Get("Teleport-Jwt-Assertion") == "proxy-token"
@@ -180,7 +180,7 @@ func TestRefresh_PassesTheRequestOn(t *testing.T) {
 
 func TestLogout_RevokesSessionsAndClearsCookie(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 	user := &models.User{ID: uuid.New()}
 	mockAuth.On("RevokeSessions", user.ID).Return(nil).Once()
 
@@ -198,7 +198,7 @@ func TestLogout_RevokesSessionsAndClearsCookie(t *testing.T) {
 
 func TestLogout_RevokeFailureIsReported(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 	user := &models.User{ID: uuid.New()}
 	mockAuth.On("RevokeSessions", user.ID).Return(errors.New("db down"))
 
@@ -225,7 +225,7 @@ func doChangePassword(t *testing.T, cookie string, resp *services.LoginResponse,
 	})).Return(resp, err).Once()
 
 	router := gin.New()
-	router.PUT("/api/v1/auth/password", func(c *gin.Context) { c.Set("user", user) }, handlers.NewAuthHandler(mockAuth).ChangePassword)
+	router.PUT("/api/v1/auth/password", func(c *gin.Context) { c.Set("user", user) }, handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService)).ChangePassword)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/auth/password",
 		strings.NewReader(`{"currentPassword":"oldpass12","newPassword":"newpass12"}`)).WithContext(ctx)
 	req.Header.Set("Content-Type", "application/json")

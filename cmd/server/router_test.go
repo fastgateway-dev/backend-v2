@@ -47,6 +47,7 @@ func TestRouteSpecParity(t *testing.T) {
 		AuthMiddleware:            &middleware.AuthMiddleware{},
 		PermChecker:               &middleware.PermissionChecker{},
 		AuthHandler:               &handlers.AuthHandler{},
+		SignInHandler:             &handlers.SignInHandler{},
 		SSOHandler:                &handlers.SSOHandler{},
 		DocsHandler:               &handlers.DocsHandler{},
 		UserHandler:               &handlers.UserHandler{},

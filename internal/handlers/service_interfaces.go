@@ -361,6 +361,11 @@ type RouteVersionServiceInterface interface {
 	Rollback(routeID uuid.UUID, targetVersion int, submittedBy uuid.UUID) (*models.Route, error)
 }
 
+// ProxyJWTServiceInterface defines the public methods of ProxyJWTService
+type ProxyJWTServiceInterface interface {
+	SignIn(ctx context.Context, h http.Header) (*services.ProxySignIn, error)
+}
+
 // SSOServiceInterface defines the public methods of SSOService
 type SSOServiceInterface interface {
 	GetPublicConfig() (*services.SSOPublicConfig, error)
@@ -456,6 +461,7 @@ var _ ProjectServiceInterface = (*services.ProjectService)(nil)
 var _ RouteHandlerService = (*services.RouteService)(nil)
 var _ RouteApprovalReader = (*services.RouteService)(nil)
 var _ RouteVersionServiceInterface = (*services.RouteVersionService)(nil)
+var _ ProxyJWTServiceInterface = (*services.ProxyJWTService)(nil)
 var _ SSOServiceInterface = (*services.SSOService)(nil)
 var _ SystemSettingsServiceInterface = (*services.SystemSettingsService)(nil)
 var _ TeamEmailInviteServiceInterface = (*services.TeamEmailInviteService)(nil)

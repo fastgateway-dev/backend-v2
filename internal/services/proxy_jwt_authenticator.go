@@ -18,6 +18,10 @@ import (
 // person whose session it is.
 var errAnotherPerson = errors.New("the proxy's token names another person")
 
+// errProxyJWTOff is the proxyjwt.ErrNoValidToken of every request while JWT
+// sign-in is off.
+var errProxyJWTOff = fmt.Errorf("%w: JWT sign-in is off", proxyjwt.ErrNoValidToken)
+
 // ProxyTokenVerifier finds the person that a proxy's JWT names.
 // *proxyjwt.Verifier satisfies it.
 type ProxyTokenVerifier interface {
@@ -58,7 +62,7 @@ func (a *ProxyJWTAuthenticator) Identify(ctx context.Context, h http.Header) (*p
 		return nil, nil, fmt.Errorf("read the sign-in settings: %w", err)
 	}
 	if err != nil || !cfg.JWTEnabled {
-		return nil, nil, fmt.Errorf("%w: JWT sign-in is off", proxyjwt.ErrNoValidToken)
+		return nil, nil, errProxyJWTOff
 	}
 
 	stored, err := a.repo.ListJWTProviders()

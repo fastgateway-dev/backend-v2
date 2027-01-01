@@ -11,6 +11,9 @@ SSOPublicConfig:
       type: array
       items:
         type: string
+    proxyJwtEnabled:
+      type: boolean
+      description: Whether people can sign in with the JWT of an access proxy, through `POST /auth/proxy-jwt`
 
 SSOConfig:
   type: object

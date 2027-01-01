@@ -124,10 +124,12 @@ func main() {
 		Settings:      systemSettingsService,
 		ProxySessions: proxyAuthenticator,
 	})
+	signInAccounts := services.NewSignInAccounts(userRepo, teamRepo, emailInviteRepo)
+	proxyJWTService := services.NewProxyJWTService(proxyAuthenticator, signInAccounts, authService)
 	ssoService := services.NewSSOService(services.SSOServiceDeps{
 		SSOConfigRepo: ssoConfigRepo,
 		UserRepo:      userRepo,
-		Accounts:      services.NewSignInAccounts(userRepo, teamRepo, emailInviteRepo),
+		Accounts:      signInAccounts,
 		Config:        cfg,
 		Tokens:        authService,
 		Settings:      systemSettingsService,
@@ -298,7 +300,8 @@ func main() {
 	permChecker := middleware.NewPermissionChecker(projectRepo, teamRepo)
 
 	// Initialize handlers
-	authHandler := handlers.NewAuthHandler(authService)
+	authHandler := handlers.NewAuthHandler(authService, auditService)
+	signInHandler := handlers.NewSignInHandler(proxyJWTService, auditService)
 	userHandler := handlers.NewUserHandler(userService, auditService)
 	projectHandler := handlers.NewProjectHandler(projectService, auditService, k8sService, capabilityService)
 	metricsService := services.NewMetricsService(projectRepo, routeRepo, domainRepo, cfg)
@@ -493,7 +496,7 @@ func main() {
 	if len(cfg.CORSAllowedOrigins) > 0 {
 		frontendURL = cfg.CORSAllowedOrigins[0]
 	}
-	ssoHandler := handlers.NewSSOHandler(ssoService, systemSettingsService, frontendURL)
+	ssoHandler := handlers.NewSSOHandler(ssoService, systemSettingsService, auditService, frontendURL)
 
 	// Initialize AI handler
 	aiHandler := handlers.NewAIHandler(aiService, approvalService, domainService)
@@ -512,6 +515,7 @@ func main() {
 		AuthMiddleware:            authMiddleware,
 		PermChecker:               permChecker,
 		AuthHandler:               authHandler,
+		SignInHandler:             signInHandler,
 		SSOHandler:                ssoHandler,
 		DocsHandler:               docsHandler,
 		UserHandler:               userHandler,
@@ -587,6 +591,7 @@ type RouterDeps struct {
 	PermChecker    *middleware.PermissionChecker
 
 	AuthHandler               *handlers.AuthHandler
+	SignInHandler             *handlers.SignInHandler
 	SSOHandler                *handlers.SSOHandler
 	DocsHandler               *handlers.DocsHandler
 	UserHandler               *handlers.UserHandler
@@ -646,6 +651,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 		auth := v1.Group("/auth")
 		{
 			auth.POST("/login", deps.AuthHandler.Login)
+			auth.POST("/proxy-jwt", deps.SignInHandler.ProxyJWT)
 			auth.POST("/refresh", deps.AuthHandler.RefreshToken)
 
 			// SSO routes (public - no auth required)

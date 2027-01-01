@@ -27,6 +27,9 @@ type SSOPublicConfig struct {
 	ProviderName   string   `json:"providerName"`
 	ForceSSO       bool     `json:"forceSSO"`
 	AllowedDomains []string `json:"allowedDomains"`
+	// ProxyJWTEnabled says only that JWT sign-in is on. This is public, so it
+	// names no provider, issuer or header.
+	ProxyJWTEnabled bool `json:"proxyJwtEnabled"`
 }
 
 // SSOConfigInput is the input for updating SSO config
@@ -47,6 +50,10 @@ type SSOCallbackResult struct {
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
 	IsNewUser    bool   `json:"isNewUser"`
+
+	// For the audit log.
+	User         *models.User `json:"-"`
+	ProviderName string       `json:"-"`
 }
 
 // ssoState represents an in-memory OAuth2 state entry with expiry
@@ -165,6 +172,8 @@ func (s *SSOService) GetPublicConfig() (*SSOPublicConfig, error) {
 		ProviderName:   cfg.ProviderName,
 		ForceSSO:       cfg.ForceSSO,
 		AllowedDomains: cfg.AllowedDomains,
+
+		ProxyJWTEnabled: cfg.JWTEnabled,
 	}, nil
 }
 
@@ -391,6 +400,8 @@ func (s *SSOService) HandleCallback(ctx context.Context, code, state, callbackUR
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		IsNewUser:    isNew,
+		User:         user,
+		ProviderName: cfg.ProviderName,
 	}, nil
 }
 

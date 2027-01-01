@@ -21,7 +21,7 @@ import (
 
 func TestAuthHandler_Login_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, anyAudit(nil))
 
 	resp := &services.LoginResponse{
 		AccessToken:  "token123",
@@ -47,7 +47,7 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 
 func TestAuthHandler_Login_WrongCredentials(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	mockAuth.On("Login", "admin", "wrong").Return(nil, errors.New("invalid credentials"))
 
@@ -65,7 +65,7 @@ func TestAuthHandler_Login_WrongCredentials(t *testing.T) {
 
 func TestAuthHandler_GetCurrentUser_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin", Email: "admin@test.com", Role: "owner", IsActive: true}
 
@@ -84,7 +84,7 @@ func TestAuthHandler_GetCurrentUser_Success(t *testing.T) {
 
 func TestAuthHandler_CreateAPIToken_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	token := &models.APIToken{ID: uuid.New(), Name: "my-token", UserID: user.ID}
@@ -108,7 +108,7 @@ func TestAuthHandler_CreateAPIToken_Success(t *testing.T) {
 
 func TestAuthHandler_ChangePassword_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("ChangePassword", mock.Anything, user.ID, "oldpass12", "newpass12", "", mock.Anything).Return(&services.LoginResponse{AccessToken: "a", RefreshToken: "r", RefreshExpiresAt: time.Now().Add(time.Hour)}, nil)
@@ -128,7 +128,7 @@ func TestAuthHandler_ChangePassword_Success(t *testing.T) {
 
 func TestAuthHandler_ListAPITokens_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	tokens := []models.APIToken{
@@ -153,7 +153,7 @@ func TestAuthHandler_ListAPITokens_Success(t *testing.T) {
 
 func TestAuthHandler_RevokeAPIToken_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	tokenID := uuid.New()
@@ -175,7 +175,7 @@ func TestAuthHandler_RevokeAPIToken_Success(t *testing.T) {
 
 func TestAuthHandler_Logout_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("RevokeSessions", user.ID).Return(nil).Once()
@@ -196,7 +196,7 @@ func TestAuthHandler_Logout_Success(t *testing.T) {
 
 func TestAuthHandler_RefreshToken_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	resp := &services.LoginResponse{
 		AccessToken:  "new-token",
@@ -218,7 +218,7 @@ func TestAuthHandler_RefreshToken_Success(t *testing.T) {
 
 func TestAuthHandler_ChangePassword_BadBody(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 
@@ -237,7 +237,7 @@ func TestAuthHandler_ChangePassword_BadBody(t *testing.T) {
 
 func TestAuthHandler_GetAPITokenCapabilities_Success(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("CountAPITokens", user.ID).Return(int64(3), nil)
@@ -260,7 +260,7 @@ func TestAuthHandler_GetAPITokenCapabilities_Success(t *testing.T) {
 
 func TestAuthHandler_GetAPITokenCapabilities_NoUser(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -274,7 +274,7 @@ func TestAuthHandler_GetAPITokenCapabilities_NoUser(t *testing.T) {
 
 func TestAuthHandler_Login_BadBody(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	// Missing password field
 	body, _ := json.Marshal(map[string]string{"username": "admin"})
@@ -290,7 +290,7 @@ func TestAuthHandler_Login_BadBody(t *testing.T) {
 
 func TestAuthHandler_RefreshToken_InvalidToken(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	mockAuth.On("RefreshToken", mock.Anything, "bad-token", mock.Anything).Return(nil, errors.New("invalid or expired refresh token"))
 
@@ -307,7 +307,7 @@ func TestAuthHandler_RefreshToken_InvalidToken(t *testing.T) {
 
 func TestAuthHandler_RefreshToken_NoCookieIgnoresBodyToken(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	// A refresh token in the body is no longer read: only the cookie counts.
 	body, _ := json.Marshal(map[string]string{"refreshToken": "body-token"})
@@ -324,7 +324,7 @@ func TestAuthHandler_RefreshToken_NoCookieIgnoresBodyToken(t *testing.T) {
 
 func TestAuthHandler_GetCurrentUser_NoUser(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -338,7 +338,7 @@ func TestAuthHandler_GetCurrentUser_NoUser(t *testing.T) {
 
 func TestAuthHandler_CreateAPIToken_NoUser(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	body, _ := json.Marshal(map[string]string{"name": "my-token"})
 	w := httptest.NewRecorder()
@@ -354,7 +354,7 @@ func TestAuthHandler_CreateAPIToken_NoUser(t *testing.T) {
 
 func TestAuthHandler_CreateAPIToken_BadBody(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 
@@ -373,7 +373,7 @@ func TestAuthHandler_CreateAPIToken_BadBody(t *testing.T) {
 
 func TestAuthHandler_CreateAPIToken_ServiceError(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("CreateAPIToken", user.ID, "my-token", mock.Anything).Return(nil, "", errors.New("internal error"))
@@ -393,7 +393,7 @@ func TestAuthHandler_CreateAPIToken_ServiceError(t *testing.T) {
 
 func TestAuthHandler_CreateAPIToken_MaxTokensError(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("CreateAPIToken", user.ID, "my-token", mock.Anything).Return(nil, "", errors.New("maximum number of API tokens reached"))
@@ -413,7 +413,7 @@ func TestAuthHandler_CreateAPIToken_MaxTokensError(t *testing.T) {
 
 func TestAuthHandler_RevokeAPIToken_InvalidID(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 
@@ -432,7 +432,7 @@ func TestAuthHandler_RevokeAPIToken_InvalidID(t *testing.T) {
 
 func TestAuthHandler_RevokeAPIToken_NoUser(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	router := gin.New()
 	router.DELETE("/auth/api-tokens/:tokenId", func(c *gin.Context) {
@@ -449,7 +449,7 @@ func TestAuthHandler_RevokeAPIToken_NoUser(t *testing.T) {
 
 func TestAuthHandler_RevokeAPIToken_ServiceError(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	tokenID := uuid.New()
@@ -471,7 +471,7 @@ func TestAuthHandler_RevokeAPIToken_ServiceError(t *testing.T) {
 
 func TestAuthHandler_ChangePassword_WrongOldPassword(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("ChangePassword", mock.Anything, user.ID, "wrongpass", "newpass12", "", mock.Anything).Return(nil, errors.New("current password is incorrect"))
@@ -491,7 +491,7 @@ func TestAuthHandler_ChangePassword_WrongOldPassword(t *testing.T) {
 
 func TestAuthHandler_ChangePassword_NoUser(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	body, _ := json.Marshal(map[string]string{"currentPassword": "oldpass12", "newPassword": "newpass12"})
 	w := httptest.NewRecorder()
@@ -507,7 +507,7 @@ func TestAuthHandler_ChangePassword_NoUser(t *testing.T) {
 
 func TestAuthHandler_ListAPITokens_NoUser(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -521,7 +521,7 @@ func TestAuthHandler_ListAPITokens_NoUser(t *testing.T) {
 
 func TestAuthHandler_GetAPITokenCapabilities_CountError(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("CountAPITokens", user.ID).Return(int64(0), errors.New("db error"))
@@ -543,7 +543,7 @@ func TestAuthHandler_GetAPITokenCapabilities_CountError(t *testing.T) {
 
 func TestAuthHandler_ListAPITokens_ServiceError(t *testing.T) {
 	mockAuth := new(mocks.MockAuthService)
-	h := handlers.NewAuthHandler(mockAuth)
+	h := handlers.NewAuthHandler(mockAuth, new(mocks.MockAuditService))
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
 	mockAuth.On("ListAPITokens", user.ID).Return([]models.APIToken{}, errors.New("db error"))

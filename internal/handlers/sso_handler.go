@@ -14,14 +14,16 @@ import (
 type SSOHandler struct {
 	ssoService      SSOServiceInterface
 	settingsService SystemSettingsServiceInterface
+	auditService    AuditServiceInterface
 	frontendURL     string // fallback if settings service unavailable
 }
 
 // NewSSOHandler creates a new SSO handler
-func NewSSOHandler(ssoService SSOServiceInterface, settingsService SystemSettingsServiceInterface, frontendURL string) *SSOHandler {
+func NewSSOHandler(ssoService SSOServiceInterface, settingsService SystemSettingsServiceInterface, auditService AuditServiceInterface, frontendURL string) *SSOHandler {
 	return &SSOHandler{
 		ssoService:      ssoService,
 		settingsService: settingsService,
+		auditService:    auditService,
 		frontendURL:     frontendURL,
 	}
 }
@@ -112,6 +114,8 @@ func (h *SSOHandler) Callback(c *gin.Context) {
 		c.Redirect(http.StatusFound, redirectURL)
 		return
 	}
+
+	auditSignIn(c, h.auditService, signInEvent{User: result.User, Method: "oidc", Provider: result.ProviderName, Created: result.IsNewUser})
 
 	// Tokens never go in the URL, where they would land in browser history,
 	// proxy logs and Referer headers. The refresh token goes in its HttpOnly

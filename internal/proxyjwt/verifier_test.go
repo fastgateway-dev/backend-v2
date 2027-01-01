@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -401,6 +402,33 @@ func TestVerify_SharesOneKeySetPerURL(t *testing.T) {
 		require.NoError(t, receive(t, result, "a verification"))
 	}
 	assert.EqualValues(t, 1, server.requests.Load())
+}
+
+// ErrNoToken means that no provider's header is there at all.
+func TestVerify_NoToken(t *testing.T) {
+	server := newJWKSServer(t, newTestKey(t, jose.ES256, "key-1"))
+	v, _ := newTestVerifier(server)
+	first, second := testProvider(server), testProvider(server)
+	second.Label, second.Header = "Second", "X-Second-Jwt"
+	both := []Provider{first, second}
+
+	for name, tt := range map[string]struct {
+		header http.Header
+		ps     []Provider
+		absent bool
+	}{
+		"no providers":                     {headers(testHeader, "token"), nil, true},
+		"no headers":                       {headers(), both, true},
+		"another header":                   {headers("X-Other", "token"), both, true},
+		"the first provider's header":      {headers(testHeader, "token"), both, false},
+		"the second provider's header":     {headers("X-Second-Jwt", "token"), both, false},
+		"a header that is there but empty": {headers(testHeader, ""), both, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := requireRefused(t, v, tt.header, tt.ps, ErrNoValidToken)
+			require.Equal(t, tt.absent, errors.Is(err, ErrNoToken), err.Error())
+		})
+	}
 }
 
 func TestVerify_ErrorNamesCheckNotToken(t *testing.T) {

@@ -1,7 +1,9 @@
 package services_test
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/fastgateway-dev/backend-v2/internal/config"
@@ -104,7 +106,24 @@ func TestSSOService_GetPublicConfig_NoConfig(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, result.Enabled)
+	assert.False(t, result.ProxyJWTEnabled)
 	mockSSORepo.AssertExpectations(t)
+}
+
+func TestSSOService_GetPublicConfig_ProxyJWT(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		// ListJWTProviders is not set up: the public config never reads them.
+		svc, repo, _, _, _ := newTestSSOService()
+		repo.On("Get").Return(&models.SSOConfig{JWTEnabled: enabled}, nil)
+
+		result, err := svc.GetPublicConfig()
+
+		require.NoError(t, err)
+		body, err := json.Marshal(result)
+		require.NoError(t, err)
+		assert.JSONEq(t, fmt.Sprintf(
+			`{"enabled":false,"providerName":"","forceSSO":false,"allowedDomains":null,"proxyJwtEnabled":%t}`, enabled), string(body))
+	}
 }
 
 func TestSSOService_ShouldForceSSO_OwnerExempt(t *testing.T) {

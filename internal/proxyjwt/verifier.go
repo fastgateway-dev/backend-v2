@@ -24,6 +24,10 @@ import (
 // keys were not the problem; see ErrKeysUnavailable.
 var ErrNoValidToken = errors.New("no valid proxy token")
 
+// ErrNoToken is the ErrNoValidToken of a request without any provider's header,
+// such as a plain visit. Its text is the same.
+var ErrNoToken = fmt.Errorf("%w", ErrNoValidToken)
+
 // Provider is an access proxy whose JWTs are accepted. Every field is required.
 type Provider struct {
 	Label      string // names the provider in errors and in Identity
@@ -96,18 +100,22 @@ func NewVerifier(opts ...Option) *Verifier {
 
 // Verify returns the identity from the first provider, in the order of ps, that
 // accepts a token in h. The error is ErrKeysUnavailable when a token could not
-// be checked for lack of its issuer's keys, and ErrNoValidToken otherwise. Its
-// text has each provider's label and failed check, and nothing from a token.
+// be checked for lack of its issuer's keys, and ErrNoValidToken otherwise, which
+// is ErrNoToken when h has no provider's header. Its text has each provider's
+// label and failed check, and nothing from a token.
 func (v *Verifier) Verify(ctx context.Context, h http.Header, ps []Provider) (*Identity, error) {
-	refusal := ErrNoValidToken
+	refusal := ErrNoToken
 	var reasons []string
 	for _, p := range ps {
 		result := v.checkToken(ctx, h, p, func() *keySet { return v.keySetFor(p.JWKSURL) })
 		if result.check == checkOK {
 			return &Identity{Email: result.email, Provider: p.Label}, nil
 		}
-		if result.check == checkKeysUnavailable {
+		switch {
+		case result.check == checkKeysUnavailable:
 			refusal = ErrKeysUnavailable
+		case result.check != checkNoHeader && refusal == ErrNoToken:
+			refusal = ErrNoValidToken
 		}
 		reasons = append(reasons, p.Label+": "+result.check)
 	}

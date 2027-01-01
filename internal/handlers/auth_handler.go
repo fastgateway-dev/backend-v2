@@ -15,13 +15,15 @@ import (
 
 // AuthHandler handles authentication endpoints
 type AuthHandler struct {
-	authService AuthServiceInterface
+	authService  AuthServiceInterface
+	auditService AuditServiceInterface
 }
 
 // NewAuthHandler creates a new auth handler
-func NewAuthHandler(authService AuthServiceInterface) *AuthHandler {
+func NewAuthHandler(authService AuthServiceInterface, auditService AuditServiceInterface) *AuthHandler {
 	return &AuthHandler{
-		authService: authService,
+		authService:  authService,
+		auditService: auditService,
 	}
 }
 
@@ -57,6 +59,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	auditSignIn(c, h.auditService, signInEvent{User: response.User, Method: "password"})
 	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
 	c.JSON(http.StatusOK, response)
 }

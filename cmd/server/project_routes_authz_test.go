@@ -70,6 +70,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		AuthMiddleware:            middleware.NewAuthMiddleware(authService),
 		PermChecker:               middleware.NewPermissionChecker(projectRepo, teamRepo),
 		AuthHandler:               &handlers.AuthHandler{},
+		SignInHandler:             &handlers.SignInHandler{},
 		SSOHandler:                &handlers.SSOHandler{},
 		DocsHandler:               &handlers.DocsHandler{},
 		UserHandler:               &handlers.UserHandler{},

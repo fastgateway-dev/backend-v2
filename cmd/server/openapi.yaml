@@ -141,6 +141,48 @@ paths:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /auth/proxy-jwt:
+    post:
+      tags:
+        - Auth
+      summary: Sign in with the JWT of an access proxy
+      description: |
+        Exchanges the signed JWT that an access proxy added to the request for a
+        session. Takes no body: the JWT is read from the headers in the sign-in
+        settings. Answers like `/auth/login`, with the refresh token only in the
+        `fg_refresh` cookie. Each refresh of this session needs a valid JWT for
+        the same person. A failure neither sets nor clears the cookie.
+      operationId: proxyJwtSignIn
+      responses:
+        '200':
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The `fg_refresh` refresh-token cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: The request has no valid JWT, or JWT sign-in is off
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The JWT is valid, but the sign-in policy or the account refuses the person; the error says why
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The sign-in could not be checked, for example because the proxy's keys are unavailable; try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/logout:
     post:
       tags:
@@ -174,6 +216,8 @@ paths:
         cookie. Takes no body; a refresh token sent any other way is ignored.
         Fails with 401, and clears the cookie, when the token is missing,
         invalid, expired, or revoked by a logout or password change.
+        A session that started with `/auth/proxy-jwt` also needs a valid proxy
+        JWT for the same person on this request, and otherwise ends the same way.
       operationId: refreshToken
       parameters:
         - name: fg_refresh
@@ -195,6 +239,12 @@ paths:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: The session could not be checked and may still be valid; the cookie is kept, try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/me:
     get:
       tags:
@@ -266,9 +316,13 @@ paths:
         - Auth
       summary: Change password for current user
       description: |
-        Ends every other session of the user, on every device. This session
-        continues: the response carries a new access token and rotates the
-        `fg_refresh` cookie.
+        Ends every session of the user, on every device. Only the session of a
+        valid `fg_refresh` cookie on this request continues: the response carries
+        a new access token and rotates the cookie. Without one, the password
+        changes and the answer is 204.
+        A session that started with `/auth/proxy-jwt` also needs a valid proxy
+        JWT for the same person on this request.
+        The password is changed only when the answer is 200 or 204.
       operationId: changePassword
       security:
         - bearerAuth: []
@@ -280,7 +334,12 @@ paths:
               $ref: '#/components/schemas/ChangePasswordRequest'
       responses:
         '200':
-          description: Password changed successfully
+          description: Password changed, and this session continues
+          headers:
+            Set-Cookie:
+              description: The rotated `fg_refresh` cookie.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -294,6 +353,8 @@ paths:
                   expiresAt:
                     type: string
                     format: date-time
+        '204':
+          description: Password changed, but the request had no valid session cookie; sign in again
         '400':
           description: Invalid request (wrong current password or weak new password)
           content:
@@ -301,7 +362,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: |
+            Not signed in, the proxy no longer confirms this session, or the
+            account changed meanwhile. In the last two cases the cookie is cleared.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Saving the password failed; the cookie is kept, try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The proxy session could not be checked; the cookie is kept, try again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/tokens/capabilities:
     get:
       tags:
@@ -6445,7 +6524,7 @@ components:
           type: boolean
         authProvider:
           type: string
-          description: How the user authenticates (e.g., local, sso)
+          description: How the user authenticates (local, oidc, jwt)
         providerSubject:
           type: string
           nullable: true
@@ -11946,6 +12025,9 @@ components:
           type: array
           items:
             type: string
+        proxyJwtEnabled:
+          type: boolean
+          description: Whether people can sign in with the JWT of an access proxy, through `POST /auth/proxy-jwt`
     SSOConfig:
       type: object
       properties:

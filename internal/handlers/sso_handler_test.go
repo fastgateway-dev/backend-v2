@@ -22,7 +22,7 @@ import (
 func TestSSOHandler_GetPublicConfig_Success(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	config := &services.SSOPublicConfig{
 		Enabled:      true,
@@ -47,7 +47,7 @@ func TestSSOHandler_GetPublicConfig_Success(t *testing.T) {
 func TestSSOHandler_GetPublicConfig_Error(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSSO.On("GetPublicConfig").Return(nil, errors.New("db error"))
 
@@ -64,7 +64,7 @@ func TestSSOHandler_GetPublicConfig_Error(t *testing.T) {
 func TestSSOHandler_GetConfig_Success(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	config := &models.SSOConfig{
 		ID:           uuid.New(),
@@ -87,7 +87,7 @@ func TestSSOHandler_GetConfig_Success(t *testing.T) {
 func TestSSOHandler_GetConfig_Error(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSSO.On("GetConfig").Return(nil, errors.New("forbidden"))
 
@@ -104,7 +104,7 @@ func TestSSOHandler_GetConfig_Error(t *testing.T) {
 func TestSSOHandler_UpdateConfig_Success(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	input := services.SSOConfigInput{
 		ProviderName: "Okta",
@@ -135,7 +135,7 @@ func TestSSOHandler_UpdateConfig_Success(t *testing.T) {
 func TestSSOHandler_UpdateConfig_InvalidBody(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -150,7 +150,7 @@ func TestSSOHandler_UpdateConfig_InvalidBody(t *testing.T) {
 func TestSSOHandler_UpdateConfig_ServiceError(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSSO.On("UpdateConfig", mock.AnythingOfType("SSOConfigInput")).Return(nil, errors.New("invalid config"))
 
@@ -175,7 +175,7 @@ func TestSSOHandler_UpdateConfig_ServiceError(t *testing.T) {
 func TestSSOHandler_DisableSSO_Success(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSSO.On("DisableSSO").Return(nil)
 
@@ -195,7 +195,7 @@ func TestSSOHandler_DisableSSO_Success(t *testing.T) {
 func TestSSOHandler_DisableSSO_Error(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSSO.On("DisableSSO").Return(errors.New("failed"))
 
@@ -212,7 +212,7 @@ func TestSSOHandler_DisableSSO_Error(t *testing.T) {
 func TestSSOHandler_Authorize_Success(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("")
 	mockSSO.On("GetAuthorizeURL", "http://localhost/api/v1/auth/sso/callback").Return("https://idp.example.com/authorize?client_id=abc", nil)
@@ -235,7 +235,7 @@ func TestSSOHandler_Authorize_Success(t *testing.T) {
 func TestSSOHandler_Authorize_Error(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("")
 	mockSSO.On("GetAuthorizeURL", mock.Anything).Return("", errors.New("SSO not configured"))
@@ -257,7 +257,7 @@ func TestSSOHandler_Authorize_Error(t *testing.T) {
 func TestSSOHandler_Callback_ErrorParam(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("")
 
@@ -277,7 +277,7 @@ func TestSSOHandler_Callback_ErrorParam(t *testing.T) {
 func TestSSOHandler_Callback_MissingCode(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("")
 
@@ -297,13 +297,14 @@ func TestSSOHandler_Callback_MissingCode(t *testing.T) {
 func TestSSOHandler_Callback_Success(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, anyAudit(nil), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("http://localhost:3000")
 	mockSettings.On("GetRefreshTokenExpiry").Return(time.Hour)
 	result := &services.SSOCallbackResult{
 		AccessToken:  "access-token-123",
 		RefreshToken: "refresh-token-456",
+		User:         &models.User{ID: uuid.New()},
 	}
 	mockSSO.On("HandleCallback", mock.Anything, "auth-code", "state-value", "http://localhost:3000/api/v1/auth/sso/callback").Return(result, nil)
 
@@ -338,7 +339,7 @@ func TestSSOHandler_Callback_Success(t *testing.T) {
 func TestSSOHandler_Callback_HandleCallbackError(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("")
 	mockSSO.On("HandleCallback", mock.Anything, "bad-code", "", mock.Anything).Return(nil, errors.New("invalid code"))
@@ -361,7 +362,7 @@ func TestSSOHandler_Callback_HandleCallbackError(t *testing.T) {
 func TestSSOHandler_Authorize_WithBaseURL(t *testing.T) {
 	mockSSO := new(mocks.MockSSOService)
 	mockSettings := new(mocks.MockSystemSettingsService)
-	h := handlers.NewSSOHandler(mockSSO, mockSettings, "http://localhost:3000")
+	h := handlers.NewSSOHandler(mockSSO, mockSettings, new(mocks.MockAuditService), "http://localhost:3000")
 
 	mockSettings.On("GetBaseURL").Return("https://gateway.example.com")
 	mockSSO.On("GetAuthorizeURL", "https://gateway.example.com/api/v1/auth/sso/callback").Return("https://idp.example.com/authorize", nil)

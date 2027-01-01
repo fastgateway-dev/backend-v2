@@ -89,6 +89,8 @@ paths:
   # ============== AUTH ==============
   /auth/login:
     $ref: 'paths/auth.yaml#/login'
+  /auth/proxy-jwt:
+    $ref: 'paths/auth.yaml#/proxy-jwt'
   /auth/logout:
     $ref: 'paths/auth.yaml#/logout'
   /auth/refresh:

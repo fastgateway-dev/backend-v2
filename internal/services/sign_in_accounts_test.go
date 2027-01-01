@@ -447,11 +447,13 @@ func TestHandleCallback_Accounts(t *testing.T) {
 		*linked.ProviderSubject = subject
 		users.On("Update", &linked).Return(nil).Once()
 
-		result, err := signInWithOIDC(t, svc, ssoRepo, register, claims("Ana@example.com"))
+		result, err := signInWithOIDC(t, svc, ssoRepo, models.SSOConfig{AutoRegister: true, ProviderName: "Okta"}, claims("Ana@example.com"))
 
 		require.NoError(t, err)
 		assert.False(t, result.IsNewUser)
 		assert.Equal(t, "access", result.AccessToken)
+		assert.Equal(t, &linked, result.User)
+		assert.Equal(t, "Okta", result.ProviderName)
 		users.AssertExpectations(t)
 	})
 
@@ -468,6 +470,7 @@ func TestHandleCallback_Accounts(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.True(t, result.IsNewUser)
+		assert.Equal(t, "ana@example.com", result.User.Email)
 		users.AssertExpectations(t)
 	})
 
