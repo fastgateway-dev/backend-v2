@@ -40,14 +40,16 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 
 - **Where:** self-signed CA issuers (root CA key) and managed certificates (leaf key, server and client). Not ACME issuers.
 - **What FastGateway sends:** `privateKey.algorithm: MLDSA` and `size` 44, 65 or 87 from a new "Parameter set" choice, default **65** (FastGateway never relies on cert-manager's default of 44). No `encoding` or `signatureAlgorithm`. In CSR key mode (client certificates only) the backend accepts an ML-DSA CSR.
-- **Backend checks:** `keyAlgorithm` is one of `RSA`, `ECDSA`, `MLDSA`; anything else is a 400. For `MLDSA`, `keySize` must be 44, 65 or 87. RSA and ECDSA rules are unchanged.
-- **Go 1.27:** the backend module moves from Go 1.26 to Go 1.27 so its own parsing (CSR check, expiry, CA uploads) handles ML-DSA.
+- **Backend checks (all algorithms):** `keyAlgorithm` is one of `RSA`, `ECDSA`, `MLDSA`; anything else is a 400. Sizes: RSA 2048/3072/4096 (default 2048 for leaf certificates, 4096 for CAs, as today), ECDSA 256/384/521 (default 256), MLDSA 44/65/87 (default 65, for CAs too). This also fixes an existing bug: an ECDSA leaf sent without a size was given 2048. Managed certificates and issuers have no update path, so the checks run at create only.
+- **CSR mode:** the backend reads the key type from the uploaded CSR. An ML-DSA CSR gets the same EG 1.10 check (section 2) and is stored with `keyAlgorithm: MLDSA`.
+- **Go 1.27:** the backend moves from Go 1.26 to Go 1.27 in all five places (`go.mod`, the Dockerfile builder image `golang:1.27-alpine`, `setup-go` in `main.yml`, `e2e.yml`, `e2e-certificate.yml`) so its own parsing (CSR check, expiry, CA uploads) handles ML-DSA. The Alpine runtime image is unchanged.
+- **Export:** allowed. The export dialog says *"ML-DSA keys are exported in the seed-only PKCS#8 form."*
 - **cert-manager not ready:** FastGateway can't read cert-manager's feature gates. With the gate off or cert-manager older than 1.22, the webhook rejects the Certificate, and FastGateway shows the certificate as failed with cert-manager's message, as it does for any failed issuance. Help text on the form: *"Needs cert-manager 1.22 or later with the MLDSAPrivateKeys feature gate on."*
 
 ## 2. Where ML-DSA can be used, and the version check
 
 - **Capability:** `mldsaCertificates`, on for EG ≥ 1.10, exposed to the frontend, off when the version is unknown.
-- **Managed certificates (project level):** creating one with `MLDSA` on a project whose cluster lacks the capability returns 400 `ML-DSA certificates need Envoy Gateway 1.10 or later.` It uses the shared gate check from the EG 1.10 work: only a new or changed value is rejected. The UI greys ML-DSA out with the usual version note.
+- **Managed certificates (project level):** creating one with `MLDSA` on a project whose cluster lacks the capability returns 400 `ML-DSA certificates need Envoy Gateway 1.10 or later.` It uses the shared gate check from the EG 1.10 work: only a new or changed value is rejected (in practice only at create, since certificates can't be edited). The check runs when the request is submitted, not again on approval. The UI greys ML-DSA out with the usual version note.
 - **Self-signed CA issuers (admin level):** no version check, since issuers belong to no single project. An ML-DSA issuer shows *"Only projects on Envoy Gateway 1.10 or later can use certificates from this CA."* Granting it to a project on an older version works, with the same warning.
 - **Serving and trusting:** server certificates are distributed and attached to the Gateway listener as today. The domain mTLS CA upload and client attachments accept an ML-DSA CA certificate once the backend is on Go 1.27.
 - **Classical leaf under an ML-DSA CA on EG 1.7–1.9:** not blocked, not tested, documented as unsupported. Cost if wrong: the domain fails to load the certificate and Envoy Gateway's status reports it.
@@ -60,7 +62,7 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
   `mldsa65, mldsa44, mldsa87, ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha512`.
   That is ML-DSA followed by BoringSSL's default classical verify list (without SHA-1). When off, nothing is written and Envoy keeps its defaults; existing domains render byte for byte as before.
 - **Checks:**
-  - without mTLS: 400 `ML-DSA client certificates need mutual TLS to be on.`
+  - newly set to true while mTLS is off: 400 `ML-DSA client certificates need mutual TLS to be on.` A stored `true` with mTLS off saves; the builder renders the list only when mTLS is on. The page sends `false` when mTLS is turned off, and shows the switch only while mTLS is on.
   - capability `mldsaCertificates`, same new-or-changed rule as section 2;
   - with a stored custom `tls.signatureAlgorithms`: 400 `Remove the custom signature algorithms to use ML-DSA client certificates: they would replace them.`
 - **Settings page:** a switch in the mTLS section under Enable mTLS, `Accept ML-DSA client certificates (experimental)`, help text *"Lets clients authenticate with ML-DSA certificates, in addition to RSA and ECDSA. The CA that signs them must be one of this domain's client CAs. Needs Envoy Gateway 1.10 or later."* Greyed out with the version note below EG 1.10 or when unknown. Disabled with `This domain sets its own signature algorithms.` when a custom list is stored; the page keeps the stored list. The domain detail page shows the setting when on.
@@ -75,15 +77,17 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 - Go 1.27 parsing: ML-DSA CSR accepted, expiry read from an ML-DSA certificate, ML-DSA CA upload accepted.
 
 **E2E (certificate suite)**
-- cert-manager v1.16.2 → v1.22.0 with `MLDSAPrivateKeys=true` on controller and webhook.
+- cert-manager v1.16.2 → v1.22.0 with `MLDSAPrivateKeys=true` on controller and webhook, on all four EG arms. If cert-manager 1.22 doesn't support the kind node's Kubernetes 1.35.8, the plan flags it.
 - EG 1.10.1:
   1. ML-DSA-65 self-signed CA and ML-DSA-65 server certificate on a domain; a Go 1.27 client that trusts only that CA connects and sees an ML-DSA-65 leaf (in TLS 1.3 that also proves Envoy signed with ML-DSA).
   2. ML-DSA client certificate with mTLS on that CA and the switch on → 200. Switch off → handshake fails. A classical client certificate still works with the switch on.
+  3. HTTP/3 probe: a quic-go client (Go 1.27) connects over HTTP/3 to a domain with an ML-DSA server certificate and records the result. If it fails, the settings page warns that HTTP/3 doesn't work with ML-DSA certificates; the combination isn't blocked.
 - EG 1.7–1.9: creating an ML-DSA certificate returns the 400.
+- CSR mode: unit tests only (CSR parsing, the EG 1.10 check, stored algorithm).
 
 **Frontend:** helper tests for the algorithm/size options and the switch payload; a page test for the switch's disabled states; the verify gate.
 
-**Docs (at release):** site certificates page (ML-DSA, the cert-manager 1.22 gate, browser support, EG version support), site mTLS page (the switch), release notes (the ML-DSA option; the Go 1.27 move for anyone building the backend).
+**Docs (at release):** site certificates page (ML-DSA, the cert-manager 1.22 gate, browser support, EG version support, renewals failing if the gate is later turned off, FIPS Envoy builds rejecting ML-DSA), site mTLS page (the switch), release notes (the ML-DSA option; key sizes now validated for every algorithm; the Go 1.27 move for anyone building the backend).
 
 ## Order of work
 
@@ -105,3 +109,13 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 10. mTLS ML-DSA acceptance is a switch (`mtls.acceptMLDSAClientCertificates`) that renders a fixed list, not a free-text field and not always on.
 11. The switch and a custom `signatureAlgorithms` can't both be set.
 12. Ships in v0.8.0 with the ECDH curves work (v0.7.0 was cut before it).
+13. Key sizes are validated for RSA, ECDSA and MLDSA, with per-algorithm defaults (fixes the ECDSA 2048 default).
+14. Go 1.27 in all five places, in the same PR.
+15. cert-manager v1.22.0 with the ML-DSA gate on, on every e2e arm.
+16. HTTP/3 with an ML-DSA server certificate is probed on EG 1.10; a failure becomes a warning, not a block.
+17. The version check runs at submit, not again on approval.
+18. ML-DSA CSRs get the same check and are stored as `MLDSA`; CSR mode has unit tests only.
+19. ML-DSA CAs also default to 65.
+20. Export is allowed, with a seed-only PKCS#8 note.
+21. Gate-off renewals and FIPS Envoy are docs notes, not detection code.
+22. The mTLS switch shows only while mTLS is on; turning mTLS off sends `false`; only a newly set `true` without mTLS is rejected, and the list renders only with mTLS on.
