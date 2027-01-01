@@ -39,6 +39,9 @@ type WasmExtensionPolicyConfig struct {
 	RootID string
 	Code   WasmCodeSourcePolicyConfig
 	Config *string
+
+	// VMSharingScope requires Envoy Gateway 1.10 or later; left out when empty.
+	VMSharingScope string `json:"VMSharingScope,omitempty"`
 }
 
 // WasmCodeSourcePolicyConfig represents Wasm code source
@@ -140,6 +143,9 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 			}
 			if wasm.RootID != "" {
 				wasmMap["rootID"] = wasm.RootID
+			}
+			if wasm.VMSharingScope != "" {
+				wasmMap["vmSharingScope"] = wasm.VMSharingScope
 			}
 			if wasm.Config != nil {
 				// Parse the JSON config string and set it directly as an object

@@ -29,6 +29,12 @@ func (WafPolicy) TableName() string {
 	return "waf_policies"
 }
 
+// Values of WafPolicyConfig.VMSharingScope. They are Envoy Gateway's own names.
+const (
+	WasmVMSharingPolicy    = "Policy"    // each route has its own Wasm VM; the default
+	WasmVMSharingNamespace = "Namespace" // routes that set it share a VM within a Kubernetes namespace
+)
+
 // WafPolicyConfig holds WAF configuration using coraza-proxy-wasm
 type WafPolicyConfig struct {
 	Mode             string   `json:"mode"`                       // "block" or "detect"
@@ -37,6 +43,12 @@ type WafPolicyConfig struct {
 	ParanoiaLevel    *int     `json:"paranoiaLevel,omitempty"`    // 1-4, default: 1
 	DisabledRuleIDs  []int    `json:"disabledRuleIDs,omitempty"`  // rule IDs to skip
 	CustomDirectives []string `json:"customDirectives,omitempty"` // raw SecRule directives
+
+	// VMSharingScope says which routes share the Wasm VM that runs the WAF.
+	// Empty means WasmVMSharingPolicy. WasmVMSharingNamespace requires Envoy
+	// Gateway 1.10 or later. Each route keeps its own rules, but when a shared
+	// VM crashes, all of its routes fail.
+	VMSharingScope string `json:"vmSharingScope,omitempty"`
 }
 
 // Value implements the driver.Valuer interface
@@ -85,5 +97,17 @@ func (c *WafPolicyConfig) Validate() error {
 			return fmt.Errorf("anomalyThreshold must be at least 1, got %d", *c.AnomalyThreshold)
 		}
 	}
-	return nil
+	return ValidateVMSharingScope(c.VMSharingScope)
+}
+
+// ErrInvalidVMSharingScope rejects an unknown VMSharingScope.
+var ErrInvalidVMSharingScope = fmt.Errorf("vmSharingScope must be %q or %q", WasmVMSharingPolicy, WasmVMSharingNamespace)
+
+// ValidateVMSharingScope checks a WafPolicyConfig.VMSharingScope.
+func ValidateVMSharingScope(scope string) error {
+	switch scope {
+	case "", WasmVMSharingPolicy, WasmVMSharingNamespace:
+		return nil
+	}
+	return ErrInvalidVMSharingScope
 }

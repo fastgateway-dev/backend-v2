@@ -148,6 +148,7 @@ type WafPolicyInput struct {
 	ParanoiaLevel    *int     `json:"paranoiaLevel,omitempty"`
 	DisabledRuleIDs  []int    `json:"disabledRuleIDs,omitempty"`
 	CustomDirectives []string `json:"customDirectives,omitempty"`
+	VMSharingScope   string   `json:"vmSharingScope,omitempty"`
 }
 
 // convertPathTypeToGatewayAPI converts frontend path types to Gateway API path types

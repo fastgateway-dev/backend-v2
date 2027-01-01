@@ -63,6 +63,7 @@ func TestGetCapabilities_EG110Keys(t *testing.T) {
 		"retryAfterToggleAvailable":   "rateLimitRetryAfterToggle",
 		"corsOriginRegexAvailable":    "corsOriginRegex",
 		"udpClientIPRulesAvailable":   "udpClientIPRules",
+		"wasmVMSharingAvailable":      "wasmVMSharing",
 		"envoyGatewayVersionKnown":    "",
 	}
 	// Turn on one source at a time so a crossed mapping cannot pass.

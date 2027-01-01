@@ -15,6 +15,7 @@ const (
 	CapRetryAfterToggle      = "rateLimitRetryAfterToggle"
 	CapCORSOriginRegex       = "corsOriginRegex"
 	CapUDPClientIPRules      = "udpClientIPRules"
+	CapWasmVMSharing         = "wasmVMSharing"
 	CapEG110StrictValidation = "eg110StrictValidation"
 )
 
@@ -75,6 +76,7 @@ var Registry = []Capability{
 	eg110(CapRetryAfterToggle, true),
 	eg110(CapCORSOriginRegex, true),
 	eg110(CapUDPClientIPRules, true),
+	eg110(CapWasmVMSharing, true),
 	eg110(CapEG110StrictValidation, false),
 }
 

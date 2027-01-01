@@ -7105,6 +7105,9 @@ components:
         udpClientIPRulesAvailable:
           type: boolean
           description: Whether client IP rules on UDP are available (Envoy Gateway 1.10+)
+        wasmVMSharingAvailable:
+          type: boolean
+          description: Whether WAF routes can share a Wasm VM (Envoy Gateway 1.10+)
         envoyGatewayVersionKnown:
           type: boolean
           description: Whether the Envoy Gateway version was detected; when false, the 1.10 features are reported as unavailable
@@ -12098,6 +12101,13 @@ components:
           items:
             type: string
           description: Raw SecRule directives (advanced escape hatch)
+        vmSharingScope:
+          type: string
+          enum:
+            - Policy
+            - Namespace
+          default: Policy
+          description: Which routes share the Wasm VM that runs the WAF. Policy gives each route its own VM. With Namespace, all WAF routes in the same Kubernetes namespace that also set it share one VM per Envoy worker. This uses less memory, and each route keeps its own rules, but if the shared VM crashes, all of its routes fail. Setting Namespace requires Envoy Gateway 1.10 or later.
     WafPolicy:
       type: object
       description: WAF policy for a route

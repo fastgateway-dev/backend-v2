@@ -348,6 +348,7 @@ func (h *ProjectHandler) GetCapabilities(c *gin.Context) {
 		"retryAfterToggleAvailable":   caps[capabilities.CapRetryAfterToggle],
 		"corsOriginRegexAvailable":    caps[capabilities.CapCORSOriginRegex],
 		"udpClientIPRulesAvailable":   caps[capabilities.CapUDPClientIPRules],
+		"wasmVMSharingAvailable":      caps[capabilities.CapWasmVMSharing],
 		"envoyGatewayVersionKnown":    h.capabilities.VersionKnown(c.Request.Context(), projectID),
 	})
 }
