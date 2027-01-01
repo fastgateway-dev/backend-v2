@@ -40,6 +40,8 @@ type projectRouteFixture struct {
 	projectRepo    *mocks.MockProjectRepository
 	teamRepo       *mocks.MockTeamRepository
 	projectService *mocks.MockProjectService
+	user           *models.User
+	auditHandler   *handlers.AuditHandler
 }
 
 func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
@@ -107,6 +109,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	return &projectRouteFixture{
 		router: setupRouter(deps), token: token, projectID: uuid.New(),
 		projectRepo: projectRepo, teamRepo: teamRepo, projectService: projectService,
+		user: user, auditHandler: deps.AuditHandler,
 	}
 }
 

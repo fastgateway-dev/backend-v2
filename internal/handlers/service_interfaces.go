@@ -44,6 +44,9 @@ type AuditServiceInterface interface {
 	ListByProjectID(projectID uuid.UUID, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
 	ExportByProjectID(projectID uuid.UUID, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
 	CleanupOlderThan(projectID uuid.UUID, days int) (int64, error)
+	ListSystem(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
+	ExportSystem(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
+	CleanupSystemOlderThan(days int) (int64, error)
 }
 
 // AuthServiceInterface defines the public methods of AuthService

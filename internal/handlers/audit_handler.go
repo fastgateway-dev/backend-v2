@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -24,26 +25,82 @@ func NewAuditHandler(auditService AuditServiceInterface) *AuditHandler {
 
 // List lists audit logs for a project
 func (h *AuditHandler) List(c *gin.Context) {
-	projectID, err := uuid.Parse(c.Param("projectId"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+	projectID, ok := auditProjectID(c)
+	if !ok {
 		return
 	}
 
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
-	resourceType := c.Query("resourceType")
-	action := c.Query("action")
+	writeAuditList(c, func(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error) {
+		return h.auditService.ListByProjectID(projectID, page, limit, resourceType, action, userID)
+	})
+}
 
-	var userID *uuid.UUID
-	if userIDStr := c.Query("userId"); userIDStr != "" {
-		id, err := uuid.Parse(userIDStr)
-		if err == nil {
-			userID = &id
-		}
+// ListSystem lists the audit logs that have no project
+func (h *AuditHandler) ListSystem(c *gin.Context) {
+	writeAuditList(c, h.auditService.ListSystem)
+}
+
+// Export exports audit logs as CSV
+func (h *AuditHandler) Export(c *gin.Context) {
+	projectID, ok := auditProjectID(c)
+	if !ok {
+		return
 	}
 
-	logs, total, err := h.auditService.ListByProjectID(projectID, page, limit, resourceType, action, userID)
+	writeAuditCSV(c, func(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error) {
+		return h.auditService.ExportByProjectID(projectID, resourceType, action, userID)
+	})
+}
+
+// ExportSystem exports the audit logs that have no project as CSV
+func (h *AuditHandler) ExportSystem(c *gin.Context) {
+	writeAuditCSV(c, h.auditService.ExportSystem)
+}
+
+// Cleanup deletes audit logs older than the specified number of days
+func (h *AuditHandler) Cleanup(c *gin.Context) {
+	projectID, ok := auditProjectID(c)
+	if !ok {
+		return
+	}
+
+	cleanUpAudit(c, func(days int) (int64, error) {
+		return h.auditService.CleanupOlderThan(projectID, days)
+	})
+}
+
+// CleanupSystem deletes audit logs without a project that are older than the
+// specified number of days
+func (h *AuditHandler) CleanupSystem(c *gin.Context) {
+	cleanUpAudit(c, h.auditService.CleanupSystemOlderThan)
+}
+
+// The helpers below are shared by the project and the system audit log, so that
+// both take the same parameters and give the same answers.
+
+func auditProjectID(c *gin.Context) (uuid.UUID, bool) {
+	projectID, err := uuid.Parse(c.Param("projectId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
+		return uuid.Nil, false
+	}
+	return projectID, true
+}
+
+// auditFilters reads the filters. A userId that is not a UUID is ignored.
+func auditFilters(c *gin.Context) (resourceType, action string, userID *uuid.UUID) {
+	if id, err := uuid.Parse(c.Query("userId")); err == nil {
+		userID = &id
+	}
+	return c.Query("resourceType"), c.Query("action"), userID
+}
+
+func writeAuditList(c *gin.Context, list func(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	resourceType, action, userID := auditFilters(c)
+
+	logs, total, err := list(page, limit, resourceType, action, userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -60,26 +117,10 @@ func (h *AuditHandler) List(c *gin.Context) {
 	})
 }
 
-// Export exports audit logs as CSV
-func (h *AuditHandler) Export(c *gin.Context) {
-	projectID, err := uuid.Parse(c.Param("projectId"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
-		return
-	}
+func writeAuditCSV(c *gin.Context, export func(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)) {
+	resourceType, action, userID := auditFilters(c)
 
-	resourceType := c.Query("resourceType")
-	action := c.Query("action")
-
-	var userID *uuid.UUID
-	if userIDStr := c.Query("userId"); userIDStr != "" {
-		id, err := uuid.Parse(userIDStr)
-		if err == nil {
-			userID = &id
-		}
-	}
-
-	logs, err := h.auditService.ExportByProjectID(projectID, resourceType, action, userID)
+	logs, err := export(resourceType, action, userID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -123,14 +164,7 @@ func (h *AuditHandler) Export(c *gin.Context) {
 	}
 }
 
-// Cleanup deletes audit logs older than the specified number of days
-func (h *AuditHandler) Cleanup(c *gin.Context) {
-	projectID, err := uuid.Parse(c.Param("projectId"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid project ID"})
-		return
-	}
-
+func cleanUpAudit(c *gin.Context, cleanup func(days int) (int64, error)) {
 	var req struct {
 		Days int `json:"days" binding:"required"`
 	}
@@ -144,7 +178,7 @@ func (h *AuditHandler) Cleanup(c *gin.Context) {
 		return
 	}
 
-	deleted, err := h.auditService.CleanupOlderThan(projectID, req.Days)
+	deleted, err := cleanup(req.Days)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

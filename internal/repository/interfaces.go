@@ -53,6 +53,9 @@ type AuditLogRepositoryInterface interface {
 	ListByProjectID(projectID uuid.UUID, page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
 	ExportByProjectID(projectID uuid.UUID, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
 	DeleteOlderThan(projectID uuid.UUID, days int) (int64, error)
+	ListSystem(page, limit int, resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, int64, error)
+	ExportSystem(resourceType, action string, userID *uuid.UUID) ([]models.AuditLog, error)
+	DeleteSystemOlderThan(days int) (int64, error)
 }
 
 // BackendTrafficPolicyRepositoryInterface defines the interface for backend traffic policy repository operations

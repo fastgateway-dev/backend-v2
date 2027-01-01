@@ -151,3 +151,120 @@ audit-cleanup:
               $ref: '../schemas/common.yaml#/Error'
       '403':
         $ref: '../components/responses.yaml#/Forbidden'
+
+system-audit:
+  get:
+    tags: [Audit]
+    summary: List the system audit log
+    description: >
+      Lists the entries that belong to no project: sign-ins, changes to the
+      sign-in settings, other system-wide actions and the entries of deleted
+      projects. Owner only.
+    operationId: listSystemAuditLogs
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/page'
+      - $ref: '../components/parameters.yaml#/limit'
+      - name: resourceType
+        in: query
+        schema:
+          type: string
+      - name: action
+        in: query
+        schema:
+          type: string
+      - name: userId
+        in: query
+        schema:
+          type: string
+          format: uuid
+    responses:
+      '200':
+        description: List of audit logs
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/audit.yaml#/AuditLogList'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+
+system-audit-export:
+  get:
+    tags: [Audit]
+    summary: Export the system audit log as CSV
+    description: >
+      Exports all matching entries that belong to no project. Takes the same
+      filters as the list endpoint but has no pagination. Owner only.
+    operationId: exportSystemAuditLogs
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: resourceType
+        in: query
+        schema:
+          type: string
+      - name: action
+        in: query
+        schema:
+          type: string
+      - name: userId
+        in: query
+        schema:
+          type: string
+          format: uuid
+    responses:
+      '200':
+        description: CSV file download
+        headers:
+          Content-Disposition:
+            schema:
+              type: string
+              example: 'attachment; filename=audit-log.csv'
+        content:
+          text/csv:
+            schema:
+              type: string
+              description: |
+                CSV with columns: Timestamp, Username, Action, Resource Type, Resource Name, Resource ID, IP Address, Details
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+
+system-audit-cleanup:
+  delete:
+    tags: [Audit]
+    summary: Delete old entries of the system audit log
+    description: >
+      Permanently deletes the entries that belong to no project and are older
+      than the specified number of days. Entries of projects are kept. This
+      action cannot be undone. Owner only.
+    operationId: cleanupSystemAuditLogs
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../schemas/audit.yaml#/AuditCleanupRequest'
+    responses:
+      '200':
+        description: Cleanup result
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/audit.yaml#/AuditCleanupResponse'
+      '400':
+        description: Invalid request (days must be >= 1)
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
