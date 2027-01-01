@@ -309,6 +309,9 @@ func main() {
 	metricsService := services.NewMetricsService(projectRepo, routeRepo, domainRepo, cfg)
 	metricsService.SetStreamRepo(streamRepo)
 	metricsHandler := handlers.NewMetricsHandler(metricsService)
+	logsHandler := handlers.NewLogsHandler(
+		services.NewLogsService(projectRepo, routeRepo, domainRepo, domainTemplateRepo, clientAttachmentRepo, cfg),
+		permChecker, auditService)
 	topologyService := services.NewTopologyService(
 		domainRepo,
 		routeRepo,
@@ -528,6 +531,7 @@ func main() {
 		AIHandler:                 aiHandler,
 		ProjectHandler:            projectHandler,
 		MetricsHandler:            metricsHandler,
+		LogsHandler:               logsHandler,
 		ProjectVersionHandler:     projectVersionHandler,
 		PermissionHandler:         permissionHandler,
 		PresetHandler:             presetHandler,
@@ -604,6 +608,7 @@ type RouterDeps struct {
 	AIHandler                 *handlers.AIHandler
 	ProjectHandler            *handlers.ProjectHandler
 	MetricsHandler            *handlers.MetricsHandler
+	LogsHandler               *handlers.LogsHandler
 	ProjectVersionHandler     *handlers.ProjectVersionHandler
 	PermissionHandler         *handlers.PermissionHandler
 	PresetHandler             *handlers.PresetHandler
@@ -896,6 +901,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 				projects.DELETE("/:projectId", deps.PermChecker.RequireAdminAccess(), deps.ProjectHandler.Delete)
 				projects.POST("/:projectId/test-connection", deps.PermChecker.RequireAdminAccess(), deps.ProjectHandler.TestConnection)
 				projects.POST("/:projectId/metrics/test-connection", deps.PermChecker.RequireAdminAccess(), deps.MetricsHandler.TestConnection)
+				projects.POST("/:projectId/logs/test-connection", deps.PermChecker.RequireAdminAccess(), deps.LogsHandler.TestConnection)
 				projects.GET("/:projectId/capabilities", deps.PermChecker.RequireProjectAccess(), deps.ProjectHandler.GetCapabilities)
 				projects.GET("/:projectId/versions", deps.PermChecker.RequireProjectAccess(), deps.ProjectVersionHandler.Get)
 				projects.POST("/:projectId/versions/refresh", deps.PermChecker.RequireProjectAccess(), deps.ProjectVersionHandler.Refresh)
@@ -1050,6 +1056,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 					domains.DELETE("/:domainId/settings/mtls/ca/:caId", deps.DomainHandler.RemoveDomainMTLSCA) // Permission check in handler
 					domains.GET("/:domainId/yamls", deps.DomainHandler.GetYAMLs)
 					domains.GET("/:domainId/metrics", deps.MetricsHandler.GetDomainMetrics)
+					domains.GET("/:domainId/logs", deps.LogsHandler.GetDomainLogs)
 					domains.GET("/:domainId/topology", deps.TopologyHandler.GetDomainTopology)
 					domains.POST("/:domainId/import/openapi", deps.OpenAPIImportHandler.Import)
 					domains.POST("/:domainId/settings/preview", deps.DomainHandler.PreviewSettingsChanges)
@@ -1180,6 +1187,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Project-scoped single-route metrics (domain is derived from the route internally).
 				projects.GET("/:projectId/routes/:routeId/metrics", deps.PermChecker.RequireProjectAccess(), deps.MetricsHandler.GetRouteMetrics)
+				projects.GET("/:projectId/routes/:routeId/logs", deps.PermChecker.RequireProjectAccess(), deps.LogsHandler.GetRouteLogs)
 
 				// Project-scoped topology aggregator (read-only).
 				projects.GET("/:projectId/topology", deps.PermChecker.RequireProjectAccess(), deps.TopologyHandler.GetProjectTopology)

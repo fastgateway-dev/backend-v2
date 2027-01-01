@@ -58,6 +58,7 @@ func TestRouteSpecParity(t *testing.T) {
 		AIHandler:                 &handlers.AIHandler{},
 		ProjectHandler:            &handlers.ProjectHandler{},
 		MetricsHandler:            &handlers.MetricsHandler{},
+		LogsHandler:               &handlers.LogsHandler{},
 		ProjectVersionHandler:     &handlers.ProjectVersionHandler{},
 		PermissionHandler:         &handlers.PermissionHandler{},
 		PresetHandler:             &handlers.PresetHandler{},

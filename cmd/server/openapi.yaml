@@ -41,6 +41,8 @@ tags:
     description: Kubernetes resource discovery
   - name: Metrics
     description: Route and domain observability metrics (Prometheus-backed)
+  - name: Logs
+    description: Access logs of routes and domains, read from Grafana Loki or VictoriaLogs
   - name: System Settings
     description: Global system settings (owner only)
   - name: Topology
@@ -1949,6 +1951,26 @@ paths:
                 $ref: '#/components/schemas/TestConnectionResult'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /projects/{projectId}/logs/test-connection:
+    post:
+      tags:
+        - Logs
+      summary: Test the project's log system settings
+      description: Looks for readable Envoy access logs of the last hour. Owner or project admin.
+      operationId: testLogsConnection
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+      responses:
+        '200':
+          description: Test result (ok is false on failure; see error for details)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogsTestResult'
         '403':
           $ref: '#/components/responses/Forbidden'
   /projects/{projectId}/capabilities:
@@ -3885,6 +3907,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /projects/{projectId}/domains/{domainId}/logs:
+    get:
+      tags:
+        - Logs
+      summary: Get recent requests for a domain
+      description: |
+        Like the logs of a route, for every request to the domain's hostname,
+        including those that matched no route. Requests to routes that FastGateway
+        doesn't know in this domain, such as deleted ones, are left out.
+      operationId: getDomainLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+        - $ref: '#/components/parameters/domainId'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/start'
+        - $ref: '#/components/parameters/end'
+        - $ref: '#/components/parameters/status'
+        - $ref: '#/components/parameters/method'
+        - $ref: '#/components/parameters/path'
+        - $ref: '#/components/parameters/requestId'
+        - $ref: '#/components/parameters/cursor'
+        - $ref: '#/components/parameters/reveal'
+      responses:
+        '200':
+          description: A page of up to 100 requests. `configured` is false when the project has no log system.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogsResult'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+        '504':
+          $ref: '#/components/responses/Error'
   /projects/{projectId}/domains/{domainId}/topology:
     get:
       tags:
@@ -4582,6 +4647,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /projects/{projectId}/routes/{routeId}/logs:
+    get:
+      tags:
+        - Logs
+      summary: Get recent requests of an HTTP or gRPC route
+      description: |
+        Reads Envoy's access logs from the project's Loki or VictoriaLogs, newest
+        first, including requests of the route's API key, JWT and mTLS clients.
+        Query string values are hidden unless a project admin sets `reveal`.
+      operationId: getRouteLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+        - $ref: '#/components/parameters/routeId'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/start'
+        - $ref: '#/components/parameters/end'
+        - $ref: '#/components/parameters/status'
+        - $ref: '#/components/parameters/method'
+        - $ref: '#/components/parameters/path'
+        - $ref: '#/components/parameters/requestId'
+        - $ref: '#/components/parameters/cursor'
+        - $ref: '#/components/parameters/reveal'
+      responses:
+        '200':
+          description: A page of up to 100 requests. `configured` is false when the project has no log system.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogsResult'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+        '504':
+          $ref: '#/components/responses/Error'
   /projects/{projectId}/routes:
     get:
       tags:
@@ -6680,6 +6788,70 @@ components:
       schema:
         type: string
         format: uuid
+    range:
+      name: range
+      in: query
+      description: How far to look back. Ignored with `start` and `end`, or `cursor`.
+      schema:
+        type: string
+        enum:
+          - 15m
+          - 1h
+          - 6h
+          - 24h
+          - 7d
+        default: 15m
+    start:
+      name: start
+      in: query
+      description: Start of an exact time range, with `end`. At most 7 days.
+      schema:
+        type: string
+        format: date-time
+    end:
+      name: end
+      in: query
+      schema:
+        type: string
+        format: date-time
+    status:
+      name: status
+      in: query
+      description: A status code such as `503`, or a class such as `5xx`.
+      schema:
+        type: string
+        pattern: ^([1-5]xx|[0-9]{3}|0)$
+    method:
+      name: method
+      in: query
+      schema:
+        type: string
+    path:
+      name: path
+      in: query
+      description: Text the path contains. Can't include `?` unless `reveal` is set.
+      schema:
+        type: string
+        maxLength: 512
+    requestId:
+      name: requestId
+      in: query
+      schema:
+        type: string
+        maxLength: 512
+    cursor:
+      name: cursor
+      in: query
+      description: The `nextCursor` of the page before.
+      schema:
+        type: string
+    reveal:
+      name: reveal
+      in: query
+      description: Show hidden values. Project admins only; each page is recorded in the audit log.
+      schema:
+        type: boolean
+        default: false
     certificateId:
       name: certificateId
       in: path
@@ -6718,6 +6890,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    Error:
+      description: The request is not valid, or the log system did not answer it
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LogsError'
   schemas:
     Error:
       type: object
@@ -7067,6 +7245,40 @@ components:
             minLength: 1
             maxLength: 256
           description: 'Labels added to every metrics query, compared for equality, such as `cluster: prod`. Use it when several clusters share one Prometheus. An update replaces the whole filter; an empty object clears it.'
+        logsType:
+          type: string
+          enum:
+            - ''
+            - loki
+            - victorialogs
+          description: The log system access logs are read from
+        logsEndpointUrl:
+          type: string
+          description: URL of the log system. Empty turns access logs off.
+        logsAuthType:
+          type: string
+          enum:
+            - none
+            - bearer
+            - basic
+        logsUsername:
+          type: string
+        logsTlsSkipVerify:
+          type: boolean
+        logsCaCert:
+          type: string
+          description: Custom CA certificate PEM for the log system
+        logsTenant:
+          type: string
+          description: X-Scope-OrgID for Loki; AccountID or AccountID:ProjectID for VictoriaLogs
+        logsLabelFilters:
+          type: object
+          maxProperties: 10
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 256
+          description: 'Labels (Loki) or fields (VictoriaLogs) added to every log query, such as `cluster: prod`. Loki needs at least one. An update replaces the whole filter.'
     ProjectList:
       type: object
       properties:
@@ -7180,6 +7392,46 @@ components:
             minLength: 1
             maxLength: 256
           description: 'Labels added to every metrics query, compared for equality, such as `cluster: prod`. Use it when several clusters share one Prometheus. An update replaces the whole filter; an empty object clears it.'
+        logsType:
+          type: string
+          enum:
+            - ''
+            - loki
+            - victorialogs
+          description: The log system access logs are read from
+        logsEndpointUrl:
+          type: string
+          description: URL of the log system. Empty turns access logs off.
+        logsAuthType:
+          type: string
+          enum:
+            - none
+            - bearer
+            - basic
+        logsUsername:
+          type: string
+        logsPassword:
+          type: string
+          description: Write-only; encrypted at rest. Required again when logsEndpointUrl changes.
+        logsToken:
+          type: string
+          description: Write-only; encrypted at rest. Required again when logsEndpointUrl changes.
+        logsTlsSkipVerify:
+          type: boolean
+        logsCaCert:
+          type: string
+          description: Custom CA certificate PEM for the log system
+        logsTenant:
+          type: string
+          description: X-Scope-OrgID for Loki; AccountID or AccountID:ProjectID for VictoriaLogs
+        logsLabelFilters:
+          type: object
+          maxProperties: 10
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 256
+          description: 'Labels (Loki) or fields (VictoriaLogs) added to every log query, such as `cluster: prod`. Loki needs at least one. An update replaces the whole filter.'
     ConnectionTestResult:
       type: object
       properties:
@@ -11614,6 +11866,114 @@ components:
           type: number
         bytesOut:
           type: number
+    LogsTestResult:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        error:
+          type: string
+        warning:
+          type: string
+          description: Set when the connection works but the pages would stay empty.
+    LogEntry:
+      type: object
+      required:
+        - time
+        - method
+        - path
+        - status
+        - clientIp
+        - details
+      properties:
+        time:
+          type: string
+          format: date-time
+        method:
+          type: string
+        path:
+          type: string
+          description: With the query string; its values read `***` while they are hidden.
+        status:
+          type: integer
+          description: 0 when the client left before an answer.
+        durationMs:
+          type: number
+        clientIp:
+          type: string
+        reason:
+          type: string
+          description: Why the gateway answered as it did, in plain words.
+        reasonCode:
+          type: string
+          description: Envoy's response flags and response code details.
+        routeId:
+          type: string
+          format: uuid
+        routeName:
+          type: string
+        clientName:
+          type: string
+          description: The API key, JWT or mTLS client that made the request.
+        details:
+          type: object
+          additionalProperties:
+            type: string
+        otherFields:
+          type: object
+          description: Fields a custom log format adds. Only with `reveal`.
+          additionalProperties:
+            type: string
+    LogsResult:
+      type: object
+      required:
+        - configured
+        - entries
+        - valuesHidden
+      properties:
+        configured:
+          type: boolean
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogEntry'
+        nextCursor:
+          type: string
+          description: Pass as `cursor` for older entries. Left out on the last page.
+        valuesHidden:
+          type: boolean
+        setupIssue:
+          type: string
+          enum:
+            - disabled
+            - text_format
+            - opentelemetry_sink
+            - missing_fields
+          description: The setting in the domain's gateway template that keeps its logs from being shown.
+    LogsError:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum:
+            - invalid_request
+            - logs_unavailable
+            - busy
+            - logs_auth
+            - logs_unreachable
+            - logs_timeout
+            - logs_too_large
+            - logs_rejected
+        message:
+          type: string
+        detail:
+          type: string
+          description: The log system's own answer. Only for project admins.
     EffectiveSettings:
       type: object
       description: Resolved settings value for each field (DB override if set, else the env var/config default)

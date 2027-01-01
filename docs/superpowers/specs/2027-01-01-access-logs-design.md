@@ -1,6 +1,6 @@
 # Access logs on route and domain pages
 
-Date: 2027-01-01. Status: draft, under review.
+Date: 2027-01-01. Status: agreed, in progress.
 
 ## Goal
 
@@ -90,8 +90,13 @@ After the query, each entry is checked again. An entry that names a route
 outside the page is dropped. On the domain page, entries of deleted routes are
 therefore not shown.
 
-Known limit: the hostname comes from the caller. Two projects with the same
-hostname in one cluster both see its requests that matched no route.
+An entry without a route name is accepted only if it never reached a backend:
+one that did had a route, and could be anybody's.
+
+Known limits: the hostname comes from the caller, so two projects with the same
+hostname in one cluster both see its requests that matched no route. A wildcard
+domain also sees unmatched requests for a more specific hostname that is another
+domain.
 
 ## Running a query
 
@@ -115,7 +120,9 @@ hostname in one cluster both see its requests that matched no route.
   way adds an audit entry with the page and time range; a path filter is noted
   without its text. API tokens have the rights of their owner.
 - While the values are hidden, the path filter matches only the part
-  before `?`. Otherwise a value could be guessed by searching for it.
+  before `?`, and a filter that contains `?` is refused. Otherwise a value could
+  be guessed letter by letter.
+- If the reveal can't be written to the audit log, nothing is shown.
 - Fields outside the known set, which a custom JSON format can add, are
   shown with **Show values** only.
 - Secrets inside the path itself are not recognised.
@@ -153,11 +160,15 @@ A failed refresh keeps the entries on screen and says they are old.
   filter can't match a hidden value; unknown fields for admins only.
 - **Real systems:** the same cases against a real Loki and a real VictoriaLogs.
 - **Frontend:** filters, paging, each case of the table above.
-- **End to end:** the metrics suite's approach, with a small mock.
+  They run in CI (`logs.yml`) instead of an end-to-end test with a mock, which
+  could not show whether a query is accepted.
 
-To confirm while building, as the documentation does not say: how Loki extracts
-a key such as `:authority`, which value its server allows as the highest limit,
-and what Envoy logs as the reason when the WAF blocks a request.
+Confirmed on Loki 3.5.8 and VictoriaLogs 1.57.0: both extract `:authority`;
+Loki allows 5,000 entries per query by default; one VictoriaLogs query covers
+logs the collector parsed and logs it left as JSON. Loki refuses some patterns
+that contain a backtick, so it is written as `\x60`.
+
+Still open: what Envoy logs as the reason when the WAF blocks a request.
 
 ## Rollout
 

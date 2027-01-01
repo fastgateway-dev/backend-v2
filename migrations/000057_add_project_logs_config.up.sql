@@ -1,0 +1,10 @@
+ALTER TABLE projects ADD COLUMN logs_type VARCHAR(32) NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_endpoint_url VARCHAR(1024) NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_auth_type VARCHAR(32) NOT NULL DEFAULT 'none';
+ALTER TABLE projects ADD COLUMN logs_username VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_password_encrypted TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_token_encrypted TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_tls_skip_verify BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE projects ADD COLUMN logs_ca_cert TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_tenant VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN logs_label_filters JSONB NOT NULL DEFAULT '{}';
