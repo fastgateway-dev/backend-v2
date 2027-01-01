@@ -404,7 +404,7 @@ TLSSettingsConfig:
       type: array
       items:
         type: string
-      description: ECDH curves
+      description: "ECDH key-exchange curves in order of preference. Accepted names: X25519MLKEM768, X25519, P-256, P-384, P-521. Leave unset to use Envoy's default: X25519MLKEM768, X25519, P-256 on Envoy Gateway 1.10 (post-quantum); X25519, P-256 on 1.7–1.9."
     signatureAlgorithms:
       type: array
       items:
