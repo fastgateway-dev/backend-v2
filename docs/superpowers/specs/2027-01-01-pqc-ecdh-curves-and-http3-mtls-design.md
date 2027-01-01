@@ -1,0 +1,158 @@
+# ECDH curves, post-quantum default, and HTTP/3 with mutual TLS
+
+Status: approved design, 2027-01-01. Repos: backend-v2, frontend-v2, fastgateway-site.
+
+## Goal
+
+1. Let a domain set its TLS key-exchange curves (`ecdhCurves`) from the settings page, and keep relying on Envoy's default when it is empty. On Envoy Gateway 1.10 that default is already post-quantum.
+2. Warn when a domain turns on both HTTP/3 and mutual TLS, because Envoy Gateway never serves HTTP/3 for that combination. Block the combination on Envoy Gateway 1.7, where it produces a listener Envoy rejects.
+3. Fix the settings page dropping `ecdhCurves` and `signatureAlgorithms` that were set through the API or an import.
+
+Out of scope: writing a curve list on FastGateway's own initiative (decided against: it would freeze Envoy's default), and working around Envoy Gateway's HTTP/3 + mTLS rule (for example with an EnvoyPatchPolicy).
+
+## Background (verified in upstream source)
+
+### Default curves per version
+
+| Envoy Gateway | Envoy | Server default when `ecdh_curves` is unset | Post-quantum |
+|---|---|---|---|
+| 1.10.1 | 1.40.2 | `X25519MLKEM768:X25519:P-256` | Yes |
+| 1.9.x | 1.39.x | `X25519:P-256` | No |
+| 1.8.4 | 1.38.4 | `X25519:P-256` | No |
+| 1.7.5 | 1.37.5 | `X25519:P-256` | No |
+
+- Envoy 1.40 added `X25519MLKEM768` to the default curves for upstream and downstream TLS, FIPS builds included (`source/common/tls/server_context_config_impl.cc`, `DEFAULT_CURVES`). The runtime flag `envoy.reloadable_features.pqc_default_ecdh_curves` (a `RUNTIME_GUARD`, so on by default) turns it off. Envoy 1.37–1.39 don't have the flag.
+- Envoy Gateway's API docs (`api/v1alpha1/tls_types.go`) still list `X25519, P-256` as the default. Envoy's source is the authority.
+- FastGateway never sets curves today. The API accepts `tls.ecdhCurves` and the builder writes it (`internal/kubernetes/clienttrafficpolicy.go`), but the settings page has no field and the TLS profiles don't set it. So on EG 1.10 clusters every domain already offers PQC over HTTPS on TCP.
+
+### HTTP/3
+
+- Enabling HTTP/3 writes `http3: {}` into the domain's ClientTrafficPolicy. Envoy Gateway adds a QUIC listener on UDP on the HTTPS port, adds the UDP port to the Envoy Service and advertises HTTP/3 through `Alt-Svc`. No FastGateway e2e test exercises HTTP/3 today.
+- Envoy Gateway passes the same TLS parameters, curves included, to the QUIC transport socket (`buildDownstreamQUICTransportSocket` calls `buildTLSParams`, v1.10.1).
+- Envoy's QUIC code (`source/common/quic`, v1.40.2) never applies a curve or group list. The handshake runs on quiche's shared `SSL_CTX`, and Envoy's TLS context is used for certificate selection. So the curve list very likely does not apply to HTTP/3. This is unconfirmed and is checked by hand before the docs are written (section 5).
+
+### HTTP/3 with mutual TLS
+
+| Envoy Gateway | Envoy | Both on one domain |
+|---|---|---|
+| 1.8.4, 1.9.x, 1.10.1 | 1.38–1.40 | Envoy Gateway drops HTTP/3 for the listener (`shouldDisableHTTP3ForClientValidation`) and sets a status condition, reason `UnsupportedHTTP3ClientValidation`: "HTTP/3 was disabled for listener … because Envoy does not support downstream client TLS validation over QUIC". HTTPS over TCP keeps enforcing certificates. |
+| 1.7.5 | 1.37.5 | Envoy Gateway builds the QUIC listener with `require_client_certificate: true`. Envoy 1.37 rejects it: "TLS Client Authentication is not supported over QUIC". HTTP/3 fails; clients can't skip the certificate. |
+
+- Envoy 1.40 supports client certificate validation over QUIC (`envoy.reloadable_features.quic_mtls_server_enabled`, on by default), but Envoy Gateway 1.10.1 and `main` (last change to the file 2026-12-18) still drop HTTP/3. A later Envoy Gateway may lift this, which is why the combination is not blocked on 1.8 and later.
+- Istio's behavior (HTTP/3 accepted without a client certificate) does not apply to Envoy Gateway on any version FastGateway supports.
+
+## 1. Backend
+
+### ECDH curves check
+
+`TLSSettingsConfig.Validate()` in `internal/models/domain_settings.go` checks `ECDHCurves`:
+
+- Each entry is one of `X25519MLKEM768`, `X25519`, `P-256`, `P-384`, `P-521`, matched case-sensitively (BoringSSL matches names exactly).
+- No empty entries, no duplicates.
+- Error for an unknown name: `invalid ecdhCurves entry "<entry>": use one of X25519MLKEM768, X25519, P-256, P-384, P-521`.
+- Empty list: nothing is written, and Envoy uses its default.
+
+The check runs on every path that saves domain settings: the settings API, YAML import and AI import. The builder already writes `tls.ecdhCurves`, so it does not change.
+
+### HTTP/3 with mutual TLS on Envoy Gateway 1.7
+
+- New hidden capability `http3WithClientValidation` in `internal/capabilities`: on for EG ≥ 1.8, `Exposed: false`.
+- `UpdateSettings` in `internal/services/domain_settings.go` checks it next to the Retry-After check. The rule applies when HTTP/3 is enabled and mTLS client validation is enabled.
+- Error: `HTTP/3 can't be combined with mutual TLS on Envoy Gateway 1.7: Envoy rejects the HTTP/3 listener. Turn one of them off, or upgrade to Envoy Gateway 1.8 or later.` Returned as 400.
+- Same rule as the EG 1.10 gates: only a new or changed combination is rejected. A domain that already has both, compared against the stored row, still saves on unrelated edits. A create rejects it.
+- Unknown EG version: the save goes through, matching the stricter EG 1.10 checks. The frontend warning still shows. Cost: an EG 1.7 cluster whose version can't be detected can still get the rejected listener.
+
+### Also updated
+
+- OpenAPI description of `ecdhCurves`: accepted names, and the default per EG version. Regenerate `cmd/server/openapi.yaml`.
+- AI prompt schema for domain settings: the `ecdhCurves` field and its accepted names.
+
+### Backend tests
+
+- Table tests for the curve check: each valid name, wrong case (`x25519`), a duplicate, an empty entry, an unknown name (`X448`).
+- The EG 1.7 rule: a new combination is rejected; an unchanged one is accepted; EG 1.8 accepts; an unknown version accepts.
+- A golden ClientTrafficPolicy with `ecdhCurves` set.
+
+## 2. Settings page (frontend-v2)
+
+### Existing bug
+
+The page builds `tls` from `minVersion`, `maxVersion` and `ciphers` only (`settings/page.tsx`, the `if (tlsMinVersion || tlsMaxVersion || tlsCiphers)` block). Saving the page removes `ecdhCurves` and `signatureAlgorithms` set through the API or an import.
+
+### ECDH curves field
+
+- Location: Client Settings → TLS, below the profile choices, shown for every profile. The Modern, Intermediate and Compatible presets don't set curves, and switching profile leaves the field alone.
+- Label: `ECDH curves (comma-separated, in order of preference)`. Placeholder: `X25519MLKEM768, X25519, P-256`.
+- Help text: `Leave empty to use Envoy's default: X25519MLKEM768, X25519, P-256 on Envoy Gateway 1.10 (post-quantum), X25519, P-256 on 1.7–1.9. Applies to HTTPS over TCP; HTTP/3 uses its own defaults.` The last sentence follows the result of the manual HTTP/3 check (section 5).
+- Loads from `tls.ecdhCurves`. Saves the list in the typed order. Empty sends nothing.
+- The decision whether to send a `tls` block counts curves (and `signatureAlgorithms`), so a curves-only setting is not dropped.
+- Inline hint for unknown names, using the backend's list: `Unknown curve "<entry>". Use one of X25519MLKEM768, X25519, P-256, P-384, P-521.` It does not block saving; the server's 400 is the final check.
+- `signatureAlgorithms` has no field. The page keeps the stored value and sends it back unchanged.
+
+### HTTP/3 with mutual TLS warning
+
+- Shown whenever HTTP/3 and mTLS are both on, in two places: under the HTTP/3 checkbox (Protocol) and under the mTLS switch.
+- Text: `HTTP/3 stays off while mutual TLS is on. Envoy Gateway serves this domain over HTTP/1.1 and HTTP/2 only, and clients still need a certificate. On Envoy Gateway 1.7 this combination can't be saved.`
+- Amber, the same style as the existing UDP warning. Saving is not blocked; on EG 1.7 the server's 400 shows through the page's existing error display.
+
+### Where the logic lives
+
+Curve parsing, the unknown-name check, the "send a `tls` block?" decision and the warning condition go into `src/lib/utils/domain-settings.ts` with tests. The page only wires them up.
+
+The domain detail and settings summary list the curves when they are set.
+
+### Frontend tests
+
+- Curve parsing: order kept, spaces trimmed, empty entries dropped.
+- The unknown-name hint.
+- The `tls` block decision, including curves only.
+- `signatureAlgorithms` round-trips unchanged.
+- The warning condition.
+
+## 3. E2E (kind, Go)
+
+The harness uses Go 1.26. `crypto/tls` can offer `X25519MLKEM768` alone (`CurvePreferences`) and reports the agreed curve (`ConnectionState().CurveID`), so no OpenSSL build is needed. Helpers go next to the TLS dialers in `e2e/harness/gateway.go`.
+
+| Test | Arms | Expected |
+|---|---|---|
+| Default curves, client offers only `X25519MLKEM768` | EG 1.10.1 | Handshake succeeds, `CurveID` is `X25519MLKEM768` |
+| Same | EG 1.7.5, 1.8.4, 1.9.1 | Handshake fails |
+| Domain sets `X25519MLKEM768, X25519, P-256`, client offers only PQC | all arms | Succeeds (proves EG 1.7–1.9 accept the name) |
+| Domain sets `X25519, P-256`, client offers only PQC | all arms | Fails (the list replaces the default) |
+| Save HTTP/3 + mTLS | EG 1.7.5 | 400 with the section 1 message |
+| Same | EG 1.8.4, 1.9.1, 1.10.1 | Save succeeds; the ClientTrafficPolicy status has the `UnsupportedHTTP3ClientValidation` condition |
+
+The "default" rows branch on the detected EG version, like the EG 1.10 tests.
+
+## 4. Docs (fastgateway-site)
+
+`docs/tasks/extensibility/domain-settings.md`:
+
+- ECDH curves: accepted names, the Envoy default per EG version, PQC by default from EG 1.10, turning it off by listing `X25519, P-256`, and what applies to HTTP/3.
+- HTTP/3 and mutual TLS: the same message as the UI warning, and that EG 1.7 refuses the combination.
+
+The next release notes mention the curves field, the warning, the EG 1.7 block and the `signatureAlgorithms` fix.
+
+## 5. Manual HTTP/3 check
+
+Before the docs and the help text are final, on a kind cluster running EG 1.10.1 with an HTTP/3 domain:
+
+1. Curves unset: an HTTP/3 request from a curl build with HTTP/3 support, run in a container, limited to `X25519MLKEM768`. Record whether it connects.
+2. Curves set to `X25519, P-256`: repeat. If it still connects with PQC only, the curve list does not apply to HTTP/3.
+
+If the check can't run, the help text and docs say the list "may not apply to HTTP/3" instead of stating it.
+
+## 6. Order of work
+
+1. Backend: curve check, capability and EG 1.7 rule, OpenAPI, AI prompt, unit and e2e tests. One PR.
+2. Frontend: curves field, bug fix, warning, helper tests. One PR, after the backend merges.
+3. Manual HTTP/3 check, then the docs and the final help text.
+
+## Decisions log
+
+1. Rely on Envoy's default curves; FastGateway writes no curve list of its own.
+2. Add an ECDH curves field: comma-separated text in order of preference, checked against a fixed list of names.
+3. Warn about HTTP/3 with mTLS on every version; block it only on EG 1.7.
+4. Unknown EG version does not block the combination.
+5. Don't work around Envoy Gateway's HTTP/3 + mTLS rule.
+6. Fix the page dropping `ecdhCurves` and `signatureAlgorithms` in the same change.
