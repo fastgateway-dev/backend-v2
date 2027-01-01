@@ -1270,3 +1270,28 @@ func TestManagedCertificateHandler_Get_ExportAvailable_False(t *testing.T) {
 
 	mockCert.AssertExpectations(t)
 }
+
+func TestManagedCertificateHandler_Create_InvalidKeySpec_BadRequest(t *testing.T) {
+	mockCert := new(mocks.MockManagedCertificateService)
+	pc := middleware.NewPermissionChecker(new(mocks.MockProjectRepository), new(mocks.MockTeamRepository))
+	h := handlers.NewManagedCertificateHandler(mockCert, pc, new(mocks.MockAuditService))
+
+	user := testUser()
+	projectID := uuid.New()
+	mockCert.On("Create", projectID, mock.AnythingOfType("*services.CreateCertificateInput"), user.ID).
+		Return((*models.ManagedCertificate)(nil), (*models.Approval)(nil), services.ErrInvalidKeySpec)
+
+	router := gin.New()
+	router.POST("/projects/:projectId/certificates", func(c *gin.Context) {
+		c.Set("user", user)
+		h.Create(c)
+	})
+
+	body, _ := json.Marshal(services.CreateCertificateInput{Name: "example", IssuerID: uuid.New()})
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest("POST", "/projects/"+projectID.String()+"/certificates", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}

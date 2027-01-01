@@ -1,0 +1,26 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: fastgateway
+  name: cert-mldsa
+  namespace: fastgateway-system
+spec:
+  dnsNames:
+  - api.example.com
+  duration: 2160h
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: iss-1
+  privateKey:
+    algorithm: MLDSA
+    size: 65
+  secretName: cert-mldsa
+  secretTemplate:
+    labels:
+      app.kubernetes.io/managed-by: fastgateway
+  usages:
+  - server auth
+  - digital signature
+  - key encipherment

@@ -244,11 +244,19 @@ func (s *ManagedCertificateService) Create(projectID uuid.UUID, input *CreateCer
 		}
 	}
 
-	if input.KeyAlgorithm == "" {
-		input.KeyAlgorithm = "RSA"
-	}
-	if input.KeySize == 0 {
-		input.KeySize = 2048
+	if keyMode == models.ManagedCertKeyModeCSR {
+		// The key belongs to the CSR, so the request's spec is not validated.
+		if input.KeyAlgorithm == "" {
+			input.KeyAlgorithm = keyAlgorithmRSA
+		}
+		if input.KeySize == 0 {
+			input.KeySize = 2048
+		}
+	} else {
+		input.KeyAlgorithm, input.KeySize, err = resolveKeySpec(input.KeyAlgorithm, input.KeySize, false)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	if input.DurationDays == 0 {
 		input.DurationDays = 90

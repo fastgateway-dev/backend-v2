@@ -12986,10 +12986,10 @@ components:
           description: Required when type is self_signed_ca.
         keyAlgorithm:
           type: string
-          description: Defaults to RSA when type is self_signed_ca.
+          description: 'Key algorithm of the CA when type is self_signed_ca: RSA, ECDSA or MLDSA. Defaults to RSA.'
         keySize:
           type: integer
-          description: Defaults to 4096 when type is self_signed_ca.
+          description: 'Key size when type is self_signed_ca. RSA: 2048, 3072 or 4096 (default 4096). ECDSA: 256, 384 or 521 (default 256). MLDSA: 44, 65 or 87 (default 65).'
         durationDays:
           type: integer
           description: Defaults to 3650 when type is self_signed_ca.
@@ -14008,10 +14008,10 @@ components:
           description: Required when usage is client.
         keyAlgorithm:
           type: string
-          description: Defaults to RSA.
+          description: 'Leaf key algorithm: RSA, ECDSA or MLDSA. Defaults to RSA. Not validated when keyMode is csr.'
         keySize:
           type: integer
-          description: Defaults to 2048.
+          description: 'Leaf key size. RSA: 2048, 3072 or 4096 (default 2048). ECDSA: 256, 384 or 521 (default 256). MLDSA: 44, 65 or 87 (default 65). Not validated when keyMode is csr.'
         durationDays:
           type: integer
           description: Defaults to 90.

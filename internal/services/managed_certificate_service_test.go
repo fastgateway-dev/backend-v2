@@ -2567,3 +2567,56 @@ func TestManagedCertificateService_ExportBundle_GrantUnavailable_PropagatesAndSk
 	applier.AssertNotCalled(t, "Get", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	exportGrantRepo.AssertExpectations(t)
 }
+
+func TestManagedCertificateService_Create_KeySpec(t *testing.T) {
+	tests := []struct {
+		name     string
+		alg      string
+		size     int
+		wantAlg  string
+		wantSize int
+		wantErr  bool
+	}{
+		{name: "mldsa 44", alg: "MLDSA", size: 44, wantAlg: "MLDSA", wantSize: 44},
+		{name: "ecdsa default", alg: "ECDSA", wantAlg: "ECDSA", wantSize: 256},
+		{name: "invalid", alg: "ECDSA", size: 2048, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := new(mocks.MockManagedCertificateRepository)
+			issuerRepo := new(mocks.MockCertificateIssuerRepository)
+			grantRepo := new(mocks.MockIssuerProjectGrantRepository)
+			projectRepo := new(mocks.MockProjectRepository)
+			applier := new(mocks.MockCertInfraApplier)
+			submitter := &fakeCertApprovalSubmitter{}
+			svc := newTestManagedCertificateService(repo, issuerRepo, grantRepo, projectRepo, applier, submitter,
+				new(mocks.MockCertificateDistributionRepository), new(mocks.MockDomainRepository), new(mocks.MockTenantSecretDeleter))
+
+			projectID, issuerID := uuid.New(), uuid.New()
+			grantRepo.On("Exists", issuerID, projectID).Return(true, nil)
+			issuerRepo.On("GetByID", issuerID).Return(&models.CertificateIssuer{
+				ID: issuerID, Config: models.IssuerConfig{IssuerName: "iss-abc"},
+			}, nil)
+			projectRepo.On("GetByID", projectID).Return(&models.Project{ID: projectID, ApprovalEnabled: true}, nil)
+			repo.On("Create", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
+			repo.On("Update", mock.AnythingOfType("*models.ManagedCertificate")).Return(nil)
+
+			cert, _, err := svc.Create(projectID, &services.CreateCertificateInput{
+				Name: "example", IssuerID: issuerID, Usage: models.ManagedCertUsageServer,
+				DNSNames: []string{"example.com"}, KeyAlgorithm: tt.alg, KeySize: tt.size,
+			}, uuid.New())
+
+			if tt.wantErr {
+				require.ErrorIs(t, err, services.ErrInvalidKeySpec)
+				assert.Nil(t, cert)
+				repo.AssertNotCalled(t, "Create", mock.Anything)
+				applier.AssertNotCalled(t, "ApplyNamespaced", mock.Anything, mock.Anything, mock.Anything)
+				assert.False(t, submitter.submitCalled)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAlg, cert.Config.KeyAlgorithm)
+			assert.Equal(t, tt.wantSize, cert.Config.KeySize)
+		})
+	}
+}

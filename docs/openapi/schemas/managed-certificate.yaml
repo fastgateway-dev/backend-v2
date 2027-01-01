@@ -172,10 +172,10 @@ CreateManagedCertificateRequest:
       description: Required when usage is client.
     keyAlgorithm:
       type: string
-      description: Defaults to RSA.
+      description: "Leaf key algorithm: RSA, ECDSA or MLDSA. Defaults to RSA. Not validated when keyMode is csr."
     keySize:
       type: integer
-      description: Defaults to 2048.
+      description: "Leaf key size. RSA: 2048, 3072 or 4096 (default 2048). ECDSA: 256, 384 or 521 (default 256). MLDSA: 44, 65 or 87 (default 65). Not validated when keyMode is csr."
     durationDays:
       type: integer
       description: Defaults to 90.

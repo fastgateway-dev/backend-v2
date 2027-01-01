@@ -92,6 +92,24 @@ func TestLeafCertificate_ClientAuth_Golden(t *testing.T) {
 	assertGolden(t, "certmanager", "leaf-certificate-client-auth", obj)
 }
 
+func TestCACertificate_MLDSA_Golden(t *testing.T) {
+	obj := kubernetes.CACertificate(kubernetes.CACertConfig{
+		Name: "ca-mldsa", Namespace: "fastgateway-system", CommonName: "FastGateway ML-DSA Root",
+		SecretName: "ca-mldsa", SelfSignedIssuerName: "fgw-selfsigned",
+		KeyAlgorithm: "MLDSA", KeySize: 65, DurationDays: 3650,
+	})
+	assertGolden(t, "certmanager", "ca-certificate-mldsa", obj)
+}
+
+func TestLeafCertificate_MLDSA_Golden(t *testing.T) {
+	obj := kubernetes.LeafCertificate(kubernetes.LeafCertConfig{
+		Name: "cert-mldsa", Namespace: "fastgateway-system", SecretName: "cert-mldsa",
+		IssuerName: "iss-1", DNSNames: []string{"api.example.com"},
+		KeyAlgorithm: "MLDSA", KeySize: 65, DurationDays: 90,
+	})
+	assertGolden(t, "certmanager", "leaf-certificate-mldsa", obj)
+}
+
 func TestCertificateRequest_Golden(t *testing.T) {
 	csr := []byte(sampleCSRPEM)
 	obj := kubernetes.CertificateRequestObject(kubernetes.CertificateRequestConfig{
