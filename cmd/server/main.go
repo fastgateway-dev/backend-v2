@@ -545,6 +545,7 @@ func main() {
 		ProjectNamespaceHandler:   projectNamespaceHandler,
 		DomainHandler:             domainHandler,
 		DomainEntrypointHandler:   domainEntrypointHandler,
+		DomainScope:               middleware.RequireDomainScope(domainRepo, routeRepo, clientAttachmentRepo),
 		StreamHandler:             streamHandler,
 		TopologyHandler:           topologyHandler,
 		OpenAPIImportHandler:      openapiImportHandler,
@@ -602,6 +603,9 @@ func main() {
 type RouterDeps struct {
 	AuthMiddleware *middleware.AuthMiddleware
 	PermChecker    *middleware.PermissionChecker
+	// DomainScope checks that :domainId, :routeId and :attachmentId in a
+	// domain-scoped path belong to the project (middleware.RequireDomainScope).
+	DomainScope gin.HandlerFunc
 
 	AuthHandler               *handlers.AuthHandler
 	SignInHandler             *handlers.SignInHandler
@@ -1043,7 +1047,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 
 				// Domains (view: any team member, manage: Owner/Project Admin)
 				domains := projects.Group("/:projectId/domains")
-				domains.Use(deps.PermChecker.RequireProjectAccess())
+				domains.Use(deps.PermChecker.RequireProjectAccess(), deps.DomainScope)
 				{
 					domains.GET("", deps.DomainHandler.List)
 					domains.GET("/tls-secrets", deps.DomainHandler.ListTLSSecrets)

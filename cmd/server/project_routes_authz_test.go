@@ -42,6 +42,9 @@ type projectRouteFixture struct {
 	projectService *mocks.MockProjectService
 	user           *models.User
 	auditHandler   *handlers.AuditHandler
+	domainRepo     *mocks.MockDomainRepository
+	routeRepo      *mocks.MockRouteRepository
+	attachmentRepo *mocks.MockClientAttachmentRepository
 }
 
 func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
@@ -68,9 +71,14 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 	audit.On("LogAction", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything,
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
+	domainRepo := new(mocks.MockDomainRepository)
+	routeRepo := new(mocks.MockRouteRepository)
+	attachmentRepo := new(mocks.MockClientAttachmentRepository)
+
 	deps := RouterDeps{
 		AuthMiddleware:            middleware.NewAuthMiddleware(authService),
 		PermChecker:               middleware.NewPermissionChecker(projectRepo, teamRepo),
+		DomainScope:               middleware.RequireDomainScope(domainRepo, routeRepo, attachmentRepo),
 		AuthHandler:               &handlers.AuthHandler{},
 		SignInHandler:             &handlers.SignInHandler{},
 		SSOHandler:                &handlers.SSOHandler{},
@@ -111,6 +119,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		router: setupRouter(deps), token: token, projectID: uuid.New(),
 		projectRepo: projectRepo, teamRepo: teamRepo, projectService: projectService,
 		user: user, auditHandler: deps.AuditHandler,
+		domainRepo: domainRepo, routeRepo: routeRepo, attachmentRepo: attachmentRepo,
 	}
 }
 
