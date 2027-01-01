@@ -66,7 +66,6 @@ func (h *AuthHandler) Login(c *gin.Context) {
 // page scripts. The cookie is cleared when the session has ended, and kept when
 // that could not be checked.
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
-	secure := requestIsHTTPS(c, "")
 	refreshToken, err := c.Cookie(refreshCookieName)
 	if err != nil || refreshToken == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "not signed in"})
@@ -75,18 +74,31 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 	response, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, c.Request.Header)
 	if errors.Is(err, services.ErrSessionCheckUnavailable) {
-		log.Printf("Refresh failed: %v", err)
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": services.ErrSessionCheckUnavailable.Error()})
+		respondSessionUnavailable(c, err)
 		return
 	}
 	if err != nil {
-		clearRefreshCookie(c, secure)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		respondSessionEnded(c, err)
 		return
 	}
 
-	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, secure)
+	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
 	c.JSON(http.StatusOK, response)
+}
+
+// respondSessionUnavailable answers a request whose session could not be
+// checked. The session may still be good, so the cookie stays. The cause goes
+// only to the log.
+func respondSessionUnavailable(c *gin.Context, err error) {
+	log.Printf("Session check failed: %v", err)
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": services.ErrSessionCheckUnavailable.Error()})
+}
+
+// respondSessionEnded answers a request whose session has ended, and clears its
+// cookie.
+func respondSessionEnded(c *gin.Context, err error) {
+	clearRefreshCookie(c, requestIsHTTPS(c, ""))
+	c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 }
 
 // Logout signs the user out everywhere: it revokes every access and refresh
@@ -203,7 +215,10 @@ func (h *AuthHandler) RevokeAPIToken(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// ChangePassword handles password change for the current user
+// ChangePassword handles password change for the current user. Every session of
+// the user ends, except the caller's own when its refresh cookie is valid. When
+// it is not, the answer is 204 without any token: with one, a session that
+// started with a proxy JWT could drop its cookie to avoid the proxy check.
 func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	user := middleware.GetCurrentUser(c)
 	if user == nil {
@@ -219,17 +234,25 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 
 	// Without the cookie the value is empty, which ChangePassword allows.
 	refreshToken, _ := c.Cookie(refreshCookieName)
-	response, err := h.authService.ChangePassword(user.ID, req.CurrentPassword, req.NewPassword, refreshToken)
-	if err != nil {
+	response, err := h.authService.ChangePassword(c.Request.Context(), user.ID, req.CurrentPassword, req.NewPassword, refreshToken, c.Request.Header)
+	switch {
+	case errors.Is(err, services.ErrSessionCheckUnavailable):
+		respondSessionUnavailable(c, err)
+		return
+	case errors.Is(err, services.ErrProxySessionEnded):
+		respondSessionEnded(c, err)
+		return
+	case err != nil:
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	case response == nil:
+		c.Status(http.StatusNoContent)
 		return
 	}
 
 	// Every other session of the user just ended; this one continues with
-	// the new tokens. Without a valid cookie there is no new refresh token.
-	if response.RefreshToken != "" {
-		setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
-	}
+	// the new tokens.
+	setRefreshCookie(c, response.RefreshToken, response.RefreshExpiresAt, requestIsHTTPS(c, ""))
 	c.JSON(http.StatusOK, gin.H{
 		"message":     "Password changed successfully",
 		"accessToken": response.AccessToken,

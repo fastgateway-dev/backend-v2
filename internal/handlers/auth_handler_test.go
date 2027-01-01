@@ -111,7 +111,7 @@ func TestAuthHandler_ChangePassword_Success(t *testing.T) {
 	h := handlers.NewAuthHandler(mockAuth)
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
-	mockAuth.On("ChangePassword", user.ID, "oldpass12", "newpass12", "").Return(&services.LoginResponse{AccessToken: "a", RefreshToken: "r", RefreshExpiresAt: time.Now().Add(time.Hour)}, nil)
+	mockAuth.On("ChangePassword", mock.Anything, user.ID, "oldpass12", "newpass12", "", mock.Anything).Return(&services.LoginResponse{AccessToken: "a", RefreshToken: "r", RefreshExpiresAt: time.Now().Add(time.Hour)}, nil)
 
 	body, _ := json.Marshal(map[string]string{"currentPassword": "oldpass12", "newPassword": "newpass12"})
 	w := httptest.NewRecorder()
@@ -474,7 +474,7 @@ func TestAuthHandler_ChangePassword_WrongOldPassword(t *testing.T) {
 	h := handlers.NewAuthHandler(mockAuth)
 
 	user := &models.User{ID: uuid.New(), Username: "admin"}
-	mockAuth.On("ChangePassword", user.ID, "wrongpass", "newpass12", "").Return(nil, errors.New("current password is incorrect"))
+	mockAuth.On("ChangePassword", mock.Anything, user.ID, "wrongpass", "newpass12", "", mock.Anything).Return(nil, errors.New("current password is incorrect"))
 
 	body, _ := json.Marshal(map[string]string{"currentPassword": "wrongpass", "newPassword": "newpass12"})
 	w := httptest.NewRecorder()

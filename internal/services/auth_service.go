@@ -147,8 +147,7 @@ type Claims struct {
 }
 
 // LoginResponse represents the login response. The refresh token never goes
-// in a response body: handlers put it in an HttpOnly cookie. ChangePassword can
-// leave it empty.
+// in a response body: handlers put it in an HttpOnly cookie.
 type LoginResponse struct {
 	AccessToken      string       `json:"accessToken"`
 	RefreshToken     string       `json:"-"`
@@ -157,16 +156,19 @@ type LoginResponse struct {
 	User             *models.User `json:"user"`
 }
 
-// ErrSessionCheckUnavailable means that a refresh could not be checked, for
+// ErrSessionCheckUnavailable means that a session could not be checked, for
 // example because the database or the proxy's keys are unavailable. The session
 // may still be good, so it must not end. An error that wraps it also has the
 // cause, which is for the log only.
 var ErrSessionCheckUnavailable = errors.New("can't check your sign-in right now, try again")
 
+// ErrProxySessionEnded means that a session started with a proxy JWT, and the
+// proxy JWT on the request no longer lets its person in. The session must end.
+var ErrProxySessionEnded = errors.New("the proxy no longer confirms this sign-in")
+
 var (
-	errInvalidToken      = errors.New("invalid token")
-	errTokenRevoked      = errors.New("token revoked")
-	errProxySessionEnded = errors.New("the proxy no longer confirms this sign-in")
+	errInvalidToken = errors.New("invalid token")
+	errTokenRevoked = errors.New("token revoked")
 )
 
 // parseClaims checks signature, expiry and type. Any failure is
@@ -284,10 +286,8 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, h h
 		return nil, errors.New("invalid refresh token")
 	case errors.Is(err, errTokenRevoked):
 		return nil, err
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, errors.New("user not found")
 	case err != nil:
-		return nil, fmt.Errorf("%w: find the user: %w", ErrSessionCheckUnavailable, err)
+		return nil, userLookupError(err)
 	}
 
 	if !user.IsActive {
@@ -302,7 +302,16 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string, h h
 	return s.issueTokens(user, tokenType)
 }
 
-// checkProxySession returns errProxySessionEnded when the proxy JWT in h does
+// userLookupError turns the error of a failed user lookup into the one to
+// return. Only a user who does not exist has no session.
+func userLookupError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errors.New("user not found")
+	}
+	return fmt.Errorf("%w: find the user: %w", ErrSessionCheckUnavailable, err)
+}
+
+// checkProxySession returns ErrProxySessionEnded when the proxy JWT in h does
 // not let the user in any more. Every error it does not know counts as "could
 // not be checked", so that a failure never ends a valid session.
 func (s *AuthService) checkProxySession(ctx context.Context, h http.Header, user *models.User) error {
@@ -313,7 +322,7 @@ func (s *AuthService) checkProxySession(ctx context.Context, h http.Header, user
 	var denied *SignInDeniedError
 	if errors.Is(err, proxyjwt.ErrNoValidToken) || errors.Is(err, errAnotherPerson) || errors.As(err, &denied) {
 		log.Printf("Ended the proxy session of user %s: %v", user.ID, err)
-		return errProxySessionEnded
+		return ErrProxySessionEnded
 	}
 	return fmt.Errorf("%w: %w", ErrSessionCheckUnavailable, err)
 }
@@ -406,15 +415,20 @@ func HashPassword(password string) (string, error) {
 	return string(hash), nil
 }
 
-// ChangePassword changes a user's password after validating the current
-// password. It revokes every session of the user, on every device, and
-// returns new tokens so the caller's own session carries on. refreshToken is
-// that session's current one, and the new one has the same type. Without a
-// valid one the type is not known, so only an access token is returned.
-func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassword, refreshToken string) (*LoginResponse, error) {
+// ChangePassword changes a user's password and revokes every session of the
+// user, on every device. refreshToken is the one of the caller's own session.
+// When it is valid, that session carries on with the tokens returned, whose
+// refresh token has the same type. Otherwise the response is nil: nobody can
+// tell whether the caller's session needs the proxy's consent.
+//
+// When the session started with a proxy JWT, h must hold a valid one for the
+// same person, as in RefreshToken. The error is ErrProxySessionEnded when it
+// does not, and wraps ErrSessionCheckUnavailable when that could not be
+// checked. The password is changed only after every check has passed.
+func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, currentPassword, newPassword, refreshToken string, h http.Header) (*LoginResponse, error) {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
-		return nil, errors.New("user not found")
+		return nil, userLookupError(err)
 	}
 
 	// Validate current password
@@ -436,8 +450,18 @@ func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassw
 		return nil, errors.New("failed to hash password")
 	}
 
-	// Read it before the new version makes the token invalid.
 	refreshType := s.refreshTypeFor(user, refreshToken)
+	if refreshType == tokenTypeRefreshProxy {
+		if err := s.checkProxySession(ctx, h, user); err != nil {
+			return nil, err
+		}
+		// That can take seconds. Update writes the whole user, so load it again
+		// to keep a change made in the meantime, such as a deactivation.
+		user, err = s.userRepo.GetByID(userID)
+		if err != nil {
+			return nil, userLookupError(err)
+		}
+	}
 
 	user.PasswordHash = &newHash
 	if err := s.userRepo.Update(user); err != nil {
@@ -451,11 +475,7 @@ func (s *AuthService) ChangePassword(userID uuid.UUID, currentPassword, newPassw
 	user.TokenVersion = version
 
 	if refreshType == "" {
-		accessToken, expiresAt, err := s.generateAccessToken(user)
-		if err != nil {
-			return nil, err
-		}
-		return &LoginResponse{AccessToken: accessToken, ExpiresAt: expiresAt, User: user}, nil
+		return nil, nil
 	}
 	return s.issueTokens(user, refreshType)
 }

@@ -240,7 +240,7 @@ func TestAuthService_ChangePassword_Success(t *testing.T) {
 	mockUserRepo.On("Update", mock.AnythingOfType("*models.User")).Return(nil)
 	mockUserRepo.On("BumpTokenVersion", userID).Return(1, nil)
 
-	_, err := svc.ChangePassword(userID, "old-password", "new-password-123", "")
+	_, err := svc.ChangePassword(context.Background(), userID, "old-password", "new-password-123", "", nil)
 
 	require.NoError(t, err)
 	mockUserRepo.AssertExpectations(t)
@@ -258,7 +258,7 @@ func TestAuthService_ChangePassword_WrongCurrent(t *testing.T) {
 
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
 
-	_, err := svc.ChangePassword(userID, "wrong-password", "new-password-123", "")
+	_, err := svc.ChangePassword(context.Background(), userID, "wrong-password", "new-password-123", "", nil)
 
 	assert.EqualError(t, err, "current password is incorrect")
 	mockUserRepo.AssertExpectations(t)
@@ -276,7 +276,7 @@ func TestAuthService_ChangePassword_TooShort(t *testing.T) {
 
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
 
-	_, err := svc.ChangePassword(userID, "old-password", "short", "")
+	_, err := svc.ChangePassword(context.Background(), userID, "old-password", "short", "", nil)
 
 	assert.EqualError(t, err, "new password must be at least 8 characters")
 	mockUserRepo.AssertExpectations(t)
@@ -288,7 +288,7 @@ func TestAuthService_ChangePassword_UserNotFound(t *testing.T) {
 	userID := uuid.New()
 	mockUserRepo.On("GetByID", userID).Return(nil, gorm.ErrRecordNotFound)
 
-	_, err := svc.ChangePassword(userID, "old", "new-password-123", "")
+	_, err := svc.ChangePassword(context.Background(), userID, "old", "new-password-123", "", nil)
 
 	assert.EqualError(t, err, "user not found")
 	mockUserRepo.AssertExpectations(t)
@@ -745,7 +745,7 @@ func TestAuthService_ChangePassword_NoPasswordHash(t *testing.T) {
 	}
 	mockUserRepo.On("GetByID", userID).Return(user, nil)
 
-	_, err := svc.ChangePassword(userID, "old", "new-password-123", "")
+	_, err := svc.ChangePassword(context.Background(), userID, "old", "new-password-123", "", nil)
 
 	assert.EqualError(t, err, "password login not available for this account")
 	mockUserRepo.AssertExpectations(t)

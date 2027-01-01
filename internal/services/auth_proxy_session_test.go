@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -273,69 +274,191 @@ func TestValidateToken_UserLookupFails(t *testing.T) {
 	assert.Equal(t, errDatabase, err)
 }
 
-func TestChangePassword_KeepsTheSessionType(t *testing.T) {
+// signRefreshToken signs one of FastGateway's own tokens for user.
+func signRefreshToken(t *testing.T, user models.User, typ string, expiresIn time.Duration) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"userId": user.ID.String(), "typ": typ, "ver": user.TokenVersion,
+		"exp": time.Now().Add(expiresIn).Unix(),
+	}).SignedString([]byte(testJWTSecret))
+	require.NoError(t, err)
+	return token
+}
+
+// newPasswordSession is a proxySession whose user has the password
+// "old-password".
+func newPasswordSession(t *testing.T) *proxySession {
+	t.Helper()
 	hash, err := services.HashPassword("old-password")
 	require.NoError(t, err)
+	s := newProxySession(t)
+	s.user.PasswordHash = &hash
+	return s
+}
 
-	// refreshTokenOf signs a refresh token that expires in the given time.
-	refreshTokenOf := func(t *testing.T, user *models.User, typ string, expiresIn time.Duration) string {
-		t.Helper()
-		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-			"userId": user.ID.String(), "typ": typ, "ver": user.TokenVersion,
-			"exp": time.Now().Add(expiresIn).Unix(),
-		}).SignedString([]byte(testJWTSecret))
+// expectPasswordChange expects one save of the new password and then one
+// revocation. Without it, either would panic.
+func (s *proxySession) expectPasswordChange(t *testing.T) {
+	t.Helper()
+	s.users.On("Update", mock.MatchedBy(func(u *models.User) bool {
+		return u.ID == s.user.ID && bcrypt.CompareHashAndPassword([]byte(*u.PasswordHash), []byte("new-password-123")) == nil
+	})).Return(nil).Once()
+	s.users.On("BumpTokenVersion", s.user.ID).Return(s.user.TokenVersion+1, nil).Once()
+}
+
+func TestChangePassword_KeepsTheSessionType(t *testing.T) {
+	t.Run("password or OIDC session", func(t *testing.T) {
+		s := newPasswordSession(t) // asking the proxy would panic
+		cookie := signRefreshToken(t, *s.user, "refresh", time.Hour)
+		s.users.On("GetByID", s.user.ID).Return(s.user, nil)
+		s.expectPasswordChange(t)
+
+		login, err := s.auth.ChangePassword(context.Background(), s.user.ID, "old-password", "new-password-123", cookie, nil)
+
 		require.NoError(t, err)
-		return token
-	}
+		assert.Equal(t, "refresh", tokenType(t, login.RefreshToken))
+		_, err = s.auth.ValidateToken(login.AccessToken)
+		assert.NoError(t, err, "the access token has the new version")
+	})
 
+	t.Run("JWT session that the proxy confirms", func(t *testing.T) {
+		s := newPasswordSession(t)
+		ctx := context.WithValue(context.Background(), contextKey{}, "request")
+		h := http.Header{"Teleport-Jwt-Assertion": {"token"}}
+		s.users.On("GetByID", s.user.ID).Return(s.user, nil)
+		s.settings.On("Get").Return(&models.SSOConfig{JWTEnabled: true}, nil)
+		s.settings.On("ListJWTProviders").Return(nil, nil)
+		s.verifier.On("Verify", ctx, h, mock.Anything).Return(&proxyjwt.Identity{Email: "Ana@Example.com"}, nil).Once()
+		s.expectPasswordChange(t)
+
+		login, err := s.auth.ChangePassword(ctx, s.user.ID, "old-password", "new-password-123", s.refresh, h)
+
+		require.NoError(t, err)
+		assert.Equal(t, "refresh-jwt", tokenType(t, login.RefreshToken))
+		_, err = s.auth.ValidateToken(login.AccessToken)
+		assert.NoError(t, err, "the access token has the new version")
+	})
+}
+
+// An access token here would let a JWT session drop its cookie to avoid the
+// check.
+func TestChangePassword_WithoutAValidCookieReturnsNoToken(t *testing.T) {
+	for _, typ := range []string{"refresh", "refresh-jwt"} {
+		for _, tc := range []struct {
+			name   string
+			cookie func(t *testing.T, u models.User) string
+		}{
+			{"no cookie", func(*testing.T, models.User) string { return "" }},
+			{"not a token", func(*testing.T, models.User) string { return "token" }},
+			{"expired", func(t *testing.T, u models.User) string { return signRefreshToken(t, u, typ, -time.Minute) }},
+			{"another user's", func(t *testing.T, u models.User) string {
+				u.ID = uuid.New()
+				return signRefreshToken(t, u, typ, time.Hour)
+			}},
+			{"revoked", func(t *testing.T, u models.User) string {
+				u.TokenVersion--
+				return signRefreshToken(t, u, typ, time.Hour)
+			}},
+			{"an access token", func(t *testing.T, u models.User) string { return signRefreshToken(t, u, "access", time.Hour) }},
+		} {
+			t.Run(typ+", "+tc.name, func(t *testing.T) {
+				s := newPasswordSession(t) // asking the proxy would panic
+				s.users.On("GetByID", s.user.ID).Return(s.user, nil)
+				s.expectPasswordChange(t)
+
+				login, err := s.auth.ChangePassword(context.Background(), s.user.ID, "old-password", "new-password-123", tc.cookie(t, *s.user), nil)
+
+				require.NoError(t, err)
+				assert.Nil(t, login)
+			})
+		}
+	}
+}
+
+func TestChangePassword_ChangesNothingWhenACheckFails(t *testing.T) {
+	enabled := &models.SSOConfig{JWTEnabled: true}
+	userFound := func(s *proxySession) { s.users.On("GetByID", s.user.ID).Return(s.user, nil) }
+	identity := func(policy models.SSOConfig, email string) func(*proxySession) {
+		return func(s *proxySession) {
+			userFound(s)
+			signedInAs(s.settings, s.verifier, policy, email)
+		}
+	}
+	verifyFails := func(err error) func(*proxySession) {
+		return func(s *proxySession) {
+			userFound(s)
+			s.settings.On("Get").Return(enabled, nil)
+			s.settings.On("ListJWTProviders").Return(nil, nil)
+			s.verifier.On("Verify", mock.Anything, mock.Anything, mock.Anything).Return(nil, err)
+		}
+	}
+	const current, next = "old-password", "new-password-123"
+
+	// Update and BumpTokenVersion are never set up, so calling them panics.
 	for _, tc := range []struct {
-		name   string
-		cookie func(t *testing.T, user *models.User) string
-		want   string // empty: no refresh token
+		name          string
+		current, next string
+		setUp         func(*proxySession)
+		want          error  // nil: only text is checked
+		text          string // empty: only want is checked
 	}{
-		{"password or OIDC session", func(t *testing.T, u *models.User) string {
-			return refreshTokenOf(t, u, "refresh", time.Hour)
-		}, "refresh"},
-		{"JWT session", func(t *testing.T, u *models.User) string {
-			return refreshTokenOf(t, u, "refresh-jwt", time.Hour)
-		}, "refresh-jwt"},
-		{"no cookie", func(*testing.T, *models.User) string { return "" }, ""},
-		{"expired", func(t *testing.T, u *models.User) string {
-			return refreshTokenOf(t, u, "refresh", -time.Minute)
-		}, ""},
-		{"another user's", func(t *testing.T, u *models.User) string {
-			other := *u
-			other.ID = uuid.New()
-			return refreshTokenOf(t, &other, "refresh", time.Hour)
-		}, ""},
-		{"revoked", func(t *testing.T, u *models.User) string {
-			old := *u
-			old.TokenVersion--
-			return refreshTokenOf(t, &old, "refresh", time.Hour)
-		}, ""},
-		{"an access token", func(t *testing.T, u *models.User) string {
-			return refreshTokenOf(t, u, "access", time.Hour)
-		}, ""},
+		{"no valid JWT", current, next, verifyFails(proxyjwt.ErrNoValidToken), services.ErrProxySessionEnded, ""},
+		{"another email", current, next, identity(models.SSOConfig{}, "ben@example.com"), services.ErrProxySessionEnded, ""},
+		{"email not allowed", current, next, identity(models.SSOConfig{AllowedEmails: []string{"ben@example.com"}}, "ana@example.com"),
+			services.ErrProxySessionEnded, ""},
+		{"JWT turned off", current, next, func(s *proxySession) {
+			userFound(s)
+			s.settings.On("Get").Return(&models.SSOConfig{}, nil)
+		}, services.ErrProxySessionEnded, ""},
+		{"keys unavailable", current, next, verifyFails(proxyjwt.ErrKeysUnavailable), services.ErrSessionCheckUnavailable, ""},
+		{"settings can't be read", current, next, func(s *proxySession) {
+			userFound(s)
+			s.settings.On("Get").Return(nil, errDatabase)
+		}, services.ErrSessionCheckUnavailable, ""},
+		{"user can't be read", current, next, func(s *proxySession) {
+			s.users.On("GetByID", s.user.ID).Return(nil, errDatabase)
+		}, services.ErrSessionCheckUnavailable, ""},
+		{"user can't be read again after the proxy check", current, next, func(s *proxySession) {
+			s.users.On("GetByID", s.user.ID).Return(s.user, nil).Once()
+			s.users.On("GetByID", s.user.ID).Return(nil, errDatabase).Once()
+			signedInAs(s.settings, s.verifier, models.SSOConfig{}, "ana@example.com")
+		}, services.ErrSessionCheckUnavailable, ""},
+		// The proxy is not set up in these two: the passwords are checked first.
+		{"wrong current password", "wrong-password", next, userFound, nil, "current password is incorrect"},
+		{"new password too short", current, "short", userFound, nil, "new password must be at least 8 characters"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newProxySession(t)
-			s.user.PasswordHash = &hash
-			cookie := tc.cookie(t, s.user)
-			s.users.On("GetByID", s.user.ID).Return(s.user, nil)
-			s.users.On("Update", mock.Anything).Return(nil).Once()
-			s.users.On("BumpTokenVersion", s.user.ID).Return(s.user.TokenVersion+1, nil).Once()
+			captureLog(t)
+			s := newPasswordSession(t)
+			before, hash := *s.user, *s.user.PasswordHash
+			tc.setUp(s)
 
-			login, err := s.auth.ChangePassword(s.user.ID, "old-password", "new-password-123", cookie)
+			login, err := s.auth.ChangePassword(context.Background(), s.user.ID, tc.current, tc.next, s.refresh, nil)
 
-			require.NoError(t, err)
-			_, err = s.auth.ValidateToken(login.AccessToken)
-			assert.NoError(t, err, "the access token has the new version")
-			assert.False(t, login.ExpiresAt.IsZero())
-			if tc.want == "" {
-				assert.Empty(t, login.RefreshToken)
-				return
+			assert.Nil(t, login)
+			if tc.want != nil {
+				assert.ErrorIs(t, err, tc.want)
+			} else {
+				assert.EqualError(t, err, tc.text)
 			}
-			assert.Equal(t, tc.want, tokenType(t, login.RefreshToken))
+			assert.Equal(t, hash, *s.user.PasswordHash)
+			assert.Equal(t, before.TokenVersion, s.user.TokenVersion)
 		})
 	}
+}
+
+// The proxy check can take seconds, and the save writes the whole user.
+func TestChangePassword_KeepsChangesMadeDuringTheProxyCheck(t *testing.T) {
+	s := newPasswordSession(t)
+	deactivated := *s.user
+	deactivated.IsActive = false
+	s.users.On("GetByID", s.user.ID).Return(s.user, nil).Once()
+	s.users.On("GetByID", s.user.ID).Return(&deactivated, nil).Once()
+	signedInAs(s.settings, s.verifier, models.SSOConfig{}, "ana@example.com")
+	s.users.On("Update", mock.MatchedBy(func(u *models.User) bool { return !u.IsActive })).Return(nil).Once()
+	s.users.On("BumpTokenVersion", s.user.ID).Return(4, nil).Once()
+
+	_, err := s.auth.ChangePassword(context.Background(), s.user.ID, "old-password", "new-password-123", s.refresh, nil)
+
+	assert.NoError(t, err)
 }

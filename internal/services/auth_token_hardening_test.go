@@ -158,7 +158,7 @@ func TestAuthService_ChangePasswordRevokesOldTokensAndIssuesNew(t *testing.T) {
 	repo.On("BumpTokenVersion", user.ID).
 		Run(func(mock.Arguments) { order = append(order, "bump") }).Return(3, nil).Once()
 
-	resp, err := svc.ChangePassword(user.ID, "old-password", "new-password-123", oldRefresh)
+	resp, err := svc.ChangePassword(context.Background(), user.ID, "old-password", "new-password-123", oldRefresh, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"update", "bump"}, order)

@@ -86,7 +86,21 @@ OIDC sessions check the allowlist at sign-in only, as today. To cut anyone off a
 
 ### Password change
 
-Changing a password issues new tokens, and they must keep the session's type. The handler takes the type from the refresh cookie, which the browser sends to `/auth/password`. Without a valid cookie it returns only an access token and sets no cookie.
+`PUT /auth/password` ends every session of the user. Only the session that made the change can carry on, with new tokens of the same type. The type comes from the refresh cookie, which the browser also sends here.
+
+The checks run in this order: the current password, the rules for the new one, then the session. The password changes only after all of them pass.
+
+| Refresh cookie | Result |
+| --- | --- |
+| The user's own, valid, type `refresh` | Password changed, new `refresh` tokens |
+| The user's own, valid, type `refresh-jwt`, and the proxy JWT passes the same check as on a refresh | Password changed, new `refresh-jwt` tokens |
+| The same, but the proxy JWT is refused | 401, cookie cleared, password unchanged |
+| The same, but the keys are unavailable | 503, cookie kept, password unchanged |
+| None, or one that is invalid, expired, revoked or another user's | Password changed, 204 with no token and no cookie |
+
+A database that can't be read gives 503 and leaves the password unchanged, whatever the cookie. It does not count as an invalid cookie.
+
+Without the proxy check, someone who lost access in the proxy could keep a session alive by changing their password again and again. An access token in the last case would allow the same, because a JWT session could leave out its cookie.
 
 ### Logout
 
@@ -233,7 +247,7 @@ Sign-in errors:
 | Accounts | Every row of the accounts table; email differing by case; ambiguous case; invites applied; AND of domains and emails |
 | OIDC | `email_verified` true, false, `"false"`, missing |
 | Refresh | JWT valid, missing, other email, same email in another case, other provider, provider removed, JWT turned off, email no longer allowed, keys unavailable, database down; `refresh` tokens unaffected |
-| Token types | `refresh-jwt` refused as an access token; password change keeps the type |
+| Token types | `refresh-jwt` refused as an access token; password change keeps the type, asks the proxy for a `refresh-jwt` session, and returns no token without a valid cookie |
 | Settings | Every validation rule; policy field on `/settings/sso` gives 400; one section's save leaves the others alone; non-owner gets 403 |
 | Force SSO | On with only JWT enabled; owners exempt; sessions ended when it becomes active or its domains change, and not on other saves |
 | Audit | One entry per sign-in method; none on refresh; no secret in any entry |

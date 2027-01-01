@@ -3828,8 +3828,8 @@ func (_m *MockAuthService) EXPECT() *MockAuthService_Expecter {
 }
 
 // ChangePassword provides a mock function for the type MockAuthService
-func (_mock *MockAuthService) ChangePassword(userID uuid.UUID, currentPassword string, newPassword string, refreshToken string) (*services.LoginResponse, error) {
-	ret := _mock.Called(userID, currentPassword, newPassword, refreshToken)
+func (_mock *MockAuthService) ChangePassword(ctx context.Context, userID uuid.UUID, currentPassword string, newPassword string, refreshToken string, h http.Header) (*services.LoginResponse, error) {
+	ret := _mock.Called(ctx, userID, currentPassword, newPassword, refreshToken, h)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ChangePassword")
@@ -3837,18 +3837,18 @@ func (_mock *MockAuthService) ChangePassword(userID uuid.UUID, currentPassword s
 
 	var r0 *services.LoginResponse
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string, string) (*services.LoginResponse, error)); ok {
-		return returnFunc(userID, currentPassword, newPassword, refreshToken)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string, string, string, http.Header) (*services.LoginResponse, error)); ok {
+		return returnFunc(ctx, userID, currentPassword, newPassword, refreshToken, h)
 	}
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, string, string, string) *services.LoginResponse); ok {
-		r0 = returnFunc(userID, currentPassword, newPassword, refreshToken)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string, string, string, http.Header) *services.LoginResponse); ok {
+		r0 = returnFunc(ctx, userID, currentPassword, newPassword, refreshToken, h)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*services.LoginResponse)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(uuid.UUID, string, string, string) error); ok {
-		r1 = returnFunc(userID, currentPassword, newPassword, refreshToken)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, string, string, string, http.Header) error); ok {
+		r1 = returnFunc(ctx, userID, currentPassword, newPassword, refreshToken, h)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -3861,23 +3861,25 @@ type MockAuthService_ChangePassword_Call struct {
 }
 
 // ChangePassword is a helper method to define mock.On call
+//   - ctx context.Context
 //   - userID uuid.UUID
 //   - currentPassword string
 //   - newPassword string
 //   - refreshToken string
-func (_e *MockAuthService_Expecter) ChangePassword(userID any, currentPassword any, newPassword any, refreshToken any) *MockAuthService_ChangePassword_Call {
-	return &MockAuthService_ChangePassword_Call{Call: _e.mock.On("ChangePassword", userID, currentPassword, newPassword, refreshToken)}
+//   - h http.Header
+func (_e *MockAuthService_Expecter) ChangePassword(ctx any, userID any, currentPassword any, newPassword any, refreshToken any, h any) *MockAuthService_ChangePassword_Call {
+	return &MockAuthService_ChangePassword_Call{Call: _e.mock.On("ChangePassword", ctx, userID, currentPassword, newPassword, refreshToken, h)}
 }
 
-func (_c *MockAuthService_ChangePassword_Call) Run(run func(userID uuid.UUID, currentPassword string, newPassword string, refreshToken string)) *MockAuthService_ChangePassword_Call {
+func (_c *MockAuthService_ChangePassword_Call) Run(run func(ctx context.Context, userID uuid.UUID, currentPassword string, newPassword string, refreshToken string, h http.Header)) *MockAuthService_ChangePassword_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 uuid.UUID
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(uuid.UUID)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 uuid.UUID
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(uuid.UUID)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -3887,11 +3889,21 @@ func (_c *MockAuthService_ChangePassword_Call) Run(run func(userID uuid.UUID, cu
 		if args[3] != nil {
 			arg3 = args[3].(string)
 		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		var arg5 http.Header
+		if args[5] != nil {
+			arg5 = args[5].(http.Header)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
+			arg5,
 		)
 	})
 	return _c
@@ -3902,7 +3914,7 @@ func (_c *MockAuthService_ChangePassword_Call) Return(loginResponse *services.Lo
 	return _c
 }
 
-func (_c *MockAuthService_ChangePassword_Call) RunAndReturn(run func(userID uuid.UUID, currentPassword string, newPassword string, refreshToken string) (*services.LoginResponse, error)) *MockAuthService_ChangePassword_Call {
+func (_c *MockAuthService_ChangePassword_Call) RunAndReturn(run func(ctx context.Context, userID uuid.UUID, currentPassword string, newPassword string, refreshToken string, h http.Header) (*services.LoginResponse, error)) *MockAuthService_ChangePassword_Call {
 	_c.Call.Return(run)
 	return _c
 }
