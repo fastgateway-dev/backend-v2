@@ -61,6 +61,7 @@ Facts checked in upstream source on 2027-01-01. None of them has been exercised 
 - **Rendering:** when on, the ClientTrafficPolicy builder writes `tls.signatureAlgorithms`:
   `mldsa65, mldsa44, mldsa87, ed25519, ecdsa_secp256r1_sha256, rsa_pss_rsae_sha256, rsa_pkcs1_sha256, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha384, rsa_pkcs1_sha384, ecdsa_secp521r1_sha512, rsa_pss_rsae_sha512, rsa_pkcs1_sha512`.
   That is ML-DSA first, then BoringSSL's default classical signing order without its SHA-1 fallbacks. When off, nothing is written and Envoy keeps its defaults; existing domains render byte for byte as before.
+- **Forwarded client certificate:** with the switch on (and mTLS on), `x-forwarded-client-cert` carries Subject, DNS, URI, Hash and By but not the full certificate (`Cert`), because an ML-DSA certificate (~8 KB URL-encoded) exceeds common 8 KB header limits (nginx returns 400). Envoy always adds Hash and By. Domains without the switch keep `Cert`.
 - **Checks:**
   - newly set to true while mTLS is off: 400 `ML-DSA client certificates need mutual TLS to be on.` A stored `true` with mTLS off saves; the builder renders the list only when mTLS is on. The page sends `false` when mTLS is turned off, and shows the switch only while mTLS is on.
   - capability `mldsaCertificates`, same new-or-changed rule as section 2: 400 `ML-DSA client certificates requires Envoy Gateway 1.10 or later`;

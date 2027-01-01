@@ -589,6 +589,20 @@ func TestBuildClientTrafficPolicyConfig_MLDSAClientCertificates(t *testing.T) {
 		assert.Equal(t, strPtr("TLS1.3"), got.TLS.MaxVersion)
 		assert.Equal(t, want, got.TLS.SignatureAlgorithms)
 	})
+	t.Run("forwarded client cert header drops the certificate", func(t *testing.T) {
+		got := build(true, nil)
+		require.NotNil(t, got.Headers)
+		require.NotNil(t, got.Headers.XForwardedClientCert)
+		assert.Equal(t, []string{"Subject", "DNS", "URI"}, got.Headers.XForwardedClientCert.CertDetailsToAdd)
+	})
+	t.Run("without the switch the header keeps the certificate", func(t *testing.T) {
+		got := BuildClientTrafficPolicyConfig(fixtureDomain(), &models.DomainSettingsConfig{
+			MTLS: &models.DomainMTLSConfig{Enabled: true},
+		}, nil)
+		require.NotNil(t, got.Headers)
+		require.NotNil(t, got.Headers.XForwardedClientCert)
+		assert.Equal(t, []string{"Subject", "Cert", "DNS", "URI"}, got.Headers.XForwardedClientCert.CertDetailsToAdd)
+	})
 	t.Run("custom list is kept", func(t *testing.T) {
 		got := build(true, &models.TLSSettingsConfig{SignatureAlgorithms: []string{"ed25519"}})
 		require.NotNil(t, got.TLS)

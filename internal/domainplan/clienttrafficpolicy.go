@@ -134,10 +134,16 @@ func BuildClientTrafficPolicyConfig(domain *models.Domain, config *models.Domain
 			})
 		}
 		ctpConfig.ClientValidation.CertificateHashes = config.MTLS.HashWhitelist
+		certDetails := []string{"Subject", "Cert", "DNS", "URI"}
+		// A URL-encoded ML-DSA certificate (~8 KB) exceeds common 8 KB header
+		// limits, so only its Hash (which Envoy always adds) identifies it.
+		if config.MTLS.AcceptMLDSAClientCertificates {
+			certDetails = []string{"Subject", "DNS", "URI"}
+		}
 		ctpConfig.Headers = &kubernetes.HeadersPolicyConfig{
 			XForwardedClientCert: &kubernetes.XFCCPolicyConfig{
 				Mode:             "AppendForward",
-				CertDetailsToAdd: []string{"Subject", "Cert", "DNS", "URI"},
+				CertDetailsToAdd: certDetails,
 			},
 		}
 	}

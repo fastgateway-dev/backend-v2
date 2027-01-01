@@ -13,7 +13,6 @@ Headers:
   xForwardedClientCert:
     certDetailsToAdd:
     - Subject
-    - Cert
     - DNS
     - URI
     mode: AppendForward
