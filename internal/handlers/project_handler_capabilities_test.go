@@ -64,6 +64,7 @@ func TestGetCapabilities_EG110Keys(t *testing.T) {
 		"corsOriginRegexAvailable":    "corsOriginRegex",
 		"udpClientIPRulesAvailable":   "udpClientIPRules",
 		"wasmVMSharingAvailable":      "wasmVMSharing",
+		"wafRequestBodyAvailable":     "wafRequestBody",
 		"mldsaCertificatesAvailable":  "mldsaCertificates",
 		"envoyGatewayVersionKnown":    "",
 	}

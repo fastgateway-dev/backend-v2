@@ -368,6 +368,9 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 	if err := fillWafFailStrategy(q.wafPolicyRepo, nil, input.WafPolicy); err != nil {
 		return nil, err
 	}
+	if err := fillWafRequestBody(q.capabilities, q.wafPolicyRepo, domain.ProjectID, nil, tempRoute.Protocol, input.WafPolicy); err != nil {
+		return nil, err
+	}
 	if err := checkWafDirectives(input.WafPolicy); err != nil {
 		return nil, err
 	}
@@ -476,6 +479,9 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 
 	// Generate proposed EnvoyExtensionPolicy YAML if configured (extension policy and/or WAF)
 	if err := fillWafFailStrategy(q.wafPolicyRepo, &routeID, input.WafPolicy); err != nil {
+		return nil, err
+	}
+	if err := fillWafRequestBody(q.capabilities, q.wafPolicyRepo, domain.ProjectID, &routeID, route.Protocol, input.WafPolicy); err != nil {
 		return nil, err
 	}
 	if err := checkWafDirectives(input.WafPolicy); err != nil {

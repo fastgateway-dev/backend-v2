@@ -354,6 +354,7 @@ func (h *ProjectHandler) GetCapabilities(c *gin.Context) {
 		"corsOriginRegexAvailable":    caps[capabilities.CapCORSOriginRegex],
 		"udpClientIPRulesAvailable":   caps[capabilities.CapUDPClientIPRules],
 		"wasmVMSharingAvailable":      caps[capabilities.CapWasmVMSharing],
+		"wafRequestBodyAvailable":     caps[capabilities.CapWAFRequestBody],
 		"mldsaCertificatesAvailable":  caps[capabilities.CapMLDSACertificates],
 		"envoyGatewayVersionKnown":    h.capabilities.VersionKnown(c.Request.Context(), projectID),
 	})

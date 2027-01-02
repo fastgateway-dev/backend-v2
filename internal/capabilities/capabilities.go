@@ -24,6 +24,7 @@ const (
 	CapCORSOriginRegex       = "corsOriginRegex"
 	CapUDPClientIPRules      = "udpClientIPRules"
 	CapWasmVMSharing         = "wasmVMSharing"
+	CapWAFRequestBody        = "wafRequestBody"
 	CapEG110StrictValidation = "eg110StrictValidation"
 	CapMLDSACertificates     = "mldsaCertificates"
 )
@@ -102,6 +103,7 @@ var Registry = []Capability{
 	eg110(CapCORSOriginRegex, true),
 	eg110(CapUDPClientIPRules, true),
 	eg110(CapWasmVMSharing, true),
+	eg110(CapWAFRequestBody, true),
 	eg110(CapEG110StrictValidation, false),
 	eg110(CapMLDSACertificates, true),
 }
