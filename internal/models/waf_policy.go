@@ -35,6 +35,13 @@ const (
 	WasmVMSharingNamespace = "Namespace" // routes that set it share a VM within a Kubernetes namespace
 )
 
+// Values of WafPolicyConfig.FailStrategy. Envoy Gateway has only these two: it
+// does not offer Envoy's reload-after-crash policy.
+const (
+	WafFailOpen   = "FailOpen"   // requests pass without the WAF
+	WafFailClosed = "FailClosed" // requests get a 5xx
+)
+
 // WafPolicyConfig holds WAF configuration using coraza-proxy-wasm
 type WafPolicyConfig struct {
 	Mode             string   `json:"mode"`                       // "block" or "detect"
@@ -49,6 +56,11 @@ type WafPolicyConfig struct {
 	// Gateway 1.10 or later. Each route keeps its own rules, but when a shared
 	// VM crashes, all of its routes fail.
 	VMSharingScope string `json:"vmSharingScope,omitempty"`
+
+	// FailStrategy says what happens to requests when the WAF can't load or
+	// crashes. New policies get WafFailOpen. Empty means WafFailClosed: that is
+	// how policies saved before the field existed behave.
+	FailStrategy string `json:"failStrategy,omitempty"`
 }
 
 // Value implements the driver.Valuer interface
@@ -97,7 +109,10 @@ func (c *WafPolicyConfig) Validate() error {
 			return fmt.Errorf("anomalyThreshold must be at least 1, got %d", *c.AnomalyThreshold)
 		}
 	}
-	return ValidateVMSharingScope(c.VMSharingScope)
+	if err := ValidateVMSharingScope(c.VMSharingScope); err != nil {
+		return err
+	}
+	return ValidateWafFailStrategy(c.FailStrategy)
 }
 
 // ErrInvalidVMSharingScope rejects an unknown VMSharingScope.
@@ -110,4 +125,16 @@ func ValidateVMSharingScope(scope string) error {
 		return nil
 	}
 	return ErrInvalidVMSharingScope
+}
+
+// ErrInvalidWafFailStrategy rejects an unknown FailStrategy.
+var ErrInvalidWafFailStrategy = fmt.Errorf("failStrategy must be %q or %q", WafFailOpen, WafFailClosed)
+
+// ValidateWafFailStrategy checks a WafPolicyConfig.FailStrategy.
+func ValidateWafFailStrategy(strategy string) error {
+	switch strategy {
+	case "", WafFailOpen, WafFailClosed:
+		return nil
+	}
+	return ErrInvalidWafFailStrategy
 }

@@ -53,6 +53,7 @@ FastGateway manages Kubernetes Gateway API resources. Key concepts:
 - **Disabled Rule IDs**: Specific OWASP CRS rules to skip
 - **Custom Directives**: Raw ModSecurity SecRule directives
 - **VM Sharing Scope** (vmSharingScope): "Policy" (default, one Wasm VM per route) or "Namespace" (WAF routes in the same namespace that set it share one VM; less memory, but a VM crash affects all of them; Envoy Gateway 1.10 or later only)
+- **Fail Strategy** (failStrategy): "FailOpen" (default for a new WAF: requests pass without protection when the WAF can't load or crashes) or "FailClosed" (requests get a 5xx error instead)
 
 Common OWASP CRS rules users may need to disable:
 - 920170: Invalid HTTP Request Line (false positive on some APIs)
