@@ -76,6 +76,12 @@ WasmExtensionConfig:
     config:
       type: string
       description: JSON configuration for the Wasm module
+    failOpen:
+      type: boolean
+      default: false
+      description: >-
+        If true, requests pass without the module when it can't load, has an
+        invalid configuration or crashes. If false, they get a 5xx error.
 
 WasmCodeSource:
   type: object

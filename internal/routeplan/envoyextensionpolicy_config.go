@@ -64,7 +64,8 @@ func BuildEnvoyExtensionPolicyK8sConfig(route *models.Route, domain *models.Doma
 			Code: kubernetes.WasmCodeSourcePolicyConfig{
 				Type: policy.Config.Wasm.Code.Type,
 			},
-			Config: policy.Config.Wasm.Config,
+			Config:   policy.Config.Wasm.Config,
+			FailOpen: policy.Config.Wasm.FailOpen,
 		}
 		if policy.Config.Wasm.Code.HTTP != nil {
 			wasmConfig.Code.HTTP = &kubernetes.WasmHTTPSourcePolicyConfig{

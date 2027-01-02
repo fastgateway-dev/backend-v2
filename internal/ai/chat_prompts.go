@@ -75,7 +75,7 @@ Common OWASP CRS rules users may need to disable:
 
 ### Extensions
 - **Lua**: Custom Lua scripts for request/response processing
-- **Wasm**: WebAssembly modules for advanced processing
+- **Wasm**: WebAssembly modules for advanced processing. failOpen (default false) lets requests pass when the module can't load or crashes
 
 ## Response Guidelines
 1. Give concise, actionable advice
