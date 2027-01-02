@@ -177,6 +177,7 @@ func (h *RouteHandler) Create(c *gin.Context) {
 
 	warnings := services.BackendTLSWarnings(&input.Config)
 	warnings = append(warnings, services.DirectResponsePercentWarnings(&input.Config)...)
+	warnings = append(warnings, route.SaveWarnings...)
 	resp := RouteResponse{Route: route, Warnings: warnings}
 	c.JSON(http.StatusCreated, resp)
 }
@@ -311,6 +312,7 @@ func (h *RouteHandler) Update(c *gin.Context) {
 
 	warnings := services.BackendTLSWarnings(&input.Config)
 	warnings = append(warnings, services.DirectResponsePercentWarnings(&input.Config)...)
+	warnings = append(warnings, route.SaveWarnings...)
 	resp := RouteResponse{Route: route, Warnings: warnings}
 	c.JSON(http.StatusOK, resp)
 }

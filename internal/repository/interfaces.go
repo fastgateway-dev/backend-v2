@@ -498,9 +498,12 @@ type DynamicModuleRepositoryInterface interface {
 	// the template's lock. It returns ErrTemplateBusy if the wait is too long.
 	WithTemplateLock(ctx context.Context, templateID uuid.UUID, fn func() error) error
 
-	// AddUse stores a use. If the owner already has the file, only Registered
-	// changes.
+	// AddUse stores a use. If the owner already has the file, it can become
+	// registered, but never unregistered: a live policy may still name it.
 	AddUse(use *models.DynamicModuleUse) error
+	// Unregister takes one use of the owner off the template's list, and returns
+	// 1 if it was on it.
+	Unregister(templateID uuid.UUID, owner models.ModuleOwner, name string) (int64, error)
 	// DeleteUses deletes the owner's uses except the one named exceptName, and
 	// returns how many.
 	DeleteUses(templateID uuid.UUID, owner models.ModuleOwner, exceptName string) (int64, error)

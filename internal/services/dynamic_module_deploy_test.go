@@ -305,6 +305,14 @@ func TestRouteSave_ChecksDynamicModule(t *testing.T) {
 	updated, err := svc.PreviewUpdate(route.ID, update)
 	require.NoError(t, err)
 	assert.NotNil(t, updated.DynamicModuleCheck)
+
+	// The preview is on another tab, so the save says it too.
+	saved, err := svc.Update(route.ID, update, uuid.New())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Dynamic module: couldn't reach it"}, saved.SaveWarnings)
+	saved, err = svc.Create(domainID, create, uuid.New())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Dynamic module: couldn't reach it"}, saved.SaveWarnings)
 }
 
 // An update is stored before it is approved. Until then nothing about the
@@ -429,6 +437,16 @@ func TestDomainSettings_DynamicModule(t *testing.T) {
 	routes, err := e.svc.RoutesWithOwnExtensions(e.domain.ID)
 	require.NoError(t, err)
 	assert.Equal(t, e.repo.ownExtensions, routes)
+}
+
+// A domain's module is live as soon as it is saved, so the save itself has to
+// say that the file couldn't be checked.
+func TestDomainSettings_WarnsOnSave(t *testing.T) {
+	e := newDomainModuleEnv(t)
+	e.checker.result.Warning = "couldn't reach it"
+	_, warnings, err := e.svc.UpdateDomainSettings(e.domain.ID, &services.UpdateDomainSettingsInput{ExtensionPolicy: ptr(withModuleFile("a"))})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Dynamic module: couldn't reach it"}, warnings)
 }
 
 func ptr[T any](v T) *T { return &v }

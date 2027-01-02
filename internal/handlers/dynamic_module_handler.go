@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -71,11 +72,13 @@ func (h *DynamicModuleHandler) change(c *gin.Context, action string) {
 		return
 	}
 
+	// A closed tab or a proxy timeout must not leave it half done.
+	ctx := context.WithoutCancel(c.Request.Context())
 	var urls []string
 	if action == "stop" {
-		urls, err = h.modules.Stop(c.Request.Context(), id, sha256, user.ID)
+		urls, err = h.modules.Stop(ctx, id, sha256, user.ID)
 	} else {
-		urls, err = h.modules.Allow(c.Request.Context(), id, sha256)
+		urls, err = h.modules.Allow(ctx, id, sha256)
 	}
 
 	var failed *services.PoliciesFailedError

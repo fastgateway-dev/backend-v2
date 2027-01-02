@@ -82,6 +82,8 @@ func (r *DynamicModuleRepository) tryTemplateLock(ctx context.Context, pool *sql
 
 	const key = "hashtextextended('fastgateway-template:' || $1, 0)"
 	if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock("+key+")", templateID.String()).Scan(&locked); err != nil {
+		// Postgres may have granted the lock before the request was cancelled.
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		return false, fmt.Errorf("lock gateway template: %w", err)
 	}
 	if !locked {
@@ -120,8 +122,18 @@ func (r *DynamicModuleRepository) AddUse(use *models.DynamicModuleUse) error {
 	return r.db.Clauses(clause.OnConflict{
 		Columns:     []clause.Column{{Name: "domain_template_id"}, {Name: owner}, {Name: "name"}},
 		TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: notNull}}},
-		DoUpdates:   clause.AssignmentColumns([]string{"registered"}),
+		DoUpdates:   clause.Assignments(map[string]any{"registered": gorm.Expr("dynamic_module_uses.registered OR excluded.registered")}),
 	}).Create(use).Error
+}
+
+// Unregister implements DynamicModuleRepositoryInterface.
+func (r *DynamicModuleRepository) Unregister(templateID uuid.UUID, owner models.ModuleOwner, name string) (int64, error) {
+	q, err := ownedBy(r.db.Model(&models.DynamicModuleUse{}), templateID, owner)
+	if err != nil {
+		return 0, err
+	}
+	res := q.Where("name = ? AND registered", name).Update("registered", false)
+	return res.RowsAffected, res.Error
 }
 
 // DeleteUses implements DynamicModuleRepositoryInterface.

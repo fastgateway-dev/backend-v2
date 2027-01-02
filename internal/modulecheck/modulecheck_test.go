@@ -234,7 +234,7 @@ func TestRefusedAddress(t *testing.T) {
 	for addr, want := range map[string]bool{
 		"127.0.0.1": true, "127.9.9.9": true, "::1": true, "0.0.0.0": true, "::": true,
 		"169.254.169.254": true, "fe80::1": true, "fe80::1%eth0": true, "::ffff:127.0.0.1": true, "::ffff:169.254.169.254": true,
-		"64:ff9b::a9fe:a9fe": true, "100.100.100.200": true, "fd00:ec2::254": true, "224.0.0.1": true, "ff02::1": true,
+		"64:ff9b::a9fe:a9fe": true, "100.100.100.200": true, "fd00:ec2::254": true, "fd20:ce::254": true, "168.63.129.16": true, "224.0.0.1": true, "ff02::1": true,
 		"10.0.0.5": false, "172.16.1.1": false, "192.168.1.1": false, "fd12::1": false, "8.8.8.8": false, "64:ff9b::808:808": false,
 	} {
 		assert.Equal(t, want, refusedAddress(netip.MustParseAddr(addr)), addr)

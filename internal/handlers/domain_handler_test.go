@@ -264,6 +264,24 @@ func TestDomainHandler_UpdateDomainSettings_Success(t *testing.T) {
 	mockDomain.AssertExpectations(t)
 }
 
+// Only extensions are set, so there is no settings record to return.
+func TestDomainHandler_UpdateDomainSettings_WarningsWithoutSettings(t *testing.T) {
+	mockDomain, mockAudit := new(mocks.MockDomainService), new(mocks.MockAuditService)
+	h := handlers.NewDomainHandler(mockDomain, mockAudit, domainPermChecker(), nil)
+	projectID, domainID := uuid.New(), uuid.New()
+	mockDomain.On("UpdateDomainSettings", domainID, mock.Anything).Return(nil, []string{"careful"}, nil)
+	mockAudit.On("LogAction", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	router := gin.New()
+	router.PUT("/projects/:projectId/domains/:domainId/settings", func(c *gin.Context) {
+		c.Set("user", testUser())
+		h.UpdateDomainSettings(c)
+	})
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("PUT", "/projects/"+projectID.String()+"/domains/"+domainID.String()+"/settings", bytes.NewReader([]byte("{}"))))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"warnings":["careful"]}`, w.Body.String())
+}
+
 func TestDomainHandler_GetYAMLs_Success(t *testing.T) {
 	mockDomain := new(mocks.MockDomainService)
 	mockAudit := new(mocks.MockAuditService)

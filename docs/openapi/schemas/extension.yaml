@@ -79,7 +79,8 @@ DynamicModuleExtensionConfig:
       description: Which filter to run, for a file that contains several
     config:
       type: string
-      description: JSON configuration, passed to the module
+      maxLength: 32768
+      description: JSON configuration of at most 32 KiB, passed to the module
 
 DynamicModuleCheck:
   type: object

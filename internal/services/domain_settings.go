@@ -90,7 +90,8 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	}
 
 	// Downloads the file, so it comes after every cheaper check.
-	if _, err := s.checkDynamicModule(domain, input.ExtensionPolicy); err != nil {
+	check, err := s.checkDynamicModule(domain, input.ExtensionPolicy)
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -132,7 +133,7 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		return nil, nil, nil
 	}
 
-	var warnings []string
+	warnings := moduleWarnings(check)
 
 	// Handle CTP independently
 	if ctpEmpty {
@@ -156,7 +157,7 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		if err != nil {
 			return nil, nil, err
 		}
-		warnings = w
+		warnings = append(warnings, w...)
 	}
 
 	// Handle BTP independently
@@ -173,7 +174,7 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	settings, err := s.settingsRepo.GetByDomainID(domainID)
 	if err != nil {
 		// CTP was deleted but BTP/extension saved successfully — not an error
-		return nil, nil, nil
+		return nil, warnings, nil
 	}
 	return settings, warnings, nil
 }

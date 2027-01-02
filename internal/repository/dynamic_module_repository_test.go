@@ -55,11 +55,27 @@ func TestDynamicModules_Uses(t *testing.T) {
 	b := models.RegisteredModule{Name: "fg-b", URL: "https://example.com/b", SHA256: strings.Repeat("b", 64)}
 	assert.Equal(t, []models.RegisteredModule{a, b}, registered(), "one entry per file, by name, for this template only")
 
-	// Adding again changes only whether it is registered.
+	// Adding again never unregisters: a live policy may still name the file.
 	again := use(tpl, route, "b")
 	again.Registered = false
 	require.NoError(t, repo.AddUse(again))
+	assert.Equal(t, []models.RegisteredModule{a, b}, registered())
+	changed, err := repo.Unregister(tpl, route, "fg-b")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, changed)
 	assert.Equal(t, []models.RegisteredModule{a}, registered())
+	changed, err = repo.Unregister(tpl, route, "fg-b")
+	require.NoError(t, err)
+	assert.Zero(t, changed, "already done")
+	_, err = repo.Unregister(tpl, route, "fg-a")
+	require.NoError(t, err)
+	assert.Equal(t, []models.RegisteredModule{a}, registered(), "the domain still has it")
+	require.NoError(t, repo.AddUse(use(tpl, route, "a")))
+	require.NoError(t, repo.AddUse(again))
+	require.NoError(t, repo.AddUse(use(tpl, route, "b")))
+	assert.Equal(t, []models.RegisteredModule{a, b}, registered(), "adding can register it again")
+	_, err = repo.Unregister(tpl, route, "fg-b")
+	require.NoError(t, err)
 	uses, err := repo.ListUsers(tpl)
 	require.NoError(t, err)
 	assert.Len(t, uses, 3)

@@ -164,8 +164,13 @@ var (
 
 var (
 	nat64 = netip.MustParsePrefix("64:ff9b::/96")
-	// Metadata services outside the link-local range: Alibaba Cloud and AWS.
-	metadata = []netip.Addr{netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("fd00:ec2::254")}
+	// Metadata services outside the link-local range.
+	metadata = []netip.Addr{
+		netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
+		netip.MustParseAddr("fd00:ec2::254"),   // AWS
+		netip.MustParseAddr("fd20:ce::254"),    // Google Cloud
+		netip.MustParseAddr("168.63.129.16"),   // Azure
+	}
 )
 
 // refusedAddress reports whether addr is the backend's own host or a cloud

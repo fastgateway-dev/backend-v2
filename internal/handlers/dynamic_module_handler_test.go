@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,6 +23,10 @@ import (
 func TestDynamicModuleHandler_StopAndAllow(t *testing.T) {
 	sha := strings.Repeat("a", 64)
 	urls := []string{"https://example.com/a.so"}
+	// Someone who closes the tab must not leave it half done.
+	closed, cancel := context.WithCancel(context.Background())
+	cancel()
+	keepsRunning := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
 	for name, tc := range map[string]struct {
 		err      error
 		status   int
@@ -44,9 +49,9 @@ func TestDynamicModuleHandler_StopAndAllow(t *testing.T) {
 				modules, templates, audit := mocks.NewMockTemplateModuleManager(t), mocks.NewMockTemplateReader(t), mocks.NewMockAuditService(t)
 				templates.On("GetByID", template.ID).Return(template, nil)
 				if action == "stop" {
-					modules.On("Stop", mock.Anything, template.ID, sha, user.ID).Return(urls, tc.err)
+					modules.On("Stop", keepsRunning, template.ID, sha, user.ID).Return(urls, tc.err)
 				} else {
-					modules.On("Allow", mock.Anything, template.ID, sha).Return(urls, tc.err)
+					modules.On("Allow", keepsRunning, template.ID, sha).Return(urls, tc.err)
 				}
 				if tc.audit != "" {
 					audit.On("LogAction", &project, user, action, "dynamicmodule", &template.ID, sha, mock.MatchedBy(func(d models.AuditDetails) bool {
@@ -60,7 +65,7 @@ func TestDynamicModuleHandler_StopAndAllow(t *testing.T) {
 				r.POST("/p/:projectId/t/:domainTemplateId/:sha256/stop", h.Stop)
 				r.POST("/p/:projectId/t/:domainTemplateId/:sha256/allow", h.Allow)
 				w := httptest.NewRecorder()
-				r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, fmt.Sprintf("/p/%s/t/%s/%s/%s", project, template.ID, sha, action), nil))
+				r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, fmt.Sprintf("/p/%s/t/%s/%s/%s", project, template.ID, sha, action), nil).WithContext(closed))
 				assert.Equal(t, tc.status, w.Code, w.Body.String())
 				assert.Contains(t, w.Body.String(), tc.inAnswer)
 			})

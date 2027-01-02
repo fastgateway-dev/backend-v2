@@ -160,6 +160,10 @@ type Route struct {
 	// Pending approval (if any)
 	PendingApproval *Approval `gorm:"-" json:"pendingApproval,omitempty"`
 
+	// SaveWarnings are problems found while saving that didn't stop it. The
+	// handlers put them in their own "warnings".
+	SaveWarnings []string `gorm:"-" json:"-"`
+
 	// Computed fields (not in DB)
 	ClientCount    int            `gorm:"-" json:"clientCount,omitempty"`    // Number of active client attachments
 	SecurityStatus SecurityStatus `gorm:"-" json:"securityStatus,omitempty"` // Security status based on clients and default policy

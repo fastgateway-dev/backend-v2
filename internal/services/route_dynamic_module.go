@@ -33,6 +33,14 @@ func checkRouteDynamicModule(modules ModuleManager, policies repository.EnvoyExt
 	return modules.Validate(context.Background(), domain.ProjectID, domain.DomainTemplateID, input.DynamicModule, previous)
 }
 
+// moduleWarnings returns what a save has to say about the check of its module.
+func moduleWarnings(check *modulecheck.Result) []string {
+	if check == nil || check.Warning == "" {
+		return nil
+	}
+	return []string{"Dynamic module: " + check.Warning}
+}
+
 // dynamicModuleOf returns the policy's dynamic module, or nil.
 func dynamicModuleOf(policy *models.EnvoyExtensionPolicy) *models.DynamicModuleExtensionConfig {
 	if policy == nil {

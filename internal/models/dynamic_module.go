@@ -25,6 +25,9 @@ type DynamicModuleExtensionConfig struct {
 const (
 	dynamicModuleMaxURL        = 4096
 	dynamicModuleMaxFilterName = 253
+	// Stopping a module keeps its config in an annotation. Kubernetes allows
+	// 256 KiB of those, and JSON can escape one byte as six.
+	dynamicModuleMaxConfig = 32 << 10
 )
 
 var sha256Pattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -59,8 +62,15 @@ func (m *DynamicModuleExtensionConfig) Validate() error {
 	if len(m.FilterName) > dynamicModuleMaxFilterName {
 		return errors.New("filterName must be at most 253 characters")
 	}
-	if m.Config != nil && !json.Valid([]byte(*m.Config)) {
-		return errors.New("config must be valid JSON")
+	if m.Config != nil {
+		if len(*m.Config) > dynamicModuleMaxConfig {
+			return errors.New("config must be at most 32 KiB")
+		}
+		// Not json.Valid: it accepts numbers that can't be decoded later.
+		var config any
+		if err := json.Unmarshal([]byte(*m.Config), &config); err != nil {
+			return errors.New("config must be valid JSON")
+		}
 	}
 	return nil
 }

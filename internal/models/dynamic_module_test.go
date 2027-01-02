@@ -34,6 +34,9 @@ func TestDynamicModule_Validate(t *testing.T) {
 		"short sha256":         {func(m *DynamicModuleExtensionConfig) { m.SHA256 = strings.Repeat("a", 63) }, "sha256 must be 64 hexadecimal characters"},
 		"long filter name":     {func(m *DynamicModuleExtensionConfig) { m.FilterName = strings.Repeat("a", 254) }, "filterName must be at most 253 characters"},
 		"config is not json":   {func(m *DynamicModuleExtensionConfig) { m.Config = str("{a:1}") }, "config must be valid JSON"},
+		"largest config":       {func(m *DynamicModuleExtensionConfig) { m.Config = str(`"` + strings.Repeat("<", 32<<10-2) + `"`) }, ""},
+		"config too large":     {func(m *DynamicModuleExtensionConfig) { m.Config = str(`"` + strings.Repeat("a", 32<<10-1) + `"`) }, "config must be at most 32 KiB"},
+		"number out of range":  {func(m *DynamicModuleExtensionConfig) { m.Config = str(`{"limit":1e999}`) }, "config must be valid JSON"},
 		"config is empty text": {func(m *DynamicModuleExtensionConfig) { m.Config = str("") }, "config must be valid JSON"},
 	} {
 		t.Run(name, func(t *testing.T) {

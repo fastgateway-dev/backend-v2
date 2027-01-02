@@ -192,7 +192,7 @@ domain-settings:
             $ref: '../schemas/domain.yaml#/UpdateDomainSettingsRequest'
     responses:
       '200':
-        description: Domain settings updated, with any operator-facing warnings (null if all settings disabled)
+        description: Domain settings updated, with any operator-facing warnings (null if there are neither client-facing settings nor warnings)
         content:
           application/json:
             schema:

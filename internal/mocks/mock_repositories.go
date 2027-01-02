@@ -19414,6 +19414,78 @@ func (_c *MockDynamicModuleRepository_Stop_Call) RunAndReturn(run func(stopped *
 	return _c
 }
 
+// Unregister provides a mock function for the type MockDynamicModuleRepository
+func (_mock *MockDynamicModuleRepository) Unregister(templateID uuid.UUID, owner models.ModuleOwner, name string) (int64, error) {
+	ret := _mock.Called(templateID, owner, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Unregister")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, models.ModuleOwner, string) (int64, error)); ok {
+		return returnFunc(templateID, owner, name)
+	}
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID, models.ModuleOwner, string) int64); ok {
+		r0 = returnFunc(templateID, owner, name)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(uuid.UUID, models.ModuleOwner, string) error); ok {
+		r1 = returnFunc(templateID, owner, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockDynamicModuleRepository_Unregister_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Unregister'
+type MockDynamicModuleRepository_Unregister_Call struct {
+	*mock.Call
+}
+
+// Unregister is a helper method to define mock.On call
+//   - templateID uuid.UUID
+//   - owner models.ModuleOwner
+//   - name string
+func (_e *MockDynamicModuleRepository_Expecter) Unregister(templateID any, owner any, name any) *MockDynamicModuleRepository_Unregister_Call {
+	return &MockDynamicModuleRepository_Unregister_Call{Call: _e.mock.On("Unregister", templateID, owner, name)}
+}
+
+func (_c *MockDynamicModuleRepository_Unregister_Call) Run(run func(templateID uuid.UUID, owner models.ModuleOwner, name string)) *MockDynamicModuleRepository_Unregister_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 uuid.UUID
+		if args[0] != nil {
+			arg0 = args[0].(uuid.UUID)
+		}
+		var arg1 models.ModuleOwner
+		if args[1] != nil {
+			arg1 = args[1].(models.ModuleOwner)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockDynamicModuleRepository_Unregister_Call) Return(n int64, err error) *MockDynamicModuleRepository_Unregister_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *MockDynamicModuleRepository_Unregister_Call) RunAndReturn(run func(templateID uuid.UUID, owner models.ModuleOwner, name string) (int64, error)) *MockDynamicModuleRepository_Unregister_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // WithTemplateLock provides a mock function for the type MockDynamicModuleRepository
 func (_mock *MockDynamicModuleRepository) WithTemplateLock(ctx context.Context, templateID uuid.UUID, fn func() error) error {
 	ret := _mock.Called(ctx, templateID, fn)

@@ -225,23 +225,38 @@ func (s *DynamicModules) Deploy(ctx context.Context, domainTemplateID *uuid.UUID
 		if err := apply(stopped); err != nil {
 			return settle(err)
 		}
-		released, err := s.repo.DeleteUses(templateID, owner, name)
-		if err != nil {
-			return fmt.Errorf("release dynamic modules: %w", err)
-		}
-		if released > 0 {
-			// Not an error for the caller: the deploy is done, and an unused
-			// entry is removed by the next write.
-			if err := s.writeTemplate(ctx, templateID); err != nil {
-				log.Printf("Remove unused dynamic modules from gateway template %s: %v", templateID, err)
-			}
+		// Not an error for the caller: the deploy is done, and what is left is
+		// removed by the owner's next deploy or the template's next write.
+		if err := s.release(ctx, templateID, owner, name, stopped); err != nil {
+			log.Printf("Remove unused dynamic modules from gateway template %s: %v", templateID, err)
 		}
 		return nil
 	})
 }
 
+// release takes what the owner's policies no longer name off the template's
+// list: every file but the one named name, and that one too if it is stopped.
+func (s *DynamicModules) release(ctx context.Context, templateID uuid.UUID, owner models.ModuleOwner, name string, stopped bool) error {
+	released, err := s.repo.DeleteUses(templateID, owner, name)
+	if err != nil {
+		return err
+	}
+	if stopped {
+		n, err := s.repo.Unregister(templateID, owner, name)
+		if err != nil {
+			return err
+		}
+		released += n
+	}
+	if released == 0 {
+		return nil
+	}
+	return s.writeTemplate(ctx, templateID)
+}
+
 // register adds the module to the template's list and records the use. A
-// stopped module is only recorded.
+// stopped module is only recorded. If it is still on the list, because Stop
+// could not change the owner's policies, it stays there until they are applied.
 func (s *DynamicModules) register(ctx context.Context, templateID uuid.UUID, owner models.ModuleOwner, module *models.DynamicModuleExtensionConfig) (stopped bool, err error) {
 	if stopped, err = s.repo.IsStopped(templateID, module.SHA256); err != nil {
 		return false, fmt.Errorf("read stopped dynamic modules: %w", err)

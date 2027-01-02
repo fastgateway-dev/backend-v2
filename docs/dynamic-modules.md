@@ -48,13 +48,13 @@ Open a route, or a domain's settings, and fill in **Extensions > Dynamic Module*
 | URL | Link to the `.so` file |
 | SHA-256 | Its checksum |
 | Filter name | Optional, for a file that contains several filters |
-| Config | Optional JSON, passed to the module |
+| Config | Optional JSON of at most 32 KiB, passed to the module |
 
 - **On a route**, the change goes live after the normal approval and a deploy.
 - **On a domain**, it goes live as soon as you save. There is no approval step.
 - A route that has its own extensions or WAF doesn't run the domain's module. The domain page lists those routes.
 
-FastGateway checks the file when you save, without running it. It refuses a wrong checksum, a redirect, a file that is too big, and a file that isn't an Envoy module for 64-bit Linux. If FastGateway can't reach the link, it only warns, because your gateway pods may be on another network. It never downloads from loopback, link-local or cloud metadata addresses.
+FastGateway checks the file when you save, without running it. It refuses a wrong checksum, a redirect, a file that is too big, and a file that isn't an Envoy module for 64-bit Linux. If FastGateway can't reach the link, it only warns, in the preview and after saving, because your gateway pods may be on another network. It never downloads from loopback, link-local or cloud metadata addresses.
 
 One gateway template can hold 16 different files.
 

@@ -186,3 +186,35 @@ func TestListTemplateModules(t *testing.T) {
 	assert.Equal(t, "sam", z.StoppedBy)
 	assert.Empty(t, z.URL)
 }
+
+// Stop could not change the route's policy, so that one still names the file.
+// A deploy that fails as well must not take the file off the gateway's list.
+func TestStop_PolicyFailsThenDeployFails(t *testing.T) {
+	f, route := stopFixture(t)
+	f.policies.fail["ns-r1"] = assert.AnError
+	require.Error(t, f.stop("a"))
+	require.ErrorIs(t, f.deploy(route, file("a"), assert.AnError), assert.AnError)
+	f.take()
+	require.NoError(t, f.deploy(owner(), file("c"), nil))
+	assert.Contains(t, f.take(), "envoyproxy [a b c]")
+
+	// Once the deploy works, no policy of the route names it.
+	require.NoError(t, f.deploy(route, file("a"), nil))
+	f.take()
+	delete(f.policies.fail, "ns-r1")
+	require.NoError(t, f.stop("a"), "trying again finishes the stop")
+	require.NoError(t, f.deploy(owner(), file("d"), nil))
+	assert.Contains(t, f.take(), "envoyproxy [b c d]")
+}
+
+// Only the owner's own use is taken off after its deploy.
+func TestDeployStoppedFile_UnregistersAfterApply(t *testing.T) {
+	f := newModulesFixture(t)
+	route := f.place(owner(), "r1", uuid.New())
+	require.NoError(t, f.deploy(route, file("a"), nil))
+	f.policies.fail["ns-r1"] = assert.AnError
+	require.Error(t, f.stop("a"))
+	f.take()
+	require.NoError(t, f.deploy(route, file("a"), nil))
+	assert.Equal(t, []string{"lock", "add a", "apply stopped=true", "unregister a", "envoyproxy []", "unlock"}, f.take())
+}

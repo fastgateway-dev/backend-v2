@@ -498,11 +498,10 @@ func (h *DomainHandler) UpdateDomainSettings(c *gin.Context) {
 		c.Request.UserAgent(),
 	)
 
-	// settings is nil when the write emptied every CTP/BTP/extension config
-	// for this domain (see UpdateDomainSettings) -- preserve the pre-existing
-	// "null" response for that case rather than wrapping it, since there are
-	// never any warnings to attach to a deleted settings record.
-	if settings == nil {
+	// settings is nil when no client-facing settings are stored (see
+	// UpdateDomainSettings). That answer stays "null", unless there are warnings
+	// about the extensions that were saved.
+	if settings == nil && len(warnings) == 0 {
 		c.JSON(http.StatusOK, nil)
 		return
 	}

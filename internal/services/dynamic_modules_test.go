@@ -22,9 +22,10 @@ import (
 
 // memoryModules is the repository in memory. It records the order of changes.
 type memoryModules struct {
-	uses    []models.DynamicModuleUse
-	stopped []models.StoppedDynamicModule
-	locks   int
+	failDelete error
+	uses       []models.DynamicModuleUse
+	stopped    []models.StoppedDynamicModule
+	locks      int
 
 	ownExtensions []models.RouteRef
 	places        map[uuid.UUID]modulePlace // by owner
@@ -70,7 +71,7 @@ func (m *memoryModules) AddUse(use *models.DynamicModuleUse) error {
 	m.note("add %s", use.SHA256[:1])
 	for i, u := range m.uses {
 		if u.Name == use.Name && sameOwner(u, models.ModuleOwner{RouteID: use.RouteID, DomainID: use.DomainID}) {
-			m.uses[i].Registered = use.Registered
+			m.uses[i].Registered = u.Registered || use.Registered
 			return nil
 		}
 	}
@@ -79,11 +80,25 @@ func (m *memoryModules) AddUse(use *models.DynamicModuleUse) error {
 }
 
 func (m *memoryModules) DeleteUses(_ uuid.UUID, owner models.ModuleOwner, except string) (int64, error) {
+	if m.failDelete != nil {
+		return 0, m.failDelete
+	}
 	n := len(m.uses)
 	m.uses = slices.DeleteFunc(m.uses, func(u models.DynamicModuleUse) bool { return sameOwner(u, owner) && u.Name != except })
 	if d := n - len(m.uses); d > 0 {
 		m.note("release")
 		return int64(d), nil
+	}
+	return 0, nil
+}
+
+func (m *memoryModules) Unregister(_ uuid.UUID, owner models.ModuleOwner, name string) (int64, error) {
+	for i, u := range m.uses {
+		if sameOwner(u, owner) && u.Name == name && u.Registered {
+			m.note("unregister %s", u.SHA256[:1])
+			m.uses[i].Registered = false
+			return 1, nil
+		}
 	}
 	return 0, nil
 }
@@ -289,6 +304,17 @@ func TestDynamicModules_Failures(t *testing.T) {
 		f.cluster.fail[2] = assert.AnError
 		require.NoError(t, f.deploy(route, nil, nil), "the route is fine; only an unused entry is left")
 		assert.Empty(t, f.repo.uses)
+	})
+	t.Run("clean-up in the database", func(t *testing.T) {
+		f := newModulesFixture(t)
+		route := owner()
+		require.NoError(t, f.deploy(route, file("a"), nil))
+		f.repo.failDelete = assert.AnError
+		require.NoError(t, f.deploy(route, nil, nil), "the route is live; the next deploy cleans up")
+		f.repo.failDelete = nil
+		f.take()
+		require.NoError(t, f.deploy(route, nil, nil))
+		assert.Contains(t, f.take(), "envoyproxy []")
 	})
 }
 
