@@ -8,6 +8,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 // DynamicModuleExtensionConfig is an Envoy dynamic module: a shared library
@@ -72,6 +75,39 @@ func (m *DynamicModuleExtensionConfig) RegisteredName() string {
 // RegisteredModule is one file a gateway template lets its gateways load.
 type RegisteredModule struct {
 	Name   string
-	URL    string
-	SHA256 string
+	URL    string `gorm:"column:url"`
+	SHA256 string `gorm:"column:sha256"`
 }
+
+// ModuleOwner is the route or the domain that uses a module. Exactly one is set.
+type ModuleOwner struct {
+	RouteID  *uuid.UUID
+	DomainID *uuid.UUID
+}
+
+// DynamicModuleUse records that a route or domain has a module deployed.
+type DynamicModuleUse struct {
+	ID               uuid.UUID  `gorm:"type:uuid;primary_key;default:gen_random_uuid()"`
+	DomainTemplateID uuid.UUID  `gorm:"type:uuid;not null"`
+	RouteID          *uuid.UUID `gorm:"type:uuid"`
+	DomainID         *uuid.UUID `gorm:"type:uuid"`
+	Name             string     `gorm:"not null"`
+	URL              string     `gorm:"column:url;not null"`
+	SHA256           string     `gorm:"column:sha256;not null"`
+	Registered       bool       `gorm:"not null"` // false while an admin has it stopped
+	CreatedAt        time.Time  `gorm:"not null;default:now()"`
+}
+
+// TableName returns the table name for DynamicModuleUse
+func (DynamicModuleUse) TableName() string { return "dynamic_module_uses" }
+
+// StoppedDynamicModule is a file that no gateway of the template may run.
+type StoppedDynamicModule struct {
+	DomainTemplateID uuid.UUID  `gorm:"type:uuid;primary_key"`
+	SHA256           string     `gorm:"column:sha256;primary_key"`
+	StoppedBy        *uuid.UUID `gorm:"type:uuid"`
+	StoppedAt        time.Time  `gorm:"not null;default:now()"`
+}
+
+// TableName returns the table name for StoppedDynamicModule
+func (StoppedDynamicModule) TableName() string { return "stopped_dynamic_modules" }
