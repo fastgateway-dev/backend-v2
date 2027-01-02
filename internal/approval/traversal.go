@@ -50,6 +50,18 @@ func (e *Engine) Submit(spec Spec) (*models.Approval, error) {
 		return nil, err
 	}
 
+	return e.create(spec, models.ApprovalStatusPending, stages)
+}
+
+// RecordApproved persists an approval that needs no review, for a project that
+// has approvals turned off. It has no stages and calls no completer: the caller
+// applies the change itself. The record is what tells a later deploy whether
+// the change was a create, an update or a delete.
+func (e *Engine) RecordApproved(spec Spec) (*models.Approval, error) {
+	return e.create(spec, models.ApprovalStatusApproved, nil)
+}
+
+func (e *Engine) create(spec Spec, status models.ApprovalStatus, stages []models.ApprovalStage) (*models.Approval, error) {
 	a := &models.Approval{
 		ProjectID:         spec.ProjectID,
 		EntityType:        spec.EntityType,
@@ -58,7 +70,7 @@ func (e *Engine) Submit(spec Spec) (*models.Approval, error) {
 		ConfigSnapshot:    spec.ConfigSnapshot,
 		PreviousConfig:    spec.PreviousConfig,
 		SubmittedBy:       spec.SubmittedBy,
-		Status:            models.ApprovalStatusPending,
+		Status:            status,
 		ChangeDescription: spec.ChangeDescription,
 		AIReview:          spec.AIReview,
 		Stages:            stages,

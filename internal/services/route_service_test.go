@@ -8317,6 +8317,10 @@ func TestRouteService_Create_ApprovalsDisabled_LeavesRouteApproved(t *testing.T)
 		return r.Status == models.RouteStatusApproved
 	})).Return(nil)
 
+	approvalRepo.On("Create", mock.MatchedBy(func(a *models.Approval) bool {
+		return a.Status == models.ApprovalStatusApproved && a.Action == models.ApprovalActionCreate && len(a.Stages) == 0
+	})).Return(nil)
+
 	result, err := svc.Create(domainID, &services.CreateRouteInput{
 		Name: "user-api", TeamID: teamID, Config: makeBasicHTTPRouteConfig(),
 	}, createdBy)
@@ -8325,8 +8329,8 @@ func TestRouteService_Create_ApprovalsDisabled_LeavesRouteApproved(t *testing.T)
 	// THE ROUTE IS `approved`, NOT `active`. This is the fact the attach
 	// fast paths' {active} from-set contradicted.
 	assert.Equal(t, models.RouteStatusApproved, result.Status)
-	assert.Nil(t, result.PendingApproval, "no approval is submitted when approvals are disabled")
-	approvalRepo.AssertNotCalled(t, "Create", mock.Anything)
+	assert.Nil(t, result.PendingApproval, "nothing waits for a reviewer when approvals are disabled")
+	approvalRepo.AssertExpectations(t)
 	policyRepo.AssertNotCalled(t, "GetByProjectAndEntity", mock.Anything, mock.Anything, mock.Anything)
 	routeRepo.AssertExpectations(t)
 }
@@ -8349,6 +8353,10 @@ func TestRouteService_Update_ApprovalsDisabled_GoesToPendingDeploy(t *testing.T)
 	approvalRepo.On("GetPendingByEntityID", models.ApprovalEntityRoute, routeID).Return(nil, errors.New("not found"))
 	routeRepo.On("Update", mock.AnythingOfType("*models.Route")).Return(nil)
 
+	approvalRepo.On("Create", mock.MatchedBy(func(a *models.Approval) bool {
+		return a.Status == models.ApprovalStatusApproved && a.Action == models.ApprovalActionUpdate && len(a.Stages) == 0
+	})).Return(nil)
+
 	result, err := svc.Update(routeID, &services.UpdateRouteInput{
 		Config:      makeBasicHTTPRouteConfig(),
 		Description: "revised",
@@ -8358,7 +8366,7 @@ func TestRouteService_Update_ApprovalsDisabled_GoesToPendingDeploy(t *testing.T)
 	// active -> pending_update (persisted) -> pending_deploy, both through To.
 	assert.Equal(t, models.RouteStatusPendingDeploy, result.Status)
 	assert.Equal(t, "revised", result.Description, "the caller's field edits must survive both transitions")
-	approvalRepo.AssertNotCalled(t, "Create", mock.Anything)
+	approvalRepo.AssertExpectations(t)
 	routeRepo.AssertExpectations(t)
 }
 
@@ -8418,11 +8426,15 @@ func TestRouteService_Delete_ApprovalsDisabled_GoesToPendingDeploy(t *testing.T)
 	domainRepo.On("GetByID", domainID).Return(&models.Domain{ID: domainID, ProjectID: projectID}, nil)
 	routeRepo.On("Update", mock.AnythingOfType("*models.Route")).Return(nil)
 
+	approvalRepo.On("Create", mock.MatchedBy(func(a *models.Approval) bool {
+		return a.Status == models.ApprovalStatusApproved && a.Action == models.ApprovalActionDelete && len(a.Stages) == 0
+	})).Return(nil)
+
 	result, err := svc.Delete(routeID, uuid.New())
 
 	require.NoError(t, err)
 	assert.Equal(t, models.RouteStatusPendingDeploy, result.Status)
-	approvalRepo.AssertNotCalled(t, "Create", mock.Anything)
+	approvalRepo.AssertExpectations(t)
 	routeRepo.AssertExpectations(t)
 }
 
