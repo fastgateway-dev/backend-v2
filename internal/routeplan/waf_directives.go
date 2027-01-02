@@ -25,6 +25,9 @@ var wafBodyDirectives = []string{
 	`SecRequestBodyLimitAction ProcessPartial`,
 	`SecRule REQUEST_HEADERS:Content-Type "@rx ^[^a-z]*(?:application(?:/soap\+|/)|text/)xml" "id:890001,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=XML"`,
 	`SecRule REQUEST_HEADERS:Content-Type "@rx ^[^a-z]*application/(?:[^\s;,]*[+])?json" "id:890002,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=JSON"`,
+	// The cut can land inside a character or its %XX code. Don't let the CRS
+	// encoding rules count that against the request.
+	`SecRule INBOUND_DATA_ERROR "@eq 1" "id:890003,phase:2,t:none,pass,nolog,ctl:ruleRemoveById=920240,ctl:ruleRemoveById=920250"`,
 }
 
 // CorazaDirectives lists the directives that a WAF runs with, in order.

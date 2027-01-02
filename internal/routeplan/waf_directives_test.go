@@ -32,6 +32,7 @@ func TestCorazaDirectives(t *testing.T) {
 			`SecRequestBodyLimitAction ProcessPartial`,
 			`SecRule REQUEST_HEADERS:Content-Type "@rx ^[^a-z]*(?:application(?:/soap\+|/)|text/)xml" "id:890001,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=XML"`,
 			`SecRule REQUEST_HEADERS:Content-Type "@rx ^[^a-z]*application/(?:[^\s;,]*[+])?json" "id:890002,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=JSON"`,
+			`SecRule INBOUND_DATA_ERROR "@eq 1" "id:890003,phase:2,t:none,pass,nolog,ctl:ruleRemoveById=920240,ctl:ruleRemoveById=920250"`,
 			`SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level=3"`,
 			`SecAction "id:900110,phase:1,pass,t:none,nolog,setvar:tx.inbound_anomaly_score_threshold=7"`,
 			`Include @crs-setup-conf`,

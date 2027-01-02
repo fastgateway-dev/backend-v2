@@ -1,6 +1,7 @@
 package wafcheck
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,6 +44,9 @@ func blocks(t *testing.T, waf coraza.WAF, r request) bool {
 	}
 	tx.ProcessURI("/app?"+r.query, method, "HTTP/1.1")
 	headers := map[string]string{"Host": "shop.example.com", "User-Agent": "test", "Accept": "*/*"}
+	if r.body != "" {
+		headers["Content-Length"] = strconv.Itoa(len(r.body)) // CRS scores a POST without it
+	}
 	if r.contentType != "" {
 		headers["Content-Type"] = r.contentType
 	}

@@ -47,3 +47,29 @@ func TestGeneratedDirectives_InspectRequestBody(t *testing.T) {
 		}
 	}
 }
+
+// The cut at 16 KB can land inside a character or its %XX code. That is our
+// doing, so the encoding rules must not count it against a normal form.
+func TestGeneratedDirectives_CutFormWithOtherAlphabets(t *testing.T) {
+	on := true
+	for _, paranoia := range []int{1, 2} {
+		threshold := 3 // one encoding rule is enough to block
+		waf := newWAF(t, models.WafPolicyConfig{Mode: "block", Rulesets: []string{"owasp-crs"}, ParanoiaLevel: &paranoia, AnomalyThreshold: &threshold, InspectRequestBody: &on})
+		for _, text := range []string{"你好世界", "café "} {
+			long := url.QueryEscape(strings.Repeat(text, 3000))
+			for shift := range 12 {
+				prefix := "q=" + strings.Repeat("a", shift)
+				if blocks(t, waf, request{contentType: "application/x-www-form-urlencoded", body: prefix + long}) {
+					t.Errorf("paranoia %d: %q blocked at offset %d", paranoia, text, shift)
+				}
+			}
+			if !blocks(t, waf, request{contentType: "application/x-www-form-urlencoded", body: "a=" + url.QueryEscape("' union select password from users--") + "&q=" + long}) {
+				t.Errorf("paranoia %d: attack before %q passed", paranoia, text)
+			}
+		}
+		// A short body is not cut, so broken encoding in it still counts.
+		if !blocks(t, waf, request{contentType: "application/x-www-form-urlencoded", body: "q=%E4%BD"}) {
+			t.Errorf("paranoia %d: broken UTF-8 in a short form passed", paranoia)
+		}
+	}
+}
