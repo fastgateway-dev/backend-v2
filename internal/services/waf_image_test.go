@@ -17,7 +17,7 @@ func (v egVersion) Has(_ context.Context, _ uuid.UUID, name string) bool {
 }
 
 func TestWAFImageFollowsEnvoyGatewayVersion(t *testing.T) {
-	const tinyGo, goBuild = "ghcr.io/corazawaf/coraza-proxy-wasm:0.6.0", "ghcr.io/zufardhiyaulhaq/coraza-proxy-wasm:1.1.0"
+	const tinyGo, goBuild = "ghcr.io/corazawaf/coraza-proxy-wasm:0.6.0", "ghcr.io/zufardhiyaulhaq/coraza-proxy-wasm:1.2.0"
 	for version, want := range map[string]string{
 		"1.7.5": tinyGo, "1.8.4": tinyGo, "v1.9.1": goBuild, "1.10.1": goBuild,
 		"": tinyGo, // not detected: the one that loads everywhere

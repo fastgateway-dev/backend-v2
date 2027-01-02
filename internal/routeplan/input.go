@@ -18,7 +18,7 @@ const (
 
 	// The build made with standard Go; see capabilities.CapWAFGoBuild.
 	goBuildWAFImage = "ghcr.io/zufardhiyaulhaq/coraza-proxy-wasm"
-	goBuildWAFTag   = "1.1.0"
+	goBuildWAFTag   = "1.2.0"
 )
 
 // WAFConfig is the coraza-proxy-wasm image the WAF EnvoyExtensionPolicy points
