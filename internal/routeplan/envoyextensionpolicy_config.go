@@ -108,7 +108,8 @@ func BuildEnvoyExtensionPolicyK8sConfig(route *models.Route, domain *models.Doma
 						URL: waf.ImageURL(),
 					},
 				},
-				Config: &corazaConfig,
+				Config:   &corazaConfig,
+				FailOpen: wafPolicy.Config.FailStrategy == models.WafFailOpen,
 			}
 			// Left out for the default: Envoy Gateway before 1.10 does not
 			// know the field.

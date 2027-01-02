@@ -39,9 +39,19 @@ WafPolicyConfig:
         Which routes share the Wasm VM that runs the WAF. Policy gives each
         route its own VM. With Namespace, all WAF routes in the same Kubernetes
         namespace that also set it share one VM per Envoy worker. This uses less
-        memory, and each route keeps its own rules, but if the shared VM crashes,
-        all of its routes fail. Setting Namespace requires Envoy Gateway 1.10 or
+        memory, and each route keeps its own rules, but a crash of the
+        shared VM affects all of its routes. Setting Namespace requires Envoy Gateway 1.10 or
         later.
+    failStrategy:
+      type: string
+      enum: [FailOpen, FailClosed]
+      description: >-
+        What happens to requests when the WAF can't load or crashes. FailOpen
+        lets them through without WAF protection. FailClosed answers with a 5xx
+        error. When left out, a new WAF policy gets FailOpen and an existing one
+        keeps what it has. A stored policy without this field is FailClosed. It
+        does not cover an invalid custom directive: Envoy then rejects the
+        update of the whole listener, whatever is set here.
 
 WafPolicy:
   type: object

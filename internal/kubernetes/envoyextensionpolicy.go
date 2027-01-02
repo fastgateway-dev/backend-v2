@@ -42,6 +42,10 @@ type WasmExtensionPolicyConfig struct {
 
 	// VMSharingScope requires Envoy Gateway 1.10 or later; left out when empty.
 	VMSharingScope string `json:"VMSharingScope,omitempty"`
+
+	// FailOpen lets requests through when the extension fails; left out when
+	// false, which is Envoy Gateway's default.
+	FailOpen bool `json:"FailOpen,omitempty"`
 }
 
 // WasmCodeSourcePolicyConfig represents Wasm code source
@@ -146,6 +150,9 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 			}
 			if wasm.VMSharingScope != "" {
 				wasmMap["vmSharingScope"] = wasm.VMSharingScope
+			}
+			if wasm.FailOpen {
+				wasmMap["failOpen"] = true
 			}
 			if wasm.Config != nil {
 				// Parse the JSON config string and set it directly as an object

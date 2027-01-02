@@ -69,8 +69,10 @@ func TestRouteService_Create_KeepsWAFVMSharingScope(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, models.WasmVMSharingNamespace, snapshotWAF(t, approval).VMSharingScope)
+	assert.Equal(t, models.WafFailOpen, snapshotWAF(t, approval).FailStrategy, "a new WAF fails open")
 	require.NotNil(t, saved)
 	assert.Equal(t, models.WasmVMSharingNamespace, saved.Config.VMSharingScope)
+	assert.Equal(t, models.WafFailOpen, saved.Config.FailStrategy, "a new WAF fails open")
 }
 
 func TestRouteService_Update_KeepsWAFVMSharingScope(t *testing.T) {
@@ -107,8 +109,10 @@ func TestRouteService_Update_KeepsWAFVMSharingScope(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, models.WasmVMSharingNamespace, snapshotWAF(t, approval).VMSharingScope)
+	assert.Equal(t, models.WafFailOpen, snapshotWAF(t, approval).FailStrategy, "a new WAF fails open")
 	require.NotNil(t, saved)
 	assert.Equal(t, models.WasmVMSharingNamespace, saved.Config.VMSharingScope)
+	assert.Equal(t, models.WafFailOpen, saved.Config.FailStrategy, "a new WAF fails open")
 }
 
 func TestRouteService_Create_WAFVMSharingGated(t *testing.T) {
