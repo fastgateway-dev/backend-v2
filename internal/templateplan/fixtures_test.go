@@ -1,6 +1,10 @@
 package templateplan
 
-import "github.com/fastgateway-dev/backend-v2/internal/models"
+import (
+	"strings"
+
+	"github.com/fastgateway-dev/backend-v2/internal/models"
+)
 
 // templateManifestFixture is one domain-template manifest input, snapshotted
 // through the builder it names. Build closes over its own inputs so each
@@ -48,7 +52,7 @@ func envoyProxyFixtures() []templateManifestFixture {
 		{
 			Name: "envoyproxy-bare",
 			Build: func() any {
-				return BuildEnvoyProxyConfig(fixtureTemplate())
+				return BuildEnvoyProxyConfig(fixtureTemplate(), nil)
 			},
 		},
 		// LoadBalancer exposure with ExternalTrafficPolicy: Local, plus a
@@ -63,7 +67,16 @@ func envoyProxyFixtures() []templateManifestFixture {
 				dt.LoadBalancerClass = "service.k8s.aws/nlb"
 				dt.Annotations = models.Annotations{"service.beta.kubernetes.io/aws-load-balancer-type": "nlb"}
 				dt.PodAnnotations = models.Annotations{"prometheus.io/scrape": "true"}
-				return BuildEnvoyProxyConfig(dt)
+				return BuildEnvoyProxyConfig(dt, nil)
+			},
+		},
+		// The files the template's routes and domains use.
+		{
+			Name: "envoyproxy-dynamic-modules",
+			Build: func() any {
+				return BuildEnvoyProxyConfig(fixtureTemplate(), []models.RegisteredModule{
+					{Name: "fg-1", URL: "https://example.com/filter.so", SHA256: strings.Repeat("a", 64)},
+				})
 			},
 		},
 		// ScalingConfig set (HPA form).
@@ -76,7 +89,7 @@ func envoyProxyFixtures() []templateManifestFixture {
 					MinReplicas: i32Ptr(2),
 					MaxReplicas: i32Ptr(10),
 				}
-				return BuildEnvoyProxyConfig(dt)
+				return BuildEnvoyProxyConfig(dt, nil)
 			},
 		},
 		// TelemetryAccessLog + TelemetryTracing + TelemetryMetrics all set at
@@ -105,7 +118,7 @@ func envoyProxyFixtures() []templateManifestFixture {
 					EnableVirtualHostStats: true,
 					EnablePerEndpointStats: true,
 				}
-				return BuildEnvoyProxyConfig(dt)
+				return BuildEnvoyProxyConfig(dt, nil)
 			},
 		},
 		// PodPlacement + PDBConfig + DeploymentStrategy all set at once, to pin
@@ -129,7 +142,7 @@ func envoyProxyFixtures() []templateManifestFixture {
 						MaxUnavailable: "0",
 					},
 				}
-				return BuildEnvoyProxyConfig(dt)
+				return BuildEnvoyProxyConfig(dt, nil)
 			},
 		},
 		// MergeGateways: true, on its own.
@@ -138,7 +151,7 @@ func envoyProxyFixtures() []templateManifestFixture {
 			Build: func() any {
 				dt := fixtureTemplate()
 				dt.MergeGateways = true
-				return BuildEnvoyProxyConfig(dt)
+				return BuildEnvoyProxyConfig(dt, nil)
 			},
 		},
 		// Every field BuildEnvoyProxyConfig maps, set to a distinct non-zero
@@ -171,7 +184,7 @@ func envoyProxyFixtures() []templateManifestFixture {
 				dt.PodPlacement = &models.PodPlacementConfig{PriorityClassName: "system-cluster-critical"}
 				dt.PDBConfig = &models.PDBConfig{Kind: "minAvailable", Amount: "1"}
 				dt.DeploymentStrategy = &models.DeploymentStrategyConfig{Type: "Recreate"}
-				return BuildEnvoyProxyConfig(dt)
+				return BuildEnvoyProxyConfig(dt, nil)
 			},
 		},
 	}

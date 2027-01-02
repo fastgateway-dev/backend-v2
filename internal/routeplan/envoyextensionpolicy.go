@@ -33,6 +33,20 @@ func BuildExtProcPolicyConfig(extProc *models.ExtProcExtensionConfig) kubernetes
 	return cfg
 }
 
+// BuildDynamicModulePolicyConfig returns how a policy uses the module, or nil
+// without one.
+func BuildDynamicModulePolicyConfig(module *models.DynamicModuleExtensionConfig, stopped bool) *kubernetes.DynamicModulePolicyConfig {
+	if module == nil {
+		return nil
+	}
+	return &kubernetes.DynamicModulePolicyConfig{
+		Name:       module.RegisteredName(),
+		FilterName: module.FilterName,
+		Config:     module.Config,
+		Stopped:    stopped,
+	}
+}
+
 // GenerateAPIKeyEnvoyExtensionPolicyYAML generates EnvoyExtensionPolicy YAML for a per-client HTTPRoute.
 // Delegates to BuildEnvoyExtensionPolicyK8sConfig (Phase 2H), passing routeName as
 // targetRouteName and no WAF policy -- the per-client path never has one in scope.
@@ -41,7 +55,7 @@ func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.
 		return ""
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, extPolicy, nil, WAFConfig{})
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, extPolicy, nil, WAFConfig{}, false)
 
 	eep := kubernetes.BuildEnvoyExtensionPolicy(config)
 	if eep == nil {
@@ -87,7 +101,7 @@ func GenerateEnvoyExtensionPolicyYAMLWithWaf(route *models.Route, domain *models
 		wafPolicy = &models.WafPolicy{Config: wafInput.ToConfig()}
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf)
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf, false)
 
 	// Build the EnvoyExtensionPolicy object
 	extensionPolicy := kubernetes.BuildEnvoyExtensionPolicy(config)
@@ -117,7 +131,7 @@ func GenerateEnvoyExtensionPolicyYAMLFromSnapshot(route *models.Route, domain *m
 		return ""
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, extPolicy, wafPolicy, waf)
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, extPolicy, wafPolicy, waf, false)
 
 	// Build the EnvoyExtensionPolicy object
 	extensionPolicy := kubernetes.BuildEnvoyExtensionPolicy(config)

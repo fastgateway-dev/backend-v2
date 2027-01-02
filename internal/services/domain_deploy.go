@@ -193,7 +193,7 @@ func (s *DomainService) applyDomainEnvoyExtensionPolicy(ctx context.Context, dom
 	}
 
 	// Build K8s config and deploy
-	k8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, extConfig)
+	k8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, extConfig, false)
 	if k8sConfig == nil {
 		return nil
 	}

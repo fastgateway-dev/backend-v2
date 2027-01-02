@@ -183,7 +183,7 @@ func (s *DomainService) GenerateYAMLs(domainID uuid.UUID) (*DomainYAMLs, error) 
 	// Build EnvoyExtensionPolicy YAML (if domain-level extension policy exists)
 	extPolicy, err := s.extPolicyRepo.GetByDomainID(domainID)
 	if err == nil && extPolicy != nil && !extPolicy.Config.IsEmpty() {
-		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config)
+		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config, false)
 		if extK8sConfig != nil {
 			extObj := kubernetes.BuildEnvoyExtensionPolicy(extK8sConfig)
 			if extObj != nil {
@@ -385,7 +385,7 @@ func (s *DomainService) PreviewSettingsChanges(domainID uuid.UUID, input *Domain
 	// Build current EnvoyExtensionPolicy YAML
 	extPolicy, err := s.extPolicyRepo.GetByDomainID(domainID)
 	if err == nil && extPolicy != nil && !extPolicy.Config.IsEmpty() {
-		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config)
+		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config, false)
 		if extK8sConfig != nil {
 			extObj := kubernetes.BuildEnvoyExtensionPolicy(extK8sConfig)
 			if extObj != nil {
@@ -397,7 +397,7 @@ func (s *DomainService) PreviewSettingsChanges(domainID uuid.UUID, input *Domain
 
 	// Build proposed EnvoyExtensionPolicy YAML
 	if input.ExtensionPolicy != nil && !input.ExtensionPolicy.IsEmpty() {
-		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, input.ExtensionPolicy)
+		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, input.ExtensionPolicy, false)
 		if extK8sConfig != nil {
 			extObj := kubernetes.BuildEnvoyExtensionPolicy(extK8sConfig)
 			if extObj != nil {

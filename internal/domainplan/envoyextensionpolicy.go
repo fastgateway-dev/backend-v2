@@ -3,10 +3,12 @@ package domainplan
 import (
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 )
 
-// BuildEnvoyExtensionPolicyConfig builds an EnvoyExtensionPolicyK8sConfig for a domain-level extension policy targeting the Gateway
-func BuildEnvoyExtensionPolicyConfig(domain *models.Domain, extConfig *models.EnvoyExtensionPolicyConfig) *kubernetes.EnvoyExtensionPolicyK8sConfig {
+// BuildEnvoyExtensionPolicyConfig builds an EnvoyExtensionPolicyK8sConfig for a domain-level extension policy targeting the Gateway.
+// moduleStopped says whether an admin stopped the domain's dynamic module.
+func BuildEnvoyExtensionPolicyConfig(domain *models.Domain, extConfig *models.EnvoyExtensionPolicyConfig, moduleStopped bool) *kubernetes.EnvoyExtensionPolicyK8sConfig {
 	if extConfig == nil || extConfig.IsEmpty() {
 		return nil
 	}
@@ -97,6 +99,8 @@ func BuildEnvoyExtensionPolicyConfig(domain *models.Domain, extConfig *models.En
 		}
 		config.ExtProc = append(config.ExtProc, cfg)
 	}
+
+	config.DynamicModule = routeplan.BuildDynamicModulePolicyConfig(extConfig.DynamicModule, moduleStopped)
 
 	return config
 }

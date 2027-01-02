@@ -18,11 +18,13 @@ import (
 // site has no WAF policy in scope and passes wafPolicy as nil, in which case
 // no WAF wasm entry is added and waf is never consulted.
 //
+// moduleStopped says whether an admin stopped the route's dynamic module.
+//
 // This function only assembles. Whether to build at all is decided by the
 // caller's own guard, which stays at the call site:
 //   - route_deploy.go returns early on !hasGenericExtensions && !hasWaf
 //   - route_clients_apikey.go returns early on policy == nil || policy.Config.IsEmpty()
-func BuildEnvoyExtensionPolicyK8sConfig(route *models.Route, domain *models.Domain, targetRouteName string, policy *models.EnvoyExtensionPolicy, wafPolicy *models.WafPolicy, waf WAFConfig) *kubernetes.EnvoyExtensionPolicyK8sConfig {
+func BuildEnvoyExtensionPolicyK8sConfig(route *models.Route, domain *models.Domain, targetRouteName string, policy *models.EnvoyExtensionPolicy, wafPolicy *models.WafPolicy, waf WAFConfig, moduleStopped bool) *kubernetes.EnvoyExtensionPolicyK8sConfig {
 	// Check if we have any extensions to deploy
 	hasGenericExtensions := policy != nil && !policy.Config.IsEmpty()
 	hasWaf := wafPolicy != nil && !wafPolicy.Config.IsEmpty()
@@ -94,6 +96,10 @@ func BuildEnvoyExtensionPolicyK8sConfig(route *models.Route, domain *models.Doma
 	// Add ExtProc extension configuration (only if policy exists)
 	if hasGenericExtensions && policy.Config.ExtProc != nil {
 		config.ExtProc = append(config.ExtProc, BuildExtProcPolicyConfig(policy.Config.ExtProc))
+	}
+
+	if hasGenericExtensions {
+		config.DynamicModule = BuildDynamicModulePolicyConfig(policy.Config.DynamicModule, moduleStopped)
 	}
 
 	// Add WAF (coraza) WASM entry if WAF is configured

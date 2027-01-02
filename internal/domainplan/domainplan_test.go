@@ -190,7 +190,7 @@ func TestBuildDomainBTPConfig_CircuitBreaker(t *testing.T) {
 func TestBuildDomainExtensionPolicyConfig_NilConfig(t *testing.T) {
 	domain := testDomainForBTP()
 
-	result := BuildEnvoyExtensionPolicyConfig(domain, nil)
+	result := BuildEnvoyExtensionPolicyConfig(domain, nil, false)
 	assert.Nil(t, result)
 }
 
@@ -198,7 +198,7 @@ func TestBuildDomainExtensionPolicyConfig_EmptyConfig(t *testing.T) {
 	domain := testDomainForBTP()
 
 	cfg := &models.EnvoyExtensionPolicyConfig{}
-	result := BuildEnvoyExtensionPolicyConfig(domain, cfg)
+	result := BuildEnvoyExtensionPolicyConfig(domain, cfg, false)
 	assert.Nil(t, result)
 }
 
@@ -212,7 +212,7 @@ func TestBuildDomainExtensionPolicyConfig_TargetsGateway(t *testing.T) {
 		},
 	}
 
-	result := BuildEnvoyExtensionPolicyConfig(domain, cfg)
+	result := BuildEnvoyExtensionPolicyConfig(domain, cfg, false)
 	require.NotNil(t, result)
 
 	// Should target the Gateway
@@ -244,7 +244,7 @@ func TestBuildDomainExtensionPolicyConfig_LuaInline(t *testing.T) {
 		},
 	}
 
-	result := BuildEnvoyExtensionPolicyConfig(domain, cfg)
+	result := BuildEnvoyExtensionPolicyConfig(domain, cfg, false)
 	require.NotNil(t, result)
 	require.Len(t, result.Lua, 1)
 
@@ -272,7 +272,7 @@ func TestBuildDomainExtensionPolicyConfig_WasmHTTP(t *testing.T) {
 		},
 	}
 
-	result := BuildEnvoyExtensionPolicyConfig(domain, cfg)
+	result := BuildEnvoyExtensionPolicyConfig(domain, cfg, false)
 	require.NotNil(t, result)
 	require.Len(t, result.Wasm, 1)
 
@@ -306,7 +306,7 @@ func TestBuildDomainExtensionPolicyConfig_ExtProc(t *testing.T) {
 		},
 	}
 
-	result := BuildEnvoyExtensionPolicyConfig(domain, cfg)
+	result := BuildEnvoyExtensionPolicyConfig(domain, cfg, false)
 	require.NotNil(t, result)
 	require.Len(t, result.ExtProc, 1)
 

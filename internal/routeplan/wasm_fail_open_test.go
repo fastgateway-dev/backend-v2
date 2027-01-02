@@ -31,7 +31,7 @@ func TestWasmFailOpen_Rendered(t *testing.T) {
 
 func TestWasmFailOpen_PerClientRoute(t *testing.T) {
 	config := BuildEnvoyExtensionPolicyK8sConfig(&models.Route{K8sRouteName: "r"}, &models.Domain{Namespace: "ns"}, "r-ak-12345678",
-		&models.EnvoyExtensionPolicy{Config: models.EnvoyExtensionPolicyConfig{Wasm: &models.WasmExtensionConfig{Name: "filter", FailOpen: true}}}, nil, WAFConfig{})
+		&models.EnvoyExtensionPolicy{Config: models.EnvoyExtensionPolicyConfig{Wasm: &models.WasmExtensionConfig{Name: "filter", FailOpen: true}}}, nil, WAFConfig{}, false)
 	require.Len(t, config.Wasm, 1)
 	assert.True(t, config.Wasm[0].FailOpen)
 }

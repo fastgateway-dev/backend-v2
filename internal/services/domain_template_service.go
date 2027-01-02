@@ -308,7 +308,7 @@ func (s *DomainTemplateService) Create(projectID uuid.UUID, input *CreateDomainT
 
 	// Create EnvoyProxy in Kubernetes — use the shared builder so all fields
 	// (telemetry, pod scheduling, PDB, deployment strategy) are included.
-	epConfig := templateplan.BuildEnvoyProxyConfig(dt)
+	epConfig := templateplan.BuildEnvoyProxyConfig(dt, nil)
 
 	if err := s.k8sService.CreateEnvoyProxy(ctx, projectID, epConfig); err != nil {
 		log.Printf("Failed to create EnvoyProxy in Kubernetes: %v", err)
@@ -477,7 +477,7 @@ func (s *DomainTemplateService) Update(id uuid.UUID, input *UpdateDomainTemplate
 		input.ClearPodPlacement || input.ClearPDBConfig || input.ClearDeploymentStrategy
 	if needsK8sUpdate {
 		ctx := context.Background()
-		epConfig := templateplan.BuildEnvoyProxyConfig(dt)
+		epConfig := templateplan.BuildEnvoyProxyConfig(dt, nil)
 		if err := s.k8sService.UpdateEnvoyProxy(ctx, dt.ProjectID, epConfig); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrTemplateNotApplied, err)
 		}

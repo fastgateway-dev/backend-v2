@@ -9,7 +9,11 @@ import (
 // Before Phase 2H this was DomainTemplateService.buildEnvoyProxyConfig, a
 // private method called from Create, Update, GetManifests, PreviewChanges
 // (twice) and PreviewCreate (via templateFromCreateInput's projection).
-func BuildEnvoyProxyConfig(dt *models.DomainTemplate) *kubernetes.EnvoyProxyConfig {
+//
+// modules are the files the template's routes and domains use. They aren't part
+// of the template, so the caller must pass them: leaving them out removes them
+// from the gateways.
+func BuildEnvoyProxyConfig(dt *models.DomainTemplate, modules []models.RegisteredModule) *kubernetes.EnvoyProxyConfig {
 	return &kubernetes.EnvoyProxyConfig{
 		Name:                  dt.K8sEnvoyProxyName,
 		Namespace:             kubernetes.EnvoyGatewayNamespace,
@@ -28,5 +32,6 @@ func BuildEnvoyProxyConfig(dt *models.DomainTemplate) *kubernetes.EnvoyProxyConf
 		PodPlacement:          dt.PodPlacement,
 		PDBConfig:             dt.PDBConfig,
 		DeploymentStrategy:    dt.DeploymentStrategy,
+		DynamicModules:        modules,
 	}
 }

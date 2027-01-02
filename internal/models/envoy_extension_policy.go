@@ -33,11 +33,12 @@ func (EnvoyExtensionPolicy) TableName() string {
 	return "envoy_extension_policies"
 }
 
-// EnvoyExtensionPolicyConfig holds Lua, Wasm, and ExtProc extension configurations
+// EnvoyExtensionPolicyConfig holds the extensions of a route or domain
 type EnvoyExtensionPolicyConfig struct {
-	Lua     *LuaExtensionConfig     `json:"lua,omitempty"`
-	Wasm    *WasmExtensionConfig    `json:"wasm,omitempty"`
-	ExtProc *ExtProcExtensionConfig `json:"extProc,omitempty"`
+	Lua           *LuaExtensionConfig           `json:"lua,omitempty"`
+	Wasm          *WasmExtensionConfig          `json:"wasm,omitempty"`
+	ExtProc       *ExtProcExtensionConfig       `json:"extProc,omitempty"`
+	DynamicModule *DynamicModuleExtensionConfig `json:"dynamicModule,omitempty"`
 }
 
 // Value implements the driver.Valuer interface
@@ -60,7 +61,7 @@ func (c *EnvoyExtensionPolicyConfig) Scan(value interface{}) error {
 
 // IsEmpty checks if the config has any extensions configured
 func (c *EnvoyExtensionPolicyConfig) IsEmpty() bool {
-	return c.Lua == nil && c.Wasm == nil && c.ExtProc == nil
+	return c.Lua == nil && c.Wasm == nil && c.ExtProc == nil && c.DynamicModule == nil
 }
 
 // HasContent returns true if any extension is configured
@@ -83,6 +84,11 @@ func (c *EnvoyExtensionPolicyConfig) Validate() error {
 	if c.ExtProc != nil {
 		if err := c.ExtProc.Validate(); err != nil {
 			return fmt.Errorf("ext-proc: %w", err)
+		}
+	}
+	if c.DynamicModule != nil {
+		if err := c.DynamicModule.Validate(); err != nil {
+			return fmt.Errorf("dynamic module: %w", err)
 		}
 	}
 	return nil

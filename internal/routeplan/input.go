@@ -144,14 +144,15 @@ func (i *BackendTrafficPolicyInput) HasContent() bool {
 
 // EnvoyExtensionPolicyInput represents input for Envoy extension policy creation
 type EnvoyExtensionPolicyInput struct {
-	Lua     *models.LuaExtensionConfig     `json:"lua,omitempty"`
-	Wasm    *models.WasmExtensionConfig    `json:"wasm,omitempty"`
-	ExtProc *models.ExtProcExtensionConfig `json:"extProc,omitempty"`
+	Lua           *models.LuaExtensionConfig           `json:"lua,omitempty"`
+	Wasm          *models.WasmExtensionConfig          `json:"wasm,omitempty"`
+	ExtProc       *models.ExtProcExtensionConfig       `json:"extProc,omitempty"`
+	DynamicModule *models.DynamicModuleExtensionConfig `json:"dynamicModule,omitempty"`
 }
 
 // HasContent checks if the input has any extensions configured
 func (i *EnvoyExtensionPolicyInput) HasContent() bool {
-	return i.Lua != nil || i.Wasm != nil || i.ExtProc != nil
+	return i.Lua != nil || i.Wasm != nil || i.ExtProc != nil || i.DynamicModule != nil
 }
 
 // ToConfig returns the config to store. The compiler checks that both types have

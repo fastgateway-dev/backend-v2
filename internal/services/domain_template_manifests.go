@@ -79,7 +79,7 @@ func (s *DomainTemplateService) GetManifests(id uuid.UUID) (*DomainTemplateManif
 		return nil, fmt.Errorf("failed to marshal GatewayClass: %w", err)
 	}
 
-	epConfig := templateplan.BuildEnvoyProxyConfig(dt)
+	epConfig := templateplan.BuildEnvoyProxyConfig(dt, nil)
 	epObj := kubernetes.BuildEnvoyProxyObject(epConfig)
 	epYaml, err := yaml.Marshal(epObj.Object)
 	if err != nil {
@@ -113,7 +113,7 @@ func (s *DomainTemplateService) PreviewChanges(id uuid.UUID, input *UpdateDomain
 	}
 
 	// Generate current YAML
-	currentConfig := templateplan.BuildEnvoyProxyConfig(dt)
+	currentConfig := templateplan.BuildEnvoyProxyConfig(dt, nil)
 	currentObj := kubernetes.BuildEnvoyProxyObject(currentConfig)
 	currentYaml, err := yaml.Marshal(currentObj.Object)
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *DomainTemplateService) PreviewChanges(id uuid.UUID, input *UpdateDomain
 	}
 
 	// Generate proposed YAML
-	proposedConfig := templateplan.BuildEnvoyProxyConfig(&proposed)
+	proposedConfig := templateplan.BuildEnvoyProxyConfig(&proposed, nil)
 	proposedObj := kubernetes.BuildEnvoyProxyObject(proposedConfig)
 	proposedYaml, err := yaml.Marshal(proposedObj.Object)
 	if err != nil {
@@ -266,7 +266,7 @@ func (s *DomainTemplateService) PreviewCreate(projectID uuid.UUID, input *Create
 	// Build EnvoyProxy manifest. templateFromCreateInput normalizes the
 	// optional blocks so empty payloads don't render meaningless YAML
 	// (matches what Create persists).
-	epConfig := templateplan.BuildEnvoyProxyConfig(projected)
+	epConfig := templateplan.BuildEnvoyProxyConfig(projected, nil)
 	epObj := kubernetes.BuildEnvoyProxyObject(epConfig)
 	epYaml, err := yaml.Marshal(epObj.Object)
 	if err != nil {

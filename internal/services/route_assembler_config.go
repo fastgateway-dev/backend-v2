@@ -23,7 +23,7 @@ func (a *routeAssembler) buildAPIKeyEnvoyExtensionPolicyConfig(route *models.Rou
 
 	routeName := route.K8sRouteName + "-ak-" + client.ClientID.String()[:8]
 
-	config := routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, policy, nil, routeplan.WAFConfig{})
+	config := routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, policy, nil, routeplan.WAFConfig{}, false)
 
 	return kubernetes.BuildEnvoyExtensionPolicy(config)
 }
@@ -340,5 +340,5 @@ func (a *routeAssembler) buildEnvoyExtensionPolicyConfig(route *models.Route, do
 		return nil
 	}
 
-	return routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, wafConfigFor(a.capabilities, domain.ProjectID, a.wafConfig))
+	return routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, wafConfigFor(a.capabilities, domain.ProjectID, a.wafConfig), false)
 }
