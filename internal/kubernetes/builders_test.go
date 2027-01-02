@@ -2561,9 +2561,10 @@ func TestBuildEnvoyProxyObject_MinimalClusterIP(t *testing.T) {
 	if svc["type"] != "ClusterIP" {
 		t.Errorf("service type = %v, want ClusterIP", svc["type"])
 	}
-	if _, ok := k8s["envoyDeployment"]; ok {
-		t.Error("should not have envoyDeployment with minimal config")
-	}
+	// The readiness patch is always there. Nothing else is without a setting.
+	dep := k8s["envoyDeployment"].(map[string]interface{})
+	delete(dep, "patch")
+	assert.Empty(t, dep)
 	if _, ok := k8s["envoyHpa"]; ok {
 		t.Error("should not have envoyHpa with minimal config")
 	}
@@ -2664,9 +2665,9 @@ func TestBuildEnvoyProxyObject_HPAScaling(t *testing.T) {
 	if hpa["maxReplicas"] != int32(10) {
 		t.Errorf("maxReplicas = %v, want 10", hpa["maxReplicas"])
 	}
-	// envoyDeployment should not be set for hpa-only config (no pod annotations or resources)
-	if _, ok := k8s["envoyDeployment"]; ok {
-		t.Error("should not have envoyDeployment for HPA-only config")
+	// The HPA sets the number of pods.
+	if _, ok := k8s["envoyDeployment"].(map[string]interface{})["replicas"]; ok {
+		t.Error("should not have replicas for HPA scaling")
 	}
 }
 
@@ -5298,8 +5299,8 @@ func TestBuildEnvoyProxyObject_PDBOnly(t *testing.T) {
 	k8s := obj.Object["spec"].(map[string]interface{})["provider"].(map[string]interface{})["kubernetes"].(map[string]interface{})
 	pdb := k8s["envoyPDB"].(map[string]interface{})
 	assert.Equal(t, "50%", pdb["minAvailable"])
-	_, hasDep := k8s["envoyDeployment"]
-	assert.False(t, hasDep)
+	_, hasPod := k8s["envoyDeployment"].(map[string]interface{})["pod"]
+	assert.False(t, hasPod)
 }
 
 func TestBuildEnvoyProxyObject_StrategyOnly_TriggersEnvoyDeployment(t *testing.T) {
@@ -5323,10 +5324,43 @@ func TestBuildEnvoyProxyObject_PodSchedulingNil_NoNewKeys(t *testing.T) {
 	}
 	obj := kubernetes.BuildEnvoyProxyObject(config)
 	k8s := obj.Object["spec"].(map[string]interface{})["provider"].(map[string]interface{})["kubernetes"].(map[string]interface{})
-	_, hasDep := k8s["envoyDeployment"]
-	assert.False(t, hasDep)
+	dep := k8s["envoyDeployment"].(map[string]interface{})
+	_, hasPod := dep["pod"]
+	assert.False(t, hasPod)
+	_, hasStrategy := dep["strategy"]
+	assert.False(t, hasStrategy)
 	_, hasPDB := k8s["envoyPDB"]
 	assert.False(t, hasPDB)
+}
+
+// Envoy Gateway's own probe takes the pod out of service after one answer that
+// needs more than a second, which is what loading a WAF causes.
+func TestBuildEnvoyProxyObject_PatientReadinessProbe(t *testing.T) {
+	two := int32(2)
+	for name, config := range map[string]*kubernetes.EnvoyProxyConfig{
+		"no settings": {Name: "ep-1", Namespace: "envoy-gateway-system", ServiceType: "ClusterIP"},
+		"with settings": {
+			Name: "ep-1", Namespace: "envoy-gateway-system", ServiceType: "ClusterIP",
+			ScalingConfig:      &models.ScalingConfig{Type: "fixed", Replicas: &two},
+			ContainerResources: &models.ContainerResourcesConfig{Requests: &models.ResourceValues{CPU: "1"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obj := kubernetes.BuildEnvoyProxyObject(config)
+			patch, found, err := unstructured.NestedMap(obj.Object, "spec", "provider", "kubernetes", "envoyDeployment", "patch")
+			require.NoError(t, err)
+			require.True(t, found)
+			assert.Equal(t, map[string]interface{}{
+				"type": "StrategicMerge",
+				"value": map[string]interface{}{"spec": map[string]interface{}{"template": map[string]interface{}{"spec": map[string]interface{}{
+					"containers": []interface{}{map[string]interface{}{
+						"name":           "envoy",
+						"readinessProbe": map[string]interface{}{"timeoutSeconds": int64(5), "failureThreshold": int64(3)},
+					}},
+				}}}},
+			}, patch)
+		})
+	}
 }
 
 // ─── Non-deprecated policy fields ───────────────────────────────────────────

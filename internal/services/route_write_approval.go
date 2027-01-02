@@ -217,23 +217,9 @@ func (w *routeWrite) submitCreateApproval(route *models.Route, projectID uuid.UU
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to check project approval settings: %w", err)
 	}
-	if !project.ApprovalEnabled {
-		// Skip approval — set route directly to approved.
-		// route was just persisted at pending_create (struct literal
-		// above), so this is pending_create -> approved and To always
-		// writes; nothing else has been mutated since routeRepo.Create.
-		if err := w.state.To(models.SiteRouteCreateFastPath, route, models.RouteStatusApproved,
-			"route created, project approvals disabled"); err != nil {
-			return nil, false, err
-		}
-		return nil, true, nil
-	}
 
 	configSnapshot := marshalRouteSnapshot(&input.Config, snapshotSP, snapshotBTP, snapshotEEP, snapshotWaf)
-
-	// Submit plans the stages and persists the approval; the service no
-	// longer builds either.
-	approval, err := w.approvals.Submit(approvalpkg.Spec{
+	spec := approvalpkg.Spec{
 		ProjectID:         projectID,
 		EntityType:        models.ApprovalEntityRoute,
 		EntityID:          route.ID,
@@ -242,7 +228,17 @@ func (w *routeWrite) submitCreateApproval(route *models.Route, projectID uuid.UU
 		SubmittedBy:       createdBy,
 		ChangeDescription: input.ChangeDescription,
 		AIReview:          input.AIReview,
-	})
+	}
+	if !project.ApprovalEnabled {
+		if err := w.persistCreatePolicies(route, projectID, route.SecurityMode, input); err != nil {
+			return nil, false, err
+		}
+		return nil, true, w.approveWithoutReview(models.SiteRouteCreateFastPath, route, spec, "route created, project approvals disabled")
+	}
+
+	// Submit plans the stages and persists the approval; the service no
+	// longer builds either.
+	approval, err := w.approvals.Submit(spec)
 	if err != nil {
 		return nil, false, err
 	}
@@ -256,23 +252,13 @@ func (w *routeWrite) submitUpdateApproval(route *models.Route, projectID uuid.UU
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to check project approval settings: %w", err)
 	}
-	if !project.ApprovalEnabled {
-		// Skip approval — set route directly to pending_deploy.
-		// route sits at pending_update, persisted above, and no field
-		// other than Status has been touched since.
-		if err := w.state.To(models.SiteRouteUpdateFastPath, route, models.RouteStatusPendingDeploy,
-			"route update submitted, project approvals disabled"); err != nil {
-			return nil, false, err
-		}
-		return nil, true, nil
-	}
 
 	configSnapshot := marshalRouteSnapshot(&input.Config, snaps.ProposedSecurityPolicy, snaps.ProposedBackendTrafficPolicy, snaps.ProposedEnvoyExtensionPolicy, snaps.ProposedWafPolicy)
 
 	// Build previous config snapshot
 	prevConfigSnapshot := marshalRouteSnapshot(&snaps.PreviousConfig, snaps.PreviousSecurityPolicy, snaps.PreviousBackendTrafficPolicy, snaps.PreviousEnvoyExtensionPolicy, snaps.PreviousWafPolicy)
 
-	approval, err := w.approvals.Submit(approvalpkg.Spec{
+	spec := approvalpkg.Spec{
 		ProjectID:         projectID,
 		EntityType:        models.ApprovalEntityRoute,
 		EntityID:          route.ID,
@@ -282,7 +268,15 @@ func (w *routeWrite) submitUpdateApproval(route *models.Route, projectID uuid.UU
 		SubmittedBy:       submittedBy,
 		ChangeDescription: input.ChangeDescription,
 		AIReview:          input.AIReview,
-	})
+	}
+	if !project.ApprovalEnabled {
+		if err := w.persistUpdatePolicies(route, projectID, input); err != nil {
+			return nil, false, err
+		}
+		return nil, true, w.approveWithoutReview(models.SiteRouteUpdateFastPath, route, spec, "route update submitted, project approvals disabled")
+	}
+
+	approval, err := w.approvals.Submit(spec)
 	if err != nil {
 		return nil, false, err
 	}
@@ -296,27 +290,23 @@ func (w *routeWrite) submitDeleteApproval(route *models.Route, projectID uuid.UU
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to check project approval settings: %w", err)
 	}
-	if !project.ApprovalEnabled {
-		// Skip approval — set route directly to pending_deploy.
-		// route sits at pending_delete, persisted above.
-		if err := w.state.To(models.SiteRouteDeleteFastPath, route, models.RouteStatusPendingDeploy,
-			"route deletion submitted, project approvals disabled"); err != nil {
-			return nil, false, err
-		}
-		return nil, true, nil
-	}
 
 	// Build config snapshot (current config being deleted)
 	configSnapshot := marshalRouteSnapshot(&route.Config, deletePrevSP, deletePrevBTP, deletePrevEEP, deletePrevWaf)
 
-	approval, err := w.approvals.Submit(approvalpkg.Spec{
+	spec := approvalpkg.Spec{
 		ProjectID:      projectID,
 		EntityType:     models.ApprovalEntityRoute,
 		EntityID:       route.ID,
 		Action:         models.ApprovalActionDelete,
 		ConfigSnapshot: configSnapshot,
 		SubmittedBy:    submittedBy,
-	})
+	}
+	if !project.ApprovalEnabled {
+		return nil, true, w.approveWithoutReview(models.SiteRouteDeleteFastPath, route, spec, "route deletion submitted, project approvals disabled")
+	}
+
+	approval, err := w.approvals.Submit(spec)
 	if err != nil {
 		return nil, false, err
 	}

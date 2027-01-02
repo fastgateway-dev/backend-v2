@@ -4,6 +4,7 @@ package domain
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -58,19 +59,26 @@ func TestWAFRequestBufferKeepsDomainTrafficPolicy(t *testing.T) {
 				harness.WithHeader("Content-Type", "application/x-www-form-urlencoded"), harness.WithBody([]byte(body)))
 		}
 	}
+	if _, err := waitForHTTPStatus(ctx, post("q=hello"), routeLiveTimeout, 200); err != nil {
+		t.Fatalf("normal form: %v", err)
+	}
 	if _, err := waitForHTTPStatus(ctx, post("q=%27+union+select+password+from+users--"), routeLiveTimeout, 403); err != nil {
 		t.Fatalf("SQL injection in a form: %v", err)
 	}
 	// The WAF reads bodies now, so this needs the route's own setting.
 	upload := post("q=" + strings.Repeat("hello+world+", 8500))
+	var failed []string
 	for i := range 30 {
-		resp, err := upload(ctx)
-		if err != nil {
-			t.Fatalf("100 KB upload %d: %v", i, err)
+		resp, err := harness.FirstResponse(ctx, upload)
+		switch {
+		case err != nil:
+			failed = append(failed, fmt.Sprintf("%d at %s: %v", i, time.Now().UTC().Format("15:04:05.000"), err))
+		case resp.StatusCode != 200:
+			failed = append(failed, fmt.Sprintf("%d: status %d", i, resp.StatusCode))
 		}
-		if resp.StatusCode != 200 {
-			t.Fatalf("100 KB upload %d: status %d, want 200", i, resp.StatusCode)
-		}
+	}
+	if len(failed) > 0 {
+		t.Fatalf("%d of 30 uploads of 100 KB failed: %s\nEnvoy log for this route:\n%s", len(failed), strings.Join(failed, "; "), env.Kube.EnvoyRouteLog(ctx, env.Cfg.Namespace, name))
 	}
 
 	get := func(ctx context.Context) (*harness.Response, error) {

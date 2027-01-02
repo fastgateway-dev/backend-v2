@@ -591,3 +591,14 @@ func routeConditionOnEveryParent(obj *unstructured.Unstructured, condType string
 	}
 	return status, message, status != ""
 }
+
+// FirstResponse returns the first HTTP response to probe, whatever its status,
+// and tries again when the connection fails.
+//
+// Use it for a check right after a WAF goes live. Envoy answers its readiness
+// probe too slowly while it loads the filter, so Kubernetes stops sending
+// traffic to the pod for up to a few seconds, and with one pod every new
+// connection is refused. That says nothing about the route under test.
+func FirstResponse(ctx context.Context, probe func(context.Context) (*Response, error)) (*Response, error) {
+	return WaitForResponse(ctx, probe, func(*Response) bool { return true }, time.Minute)
+}

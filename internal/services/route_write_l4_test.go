@@ -133,12 +133,15 @@ func TestRouteWrite_CreateForStream_ApprovalsDisabled_FastPath(t *testing.T) {
 	f.ports.On("CheckRoutePort", f.stream.ID, "TCP", 5432, (*uuid.UUID)(nil)).Return(nil)
 	f.routeRepo.On("Create", mock.Anything).Return(nil)
 	f.routeRepo.On("Update", mock.Anything).Return(nil)
+	f.approvalRepo.On("Create", mock.MatchedBy(func(a *models.Approval) bool {
+		return a.Status == models.ApprovalStatusApproved && a.Action == models.ApprovalActionCreate
+	})).Return(nil)
 
 	route, err := f.svc.CreateForStream(f.stream.ProjectID, f.stream.ID, f.input("pg", models.RouteProtocolTCP, 5432), uuid.New())
 
 	require.NoError(t, err)
 	assert.Equal(t, models.RouteStatusApproved, route.Status)
-	f.approvalRepo.AssertNotCalled(t, "Create", mock.Anything)
+	f.approvalRepo.AssertExpectations(t)
 }
 
 func TestRouteWrite_CreateForStream_StreamNotFound(t *testing.T) {

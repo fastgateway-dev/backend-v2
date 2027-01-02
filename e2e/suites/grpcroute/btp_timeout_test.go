@@ -38,9 +38,10 @@ import (
 // that fires. Because Unavailable alone is also what an unreachable
 // upstream would produce, the elapsed-time assertion below is what actually
 // proves this is the 2s BTP timeout firing rather than some other failure.
+//
+// Not parallel: this measures time, and Envoy stalls for a few seconds while it
+// loads the filters of TestGRPCWAF and TestGRPCWasm.
 func TestGRPCBTPTimeout(t *testing.T) {
-	t.Parallel()
-
 	name, match, callOpt := uniqueMatch(t, "Exact", "delay.DelayService", "")
 
 	cfg := services.CreateRouteInput{
