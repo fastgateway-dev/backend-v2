@@ -382,11 +382,8 @@ func (w *routeWrite) create(domainID uuid.UUID, input *CreateRouteInput, created
 
 	var snapshotEEP *models.EnvoyExtensionPolicyConfig
 	if input.ExtensionPolicy != nil && input.ExtensionPolicy.HasContent() {
-		snapshotEEP = &models.EnvoyExtensionPolicyConfig{
-			Lua:     input.ExtensionPolicy.Lua,
-			Wasm:    input.ExtensionPolicy.Wasm,
-			ExtProc: input.ExtensionPolicy.ExtProc,
-		}
+		cfg := input.ExtensionPolicy.ToConfig()
+		snapshotEEP = &cfg
 	}
 
 	var snapshotWaf *models.WafPolicyConfig
@@ -519,11 +516,8 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 
 	var updateSnapshotEEP *models.EnvoyExtensionPolicyConfig
 	if input.ExtensionPolicy != nil && input.ExtensionPolicy.HasContent() {
-		updateSnapshotEEP = &models.EnvoyExtensionPolicyConfig{
-			Lua:     input.ExtensionPolicy.Lua,
-			Wasm:    input.ExtensionPolicy.Wasm,
-			ExtProc: input.ExtensionPolicy.ExtProc,
-		}
+		cfg := input.ExtensionPolicy.ToConfig()
+		updateSnapshotEEP = &cfg
 	}
 
 	// Build WAF snapshot for proposed config

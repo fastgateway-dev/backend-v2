@@ -91,11 +91,7 @@ func (w *routeWrite) persistCreatePolicies(route *models.Route, projectID uuid.U
 		extensionPolicy := &models.EnvoyExtensionPolicy{
 			RouteID:   &route.ID,
 			ProjectID: projectID,
-			Config: models.EnvoyExtensionPolicyConfig{
-				Lua:     input.ExtensionPolicy.Lua,
-				Wasm:    input.ExtensionPolicy.Wasm,
-				ExtProc: input.ExtensionPolicy.ExtProc,
-			},
+			Config:    input.ExtensionPolicy.ToConfig(),
 		}
 		if err := w.envoyExtensionPolicyRepo.Create(extensionPolicy); err != nil {
 			return fmt.Errorf("failed to create envoy extension policy: %w", err)
@@ -183,11 +179,7 @@ func (w *routeWrite) persistUpdatePolicies(route *models.Route, projectID uuid.U
 		extensionPolicy := &models.EnvoyExtensionPolicy{
 			RouteID:   &route.ID,
 			ProjectID: projectID,
-			Config: models.EnvoyExtensionPolicyConfig{
-				Lua:     input.ExtensionPolicy.Lua,
-				Wasm:    input.ExtensionPolicy.Wasm,
-				ExtProc: input.ExtensionPolicy.ExtProc,
-			},
+			Config:    input.ExtensionPolicy.ToConfig(),
 		}
 		if err := w.envoyExtensionPolicyRepo.Upsert(extensionPolicy); err != nil {
 			return fmt.Errorf("failed to update envoy extension policy: %w", err)

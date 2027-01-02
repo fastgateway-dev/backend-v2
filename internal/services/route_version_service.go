@@ -319,10 +319,8 @@ func mapSecurityPolicyConfigToInput(cfg *models.SecurityPolicyConfig) *routeplan
 
 // mapEnvoyExtensionPolicyConfigToInput converts a stored models.EnvoyExtensionPolicyConfig back to routeplan.EnvoyExtensionPolicyInput
 func mapEnvoyExtensionPolicyConfigToInput(cfg *models.EnvoyExtensionPolicyConfig) *routeplan.EnvoyExtensionPolicyInput {
-	return &routeplan.EnvoyExtensionPolicyInput{
-		Lua:  cfg.Lua,
-		Wasm: cfg.Wasm,
-	}
+	input := routeplan.EnvoyExtensionPolicyInput(*cfg)
+	return &input
 }
 
 // mapWafPolicyConfigToInput converts a stored models.WafPolicyConfig back to routeplan.WafPolicyInput

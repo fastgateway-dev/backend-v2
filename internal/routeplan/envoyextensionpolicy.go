@@ -62,11 +62,8 @@ func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.
 // routeplan.WafPolicyInput) rather than the *models.EnvoyExtensionPolicy /
 // *models.WafPolicy the shared builder takes, so this wrapper converts before
 // delegating. The conversion is total in both directions:
-//   - EnvoyExtensionPolicyInput{Lua, Wasm, ExtProc} maps field-for-field onto
-//     models.EnvoyExtensionPolicyConfig{Lua, Wasm, ExtProc} -- same field names,
-//     same pointer types, nothing to translate.
-//   - WafPolicyInput.ToConfig is a Go conversion, so the compiler checks that
-//     models.WafPolicyConfig has exactly the same fields.
+//   - Both ToConfig methods are Go conversions, so the compiler checks that the
+//     input and the model have exactly the same fields.
 //   - The builder reads only policy.Config and wafPolicy.Config (never the
 //     model's ID/RouteID/DomainID/ProjectID/CreatedAt/UpdatedAt/relationship
 //     fields), so leaving those zero-valued on the converted models drops
@@ -82,13 +79,7 @@ func GenerateEnvoyExtensionPolicyYAMLWithWaf(route *models.Route, domain *models
 
 	var policy *models.EnvoyExtensionPolicy
 	if extInput != nil {
-		policy = &models.EnvoyExtensionPolicy{
-			Config: models.EnvoyExtensionPolicyConfig{
-				Lua:     extInput.Lua,
-				Wasm:    extInput.Wasm,
-				ExtProc: extInput.ExtProc,
-			},
-		}
+		policy = &models.EnvoyExtensionPolicy{Config: extInput.ToConfig()}
 	}
 
 	var wafPolicy *models.WafPolicy

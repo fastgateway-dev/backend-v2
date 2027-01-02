@@ -154,6 +154,12 @@ func (i *EnvoyExtensionPolicyInput) HasContent() bool {
 	return i.Lua != nil || i.Wasm != nil || i.ExtProc != nil
 }
 
+// ToConfig returns the config to store. The compiler checks that both types have
+// the same fields, so a new extension can't be dropped on the way.
+func (i *EnvoyExtensionPolicyInput) ToConfig() models.EnvoyExtensionPolicyConfig {
+	return models.EnvoyExtensionPolicyConfig(*i)
+}
+
 // WafPolicyInput represents WAF policy input for route operations
 type WafPolicyInput struct {
 	Mode                string   `json:"mode"`
