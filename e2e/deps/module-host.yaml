@@ -1,0 +1,42 @@
+# Serves the Envoy dynamic modules (e2e/servers/module-host) over plain HTTP
+# inside the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: module-host-deployment
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      run: module-host
+  template:
+    metadata:
+      labels:
+        run: module-host
+    spec:
+      containers:
+        - name: module-host
+          image: fastgateway-module-host:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /v1.so.sha256
+              port: 80
+            initialDelaySeconds: 1
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: module-host-service
+  namespace: default
+spec:
+  selector:
+    run: module-host
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80

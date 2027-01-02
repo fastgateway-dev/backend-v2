@@ -263,7 +263,7 @@ jobs:
       # at build time and fails loudly if the Go toolchain changes it.
       - name: Build and load the test doubles into kind
         run: |
-          for svc in jwt-server external-auth grpc-external-auth ext-proc-server wasm-host l4-echo; do
+          for svc in jwt-server external-auth grpc-external-auth ext-proc-server wasm-host module-host l4-echo; do
             docker build -t "fastgateway-${svc}:latest" "e2e/servers/${svc}"
             kind load docker-image "fastgateway-${svc}:latest" --name "$KIND_CLUSTER"
           done
@@ -279,11 +279,19 @@ jobs:
           echo "wasm filter sha256: $WASM_SHA"
           echo "E2E_WASM_FILTER_SHA256=$WASM_SHA" >> "$GITHUB_ENV"
           kubectl apply -f e2e/deps/wasm-host.yaml
+          # The same for the two versions of the Envoy dynamic module.
+          for v in v1 v2; do
+            MODULE_SHA=$(docker run --rm --entrypoint cat fastgateway-module-host:latest \
+                           "/usr/share/nginx/html/$v.so.sha256")
+            echo "E2E_DYNAMIC_MODULE_$(echo "$v" | tr a-z A-Z)_SHA256=$MODULE_SHA" >> "$GITHUB_ENV"
+          done
+          kubectl apply -f e2e/deps/module-host.yaml
           kubectl -n default rollout status deployment/jwt-server --timeout=120s
           kubectl -n default rollout status deployment/external-auth --timeout=120s
           kubectl -n default rollout status deployment/grpc-external-auth --timeout=120s
           kubectl -n default rollout status deployment/ext-proc-server --timeout=120s
           kubectl -n default rollout status deployment/wasm-host-deployment --timeout=120s
+          kubectl -n default rollout status deployment/module-host-deployment --timeout=120s
           kubectl apply -f e2e/deps/l4-echo.yaml
           kubectl -n default rollout status deployment/l4-echo-a --timeout=120s
           kubectl -n default rollout status deployment/l4-echo-b --timeout=120s
