@@ -138,6 +138,10 @@ type RouteServiceDeps struct {
 	// Required. *CapabilityService satisfies it.
 	Capabilities l4VersionResolver
 
+	// Modules keeps the gateway template's dynamic modules in step with the
+	// route's policies. Required.
+	Modules ModuleManager
+
 	// IDGen mints route IDs. Optional: nil means uuid.New. Injected so the
 	// preview path is deterministic under test - the first 8 hex characters
 	// of the ID minted in PreviewCreate appear in every previewed resource
@@ -235,6 +239,9 @@ func NewRouteService(deps RouteServiceDeps) *RouteService {
 	if deps.Capabilities == nil {
 		missing = append(missing, "Capabilities")
 	}
+	if deps.Modules == nil {
+		missing = append(missing, "Modules")
+	}
 	if len(missing) > 0 {
 		panic("services.NewRouteService: missing required dependency: " + strings.Join(missing, ", "))
 	}
@@ -266,6 +273,7 @@ func NewRouteService(deps RouteServiceDeps) *RouteService {
 		projectNamespaceRepo:     deps.ProjectNamespaceRepo,
 		wafConfig:                deps.WafConfig,
 		capabilities:             deps.Capabilities,
+		modules:                  deps.Modules,
 		assembler:                svc.assembler,
 	}
 	svc.write = &routeWrite{
@@ -285,6 +293,7 @@ func NewRouteService(deps RouteServiceDeps) *RouteService {
 		assembler:                svc.assembler,
 		query:                    svc.query,
 		capabilities:             deps.Capabilities,
+		modules:                  deps.Modules,
 	}
 	svc.deploy = &routeDeploy{
 		routeRepo:                deps.RouteRepo,
@@ -306,6 +315,7 @@ func NewRouteService(deps RouteServiceDeps) *RouteService {
 		domains:                  deps.Domains,
 		routeVersions:            deps.RouteVersions,
 		capabilities:             deps.Capabilities,
+		modules:                  deps.Modules,
 		state:                    svc.state,
 		assembler:                svc.assembler,
 		write:                    svc.write,

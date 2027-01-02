@@ -19114,6 +19114,68 @@ func (_c *MockDynamicModuleRepository_ListRegistered_Call) RunAndReturn(run func
 	return _c
 }
 
+// ListRoutesWithOwnExtensions provides a mock function for the type MockDynamicModuleRepository
+func (_mock *MockDynamicModuleRepository) ListRoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error) {
+	ret := _mock.Called(domainID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListRoutesWithOwnExtensions")
+	}
+
+	var r0 []models.RouteRef
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) ([]models.RouteRef, error)); ok {
+		return returnFunc(domainID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) []models.RouteRef); ok {
+		r0 = returnFunc(domainID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.RouteRef)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(uuid.UUID) error); ok {
+		r1 = returnFunc(domainID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListRoutesWithOwnExtensions'
+type MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call struct {
+	*mock.Call
+}
+
+// ListRoutesWithOwnExtensions is a helper method to define mock.On call
+//   - domainID uuid.UUID
+func (_e *MockDynamicModuleRepository_Expecter) ListRoutesWithOwnExtensions(domainID any) *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call {
+	return &MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call{Call: _e.mock.On("ListRoutesWithOwnExtensions", domainID)}
+}
+
+func (_c *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call) Run(run func(domainID uuid.UUID)) *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 uuid.UUID
+		if args[0] != nil {
+			arg0 = args[0].(uuid.UUID)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call) Return(routeRefs []models.RouteRef, err error) *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call {
+	_c.Call.Return(routeRefs, err)
+	return _c
+}
+
+func (_c *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call) RunAndReturn(run func(domainID uuid.UUID) ([]models.RouteRef, error)) *MockDynamicModuleRepository_ListRoutesWithOwnExtensions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListStopped provides a mock function for the type MockDynamicModuleRepository
 func (_mock *MockDynamicModuleRepository) ListStopped(templateID uuid.UUID) ([]models.StoppedDynamicModule, error) {
 	ret := _mock.Called(templateID)

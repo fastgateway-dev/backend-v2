@@ -90,6 +90,14 @@ domain-templates_{id}:
               $ref: '../schemas/domain-template.yaml#/DomainTemplate'
       '404':
         $ref: '../components/responses.yaml#/NotFound'
+      '409':
+        description: >-
+          A listener port collides with a stream, or another change to this
+          gateway template was still running. The second one can be retried.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
       '422':
         description: The cluster rejected the new settings. Nothing was saved and the previous settings stay in place.
       '502':

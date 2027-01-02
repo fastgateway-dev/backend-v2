@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/modulecheck"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -23,7 +25,9 @@ type memoryModules struct {
 	uses    []models.DynamicModuleUse
 	stopped []models.StoppedDynamicModule
 	locks   int
-	log     *[]string
+
+	ownExtensions []models.RouteRef
+	log           *[]string
 }
 
 func (m *memoryModules) note(format string, a ...any) {
@@ -109,6 +113,10 @@ func (m *memoryModules) Allow(_ uuid.UUID, sha string) error {
 	return nil
 }
 
+func (m *memoryModules) ListRoutesWithOwnExtensions(uuid.UUID) ([]models.RouteRef, error) {
+	return m.ownExtensions, nil
+}
+
 func (m *memoryModules) ListStopped(uuid.UUID) ([]models.StoppedDynamicModule, error) {
 	return m.stopped, nil
 }
@@ -135,21 +143,44 @@ func (c *moduleCluster) UpdateEnvoyProxy(_ context.Context, _ uuid.UUID, cfg *ku
 	return c.fail[c.n]
 }
 
+// moduleCaps is a cluster that supports dynamic modules, or not.
+type moduleCaps bool
+
+func (c moduleCaps) Has(_ context.Context, _ uuid.UUID, name string) bool {
+	return bool(c) && name == capabilities.CapDynamicModules
+}
+
+// moduleChecker answers every check and counts them.
+type moduleChecker struct {
+	result modulecheck.Result
+	err    error
+	calls  int
+}
+
+func (c *moduleChecker) Check(context.Context, string, string) (modulecheck.Result, error) {
+	c.calls++
+	return c.result, c.err
+}
+
 type modulesFixture struct {
 	*services.DynamicModules
+	checker  *moduleChecker
 	repo     *memoryModules
 	cluster  *moduleCluster
 	template *models.DomainTemplate
 	log      []string
 }
 
-func newModulesFixture(t *testing.T) *modulesFixture {
+func newModulesFixture(t *testing.T) *modulesFixture { return newModulesFixtureOn(t, true) }
+
+func newModulesFixtureOn(t *testing.T, supported moduleCaps) *modulesFixture {
 	f := &modulesFixture{template: &models.DomainTemplate{ID: uuid.New(), ProjectID: uuid.New(), K8sEnvoyProxyName: "tpl-config"}}
 	f.repo = &memoryModules{log: &f.log}
 	f.cluster = &moduleCluster{log: &f.log, fail: map[int]error{}}
+	f.checker = &moduleChecker{result: modulecheck.Result{SizeBytes: 9, Arch: "arm64"}}
 	templates := mocks.NewMockDomainTemplateRepository(t)
 	templates.On("GetByID", f.template.ID).Return(f.template, nil).Maybe()
-	f.DynamicModules = services.NewDynamicModules(services.DynamicModulesDeps{Repo: f.repo, TemplateRepo: templates, K8sGateways: f.cluster})
+	f.DynamicModules = services.NewDynamicModules(services.DynamicModulesDeps{Repo: f.repo, TemplateRepo: templates, K8sGateways: f.cluster, Capabilities: supported, Checker: f.checker})
 	return f
 }
 
@@ -159,7 +190,7 @@ func file(c string) *models.DynamicModuleExtensionConfig {
 }
 
 func (f *modulesFixture) deploy(owner models.ModuleOwner, m *models.DynamicModuleExtensionConfig, applyErr error) error {
-	return f.Deploy(context.Background(), f.template.ID, owner, m, func(stopped bool) error {
+	return f.Deploy(context.Background(), &f.template.ID, owner, m, func(stopped bool) error {
 		f.log = append(f.log, fmt.Sprintf("apply stopped=%v", stopped))
 		return applyErr
 	})
@@ -274,6 +305,117 @@ func TestDomainTemplate_KeepsDynamicModules(t *testing.T) {
 	assert.Equal(t, preview.CurrentEnvoyProxyYaml, preview.ProposedEnvoyProxyYaml)
 }
 
+func TestDynamicModules_KeepsFileThatIsStillUsed(t *testing.T) {
+	f := newModulesFixture(t)
+	route := owner()
+	require.NoError(t, f.deploy(route, file("a"), nil))
+	require.NoError(t, f.deploy(route, file("b"), fmt.Errorf("%w: a client policy is left", services.ErrModuleStillUsed)), "the deploy itself worked")
+	assert.Len(t, f.repo.uses, 2)
+}
+
+func TestDynamicModules_NeedsAGatewayTemplate(t *testing.T) {
+	f := newModulesFixture(t)
+	applied := false
+	apply := func(bool) error { applied = true; return nil }
+	require.NoError(t, f.Deploy(context.Background(), nil, owner(), nil, apply))
+	assert.True(t, applied)
+	require.ErrorIs(t, f.Deploy(context.Background(), nil, owner(), file("a"), apply), services.ErrModuleNeedsTemplate)
+	_, err := f.Validate(context.Background(), uuid.New(), nil, file("a"), nil)
+	require.ErrorIs(t, err, services.ErrModuleNeedsTemplate)
+}
+
+func TestDynamicModules_Validate(t *testing.T) {
+	validate := func(f *modulesFixture, module, previous *models.DynamicModuleExtensionConfig) (*modulecheck.Result, error) {
+		return f.Validate(context.Background(), f.template.ProjectID, &f.template.ID, module, previous)
+	}
+	t.Run("fine", func(t *testing.T) {
+		f := newModulesFixture(t)
+		upper := file("a")
+		upper.SHA256 = strings.ToUpper(upper.SHA256)
+		got, err := validate(f, upper, nil)
+		require.NoError(t, err)
+		assert.Equal(t, &modulecheck.Result{SizeBytes: 9, Arch: "arm64"}, got)
+		assert.Equal(t, file("a").SHA256, upper.SHA256, "stored in the form Envoy Gateway accepts")
+		assert.Empty(t, f.log, "saving changes nothing on the gateway")
+	})
+	t.Run("no module", func(t *testing.T) {
+		f := newModulesFixtureOn(t, false)
+		got, err := validate(f, nil, file("a"))
+		require.NoError(t, err, "removing one works on any version")
+		assert.Nil(t, got)
+	})
+	t.Run("old or unknown version", func(t *testing.T) {
+		f := newModulesFixtureOn(t, false)
+		_, err := validate(f, file("a"), nil)
+		require.ErrorIs(t, err, services.ErrInvalidDynamicModule)
+		assert.ErrorContains(t, err, "requires Envoy Gateway 1.8 or later")
+		_, err = validate(f, file("a"), file("a"))
+		require.NoError(t, err, "an unchanged one stays editable")
+		changed := file("a")
+		changed.FilterName = "other"
+		_, err = validate(f, changed, file("a"))
+		require.Error(t, err)
+		assert.Zero(t, f.checker.calls)
+	})
+	t.Run("bad field", func(t *testing.T) {
+		f := newModulesFixture(t)
+		_, err := validate(f, &models.DynamicModuleExtensionConfig{URL: "ftp://x", SHA256: "a"}, nil)
+		require.ErrorIs(t, err, services.ErrInvalidDynamicModule)
+		assert.Zero(t, f.checker.calls)
+	})
+	t.Run("unchanged file", func(t *testing.T) {
+		f := newModulesFixture(t)
+		changed := file("a")
+		changed.FilterName = "other"
+		got, err := validate(f, changed, file("a"))
+		require.NoError(t, err)
+		assert.Nil(t, got)
+		assert.Zero(t, f.checker.calls)
+		moved := file("a")
+		moved.URL += "?v=2"
+		_, err = validate(f, moved, file("a"))
+		require.NoError(t, err)
+		assert.Equal(t, 1, f.checker.calls)
+	})
+	t.Run("rejected file", func(t *testing.T) {
+		f := newModulesFixture(t)
+		f.checker.err = fmt.Errorf("%w: it is a text file", modulecheck.ErrRejected)
+		_, err := validate(f, file("a"), nil)
+		require.ErrorIs(t, err, services.ErrInvalidDynamicModule)
+		assert.ErrorContains(t, err, "it is a text file")
+	})
+	t.Run("unreachable file", func(t *testing.T) {
+		f := newModulesFixture(t)
+		f.checker.result = modulecheck.Result{Warning: "couldn't reach it"}
+		got, err := validate(f, file("a"), nil)
+		require.NoError(t, err)
+		assert.Equal(t, "couldn't reach it", got.Warning)
+	})
+	t.Run("stopped file", func(t *testing.T) {
+		f := newModulesFixture(t)
+		f.repo.stopped = []models.StoppedDynamicModule{{SHA256: file("a").SHA256}}
+		_, err := validate(f, file("a"), file("a"))
+		require.ErrorIs(t, err, services.ErrModuleStopped)
+		require.ErrorIs(t, err, services.ErrInvalidDynamicModule)
+		assert.True(t, f.Stopped(&f.template.ID, file("a")))
+		assert.False(t, f.Stopped(&f.template.ID, file("b")))
+		assert.False(t, f.Stopped(nil, file("a")))
+		assert.False(t, f.Stopped(&f.template.ID, nil))
+	})
+	t.Run("17th file", func(t *testing.T) {
+		f := newModulesFixture(t)
+		for i := range 16 {
+			require.NoError(t, f.deploy(owner(), file(fmt.Sprintf("%x", i)), nil))
+		}
+		seventeenth := file("a")
+		seventeenth.URL += "?v=2"
+		_, err := validate(f, seventeenth, nil)
+		require.ErrorIs(t, err, services.ErrTooManyModules)
+		require.ErrorIs(t, err, services.ErrInvalidDynamicModule)
+		assert.Zero(t, f.checker.calls)
+	})
+}
+
 func TestNewDynamicModules_RequiresItsDependencies(t *testing.T) {
-	assert.PanicsWithValue(t, "services.NewDynamicModules: missing required dependency: Repo, TemplateRepo, K8sGateways", func() { services.NewDynamicModules(services.DynamicModulesDeps{}) })
+	assert.PanicsWithValue(t, "services.NewDynamicModules: missing required dependency: Repo, TemplateRepo, K8sGateways, Capabilities, Checker", func() { services.NewDynamicModules(services.DynamicModulesDeps{}) })
 }

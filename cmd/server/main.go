@@ -17,6 +17,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/leaderlock"
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/modulecheck"
 	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
@@ -163,13 +164,19 @@ func main() {
 	presetService := services.NewPresetService(presetRepo)
 	teamService := services.NewTeamService(teamRepo, userRepo, presetRepo)
 	aiService := services.NewAIService(cfg)
+	// Cluster version detection feeds the version-derived capabilities.
+	projectVersionService := services.NewProjectVersionService(services.ProjectVersionServiceDeps{K8s: k8sService})
+	capabilityService := services.NewCapabilityService(projectVersionService)
 	dynamicModules := services.NewDynamicModules(services.DynamicModulesDeps{
 		Repo:         repository.NewDynamicModuleRepository(db),
 		TemplateRepo: domainTemplateRepo,
 		K8sGateways:  k8sService,
+		Capabilities: capabilityService,
+		Checker:      modulecheck.New(),
 	})
 	domainTemplateService := services.NewDomainTemplateService(domainTemplateRepo, projectRepo, domainRepo, k8sService, aiService, dynamicModules)
 	domainService := services.NewDomainService(services.DomainServiceDeps{
+		Modules:              dynamicModules,
 		DomainRepo:           domainRepo,
 		ProjectRepo:          projectRepo,
 		DomainTemplateRepo:   domainTemplateRepo,
@@ -202,12 +209,6 @@ func main() {
 	// parameters; the closure below is what orders the two constructions,
 	// and routeService is assigned on the statement immediately after
 	// NewRouteVersionService returns, long before any request can run it.
-	// Cluster version detection feeds the version-derived capabilities. They
-	// are built ahead of RouteService, which resolves the L4 route apiVersion
-	// from "l4RouteV1" at deploy time.
-	projectVersionService := services.NewProjectVersionService(services.ProjectVersionServiceDeps{K8s: k8sService})
-	capabilityService := services.NewCapabilityService(projectVersionService)
-
 	var routeService *services.RouteService
 	routeVersionService := services.NewRouteVersionService(services.RouteVersionServiceDeps{
 		VersionRepo:              routeVersionRepo,
@@ -252,6 +253,7 @@ func main() {
 		Streams:                  streamRepo,
 		K8sL4Routes:              k8sService,
 		Capabilities:             capabilityService,
+		Modules:                  dynamicModules,
 	})
 	approvalService := services.NewApprovalService(services.ApprovalServiceDeps{
 		ApprovalRepo:             approvalRepo,

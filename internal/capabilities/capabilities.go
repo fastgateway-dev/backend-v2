@@ -18,6 +18,9 @@ const (
 	// fail to load it, and a WAF that does not load blocks the route.
 	CapWAFGoBuild = "wafGoBuild"
 
+	// CapDynamicModules is an Envoy Gateway that can load dynamic modules.
+	CapDynamicModules = "dynamicModules"
+
 	// Envoy Gateway 1.10 capabilities.
 	CapHealthCheckOptions    = "healthCheckOptions"
 	CapRetryAfterToggle      = "rateLimitRetryAfterToggle"
@@ -96,6 +99,14 @@ var Registry = []Capability{
 		MinMajor:           1,
 		MinMinor:           9,
 		Exposed:            false,
+		DefaultWhenUnknown: false,
+	},
+	{
+		Name:               CapDynamicModules,
+		Source:             envoyGatewayVersion,
+		MinMajor:           1,
+		MinMinor:           8,
+		Exposed:            true,
 		DefaultWhenUnknown: false,
 	},
 	eg110(CapHealthCheckOptions, true),

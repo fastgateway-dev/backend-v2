@@ -115,7 +115,7 @@ func envoyExtensionPolicyYAMLFixtures() []envoyExtensionPolicyYAMLFixture {
 			Build: func() string {
 				route := fixtureRoute()
 				clientRouteName := route.K8sRouteName + "-ak-33333333"
-				return GenerateAPIKeyEnvoyExtensionPolicyYAML(route, fixtureRouteDomain(), fixtureLuaPolicy(), clientRouteName)
+				return GenerateAPIKeyEnvoyExtensionPolicyYAML(route, fixtureRouteDomain(), fixtureLuaPolicy(), clientRouteName, false)
 			},
 		},
 		// GenerateEnvoyExtensionPolicyYAMLWithWaf: Lua only, no WAF in scope.

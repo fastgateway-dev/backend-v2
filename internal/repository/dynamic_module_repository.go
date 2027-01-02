@@ -193,3 +193,33 @@ func (r *DynamicModuleRepository) ListStopped(templateID uuid.UUID) ([]models.St
 	err := r.db.Where("domain_template_id = ?", templateID).Order("stopped_at").Find(&stopped).Error
 	return stopped, err
 }
+
+// ListRoutesWithOwnExtensions implements DynamicModuleRepositoryInterface.
+func (r *DynamicModuleRepository) ListRoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error) {
+	routes := r.db.Model(&models.Route{}).Select("id").Where("domain_id = ?", domainID)
+	var extensions []models.EnvoyExtensionPolicy
+	if err := r.db.Where("route_id IN (?)", routes).Find(&extensions).Error; err != nil {
+		return nil, err
+	}
+	var wafs []models.WafPolicy
+	if err := r.db.Where("route_id IN (?)", routes).Find(&wafs).Error; err != nil {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	for _, p := range extensions {
+		if !p.Config.IsEmpty() {
+			ids = append(ids, *p.RouteID)
+		}
+	}
+	for _, p := range wafs {
+		if !p.Config.IsEmpty() {
+			ids = append(ids, p.RouteID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var refs []models.RouteRef
+	err := r.db.Model(&models.Route{}).Select("id", "name").Where("id IN ?", ids).Order("name").Find(&refs).Error
+	return refs, err
+}

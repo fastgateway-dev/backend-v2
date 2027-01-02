@@ -299,6 +299,14 @@ deploy:
         $ref: '../components/responses.yaml#/Forbidden'
       '404':
         $ref: '../components/responses.yaml#/NotFound'
+      '409':
+        description: >-
+          The stream no longer claims the route's port, or another change to the
+          same gateway template was still running. The second one can be retried.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
       '502':
         $ref: '../components/responses.yaml#/ClusterCleanupFailed'
 

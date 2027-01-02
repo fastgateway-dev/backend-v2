@@ -309,6 +309,9 @@ ProjectCapabilities:
     udpClientIPRulesAvailable:
       type: boolean
       description: Whether client IP rules on UDP are available (Envoy Gateway 1.10+)
+    dynamicModulesAvailable:
+      type: boolean
+      description: Whether routes and domains can use dynamic modules (Envoy Gateway 1.8+)
     wasmVMSharingAvailable:
       type: boolean
       description: Whether WAF routes can share a Wasm VM (Envoy Gateway 1.10+)

@@ -111,3 +111,9 @@ type StoppedDynamicModule struct {
 
 // TableName returns the table name for StoppedDynamicModule
 func (StoppedDynamicModule) TableName() string { return "stopped_dynamic_modules" }
+
+// RouteRef names a route.
+type RouteRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}

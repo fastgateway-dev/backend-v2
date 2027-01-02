@@ -50,12 +50,12 @@ func BuildDynamicModulePolicyConfig(module *models.DynamicModuleExtensionConfig,
 // GenerateAPIKeyEnvoyExtensionPolicyYAML generates EnvoyExtensionPolicy YAML for a per-client HTTPRoute.
 // Delegates to BuildEnvoyExtensionPolicyK8sConfig (Phase 2H), passing routeName as
 // targetRouteName and no WAF policy -- the per-client path never has one in scope.
-func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.Domain, extPolicy *models.EnvoyExtensionPolicy, routeName string) string {
+func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.Domain, extPolicy *models.EnvoyExtensionPolicy, routeName string, moduleStopped bool) string {
 	if extPolicy == nil || extPolicy.Config.IsEmpty() {
 		return ""
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, extPolicy, nil, WAFConfig{}, false)
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, extPolicy, nil, WAFConfig{}, moduleStopped)
 
 	eep := kubernetes.BuildEnvoyExtensionPolicy(config)
 	if eep == nil {

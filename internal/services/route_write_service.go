@@ -18,6 +18,7 @@ import (
 )
 
 type routeWrite struct {
+	modules                  ModuleManager
 	routeRepo                repository.RouteRepositoryInterface
 	domainRepo               repository.DomainRepositoryInterface
 	teamRepo                 repository.TeamRepositoryInterface
@@ -193,6 +194,7 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 	// Resolve the owner (domain or stream) and its project, and check the
 	// route name is free within it.
 	var projectID uuid.UUID
+	var domain *models.Domain
 	if isStream {
 		if input.Protocol != models.RouteProtocolTCP && input.Protocol != models.RouteProtocolUDP {
 			return createPlan{}, ErrRouteProtocolNotL4
@@ -221,7 +223,7 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		}
 
 		// Verify domain exists
-		domain, err := w.domainRepo.GetByID(domainID)
+		domain, err = w.domainRepo.GetByID(domainID)
 		if err != nil {
 			return createPlan{}, errors.New("domain not found")
 		}
@@ -297,6 +299,12 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 	// After the shape check, which normalizes the rules.
 	if err := w.checkUDPClientIPRules(projectID, protocol, input.Config.ClientIPRules, nil); err != nil {
 		return createPlan{}, err
+	}
+
+	if !isStream {
+		if _, err := checkRouteDynamicModule(w.modules, w.envoyExtensionPolicyRepo, domain, nil, input.ExtensionPolicy); err != nil {
+			return createPlan{}, err
+		}
 	}
 
 	return createPlan{domainPtr: domainPtr, isStream: isStream, projectID: projectID, protocol: protocol, securityMode: securityMode}, nil
@@ -569,7 +577,7 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *UpdateRouteInput) (uuid.UUID, error) {
 	// Resolve the owning project to validate namespaces. An L4 route has a
 	// Stream and no Domain, so this must precede every *route.DomainID use.
-	projectID, _, err := w.routeProjectID(route)
+	projectID, domain, err := w.routeProjectID(route)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -631,6 +639,12 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 
 	if err := validateDirectResponseInput(&input.Config, input.BackendTrafficPolicy); err != nil {
 		return uuid.Nil, err
+	}
+
+	if domain != nil {
+		if _, err := checkRouteDynamicModule(w.modules, w.envoyExtensionPolicyRepo, domain, &id, input.ExtensionPolicy); err != nil {
+			return uuid.Nil, err
+		}
 	}
 
 	return projectID, nil

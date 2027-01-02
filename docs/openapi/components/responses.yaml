@@ -32,3 +32,11 @@ ClusterCleanupFailed:
     application/json:
       schema:
         $ref: '../schemas/common.yaml#/Error'
+TemplateBusy:
+  description: >-
+    Another change to the same gateway template was still running. Nothing was
+    changed for this part, and the request can be retried.
+  content:
+    application/json:
+      schema:
+        $ref: '../schemas/common.yaml#/Error'

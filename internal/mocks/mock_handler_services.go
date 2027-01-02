@@ -7703,6 +7703,68 @@ func (_c *MockDomainPolicyReader_GetDomainEnvoyExtensionPolicy_Call) RunAndRetur
 	return _c
 }
 
+// RoutesWithOwnExtensions provides a mock function for the type MockDomainPolicyReader
+func (_mock *MockDomainPolicyReader) RoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error) {
+	ret := _mock.Called(domainID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RoutesWithOwnExtensions")
+	}
+
+	var r0 []models.RouteRef
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) ([]models.RouteRef, error)); ok {
+		return returnFunc(domainID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) []models.RouteRef); ok {
+		r0 = returnFunc(domainID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]models.RouteRef)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(uuid.UUID) error); ok {
+		r1 = returnFunc(domainID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockDomainPolicyReader_RoutesWithOwnExtensions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RoutesWithOwnExtensions'
+type MockDomainPolicyReader_RoutesWithOwnExtensions_Call struct {
+	*mock.Call
+}
+
+// RoutesWithOwnExtensions is a helper method to define mock.On call
+//   - domainID uuid.UUID
+func (_e *MockDomainPolicyReader_Expecter) RoutesWithOwnExtensions(domainID any) *MockDomainPolicyReader_RoutesWithOwnExtensions_Call {
+	return &MockDomainPolicyReader_RoutesWithOwnExtensions_Call{Call: _e.mock.On("RoutesWithOwnExtensions", domainID)}
+}
+
+func (_c *MockDomainPolicyReader_RoutesWithOwnExtensions_Call) Run(run func(domainID uuid.UUID)) *MockDomainPolicyReader_RoutesWithOwnExtensions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 uuid.UUID
+		if args[0] != nil {
+			arg0 = args[0].(uuid.UUID)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockDomainPolicyReader_RoutesWithOwnExtensions_Call) Return(routeRefs []models.RouteRef, err error) *MockDomainPolicyReader_RoutesWithOwnExtensions_Call {
+	_c.Call.Return(routeRefs, err)
+	return _c
+}
+
+func (_c *MockDomainPolicyReader_RoutesWithOwnExtensions_Call) RunAndReturn(run func(domainID uuid.UUID) ([]models.RouteRef, error)) *MockDomainPolicyReader_RoutesWithOwnExtensions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockDomainEntrypointService creates a new instance of MockDomainEntrypointService. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockDomainEntrypointService(t interface {

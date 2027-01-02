@@ -172,6 +172,7 @@ type DomainReader interface {
 type DomainPolicyReader interface {
 	GetDomainBackendTrafficPolicy(domainID uuid.UUID) (*models.BackendTrafficPolicy, error)
 	GetDomainEnvoyExtensionPolicy(domainID uuid.UUID) (*models.EnvoyExtensionPolicy, error)
+	RoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error)
 }
 
 // DomainEntrypointServiceInterface defines the public methods of

@@ -353,6 +353,7 @@ func (h *ProjectHandler) GetCapabilities(c *gin.Context) {
 		"retryAfterToggleAvailable":   caps[capabilities.CapRetryAfterToggle],
 		"corsOriginRegexAvailable":    caps[capabilities.CapCORSOriginRegex],
 		"udpClientIPRulesAvailable":   caps[capabilities.CapUDPClientIPRules],
+		"dynamicModulesAvailable":     caps[capabilities.CapDynamicModules],
 		"wasmVMSharingAvailable":      caps[capabilities.CapWasmVMSharing],
 		"wafRequestBodyAvailable":     caps[capabilities.CapWAFRequestBody],
 		"mldsaCertificatesAvailable":  caps[capabilities.CapMLDSACertificates],

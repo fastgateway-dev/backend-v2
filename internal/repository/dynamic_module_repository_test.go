@@ -153,6 +153,30 @@ func TestDynamicModules_RowsFollowTheTemplateNotTheRoute(t *testing.T) {
 	assert.Empty(t, uses)
 }
 
+func TestDynamicModules_RoutesWithOwnExtensions(t *testing.T) {
+	db := requirePostgres(t)
+	repo := repository.NewDynamicModuleRepository(db)
+	projectID, domainID, teamID, userID := seedProject(t, db)
+	lua := models.EnvoyExtensionPolicyConfig{Lua: &models.LuaExtensionConfig{Type: "Inline", Inline: "x"}}
+	routes := map[string]uuid.UUID{}
+	for _, name := range []string{"waf", "lua", "plain", "empty"} {
+		routes[name] = seedRoute(t, db, domainID, teamID, userID, name, nil, nil)
+	}
+	for name, cfg := range map[string]models.EnvoyExtensionPolicyConfig{"lua": lua, "empty": {}} {
+		id := routes[name]
+		require.NoError(t, repository.NewEnvoyExtensionPolicyRepository(db).Create(&models.EnvoyExtensionPolicy{RouteID: &id, ProjectID: projectID, Config: cfg}))
+	}
+	require.NoError(t, repository.NewEnvoyExtensionPolicyRepository(db).Create(&models.EnvoyExtensionPolicy{DomainID: &domainID, ProjectID: projectID, Config: lua}))
+	require.NoError(t, repository.NewWafPolicyRepository(db).Create(&models.WafPolicy{RouteID: routes["waf"], ProjectID: projectID, Config: models.WafPolicyConfig{Mode: "block"}}))
+
+	got, err := repo.ListRoutesWithOwnExtensions(domainID)
+	require.NoError(t, err)
+	assert.Equal(t, []models.RouteRef{{ID: routes["lua"], Name: "lua"}, {ID: routes["waf"], Name: "waf"}}, got)
+	got, err = repo.ListRoutesWithOwnExtensions(uuid.New())
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
 func TestWithTemplateLock_OneAtATimePerTemplate(t *testing.T) {
 	db := requirePostgres(t)
 	repo := repository.NewDynamicModuleRepository(db)

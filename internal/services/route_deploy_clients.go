@@ -13,7 +13,7 @@ import (
 )
 
 // deployAPIKeyClients deploys HTTPRoutes and SecurityPolicies for API key authenticated clients
-func (d *routeDeploy) deployAPIKeyClients(ctx context.Context, route *models.Route, domain *models.Domain) error {
+func (d *routeDeploy) deployAPIKeyClients(ctx context.Context, route *models.Route, domain *models.Domain, extPolicy *models.EnvoyExtensionPolicy, moduleStopped bool) error {
 	// Categorize client attachments
 	_, apiKeyOnlyClients, bothClients, err := d.assembler.categorizeClientAttachments(ctx, route.ID, domain)
 	if err != nil {
@@ -45,14 +45,14 @@ func (d *routeDeploy) deployAPIKeyClients(ctx context.Context, route *models.Rou
 
 	// Deploy API-key-only clients (no IP check)
 	if len(apiKeyOnlyClients) > 0 {
-		if err := d.deployAPIKeyRoutes(ctx, route, domain, apiKeyOnlyClients, false); err != nil {
+		if err := d.deployAPIKeyRoutes(ctx, route, domain, apiKeyOnlyClients, false, extPolicy, moduleStopped); err != nil {
 			return err
 		}
 	}
 
 	// Deploy both clients (API key + IP check - AND logic)
 	if len(bothClients) > 0 {
-		if err := d.deployAPIKeyRoutes(ctx, route, domain, bothClients, true); err != nil {
+		if err := d.deployAPIKeyRoutes(ctx, route, domain, bothClients, true, extPolicy, moduleStopped); err != nil {
 			return err
 		}
 	}
@@ -93,7 +93,7 @@ func (d *routeDeploy) cleanupStaleAPIKeyRoutes(ctx context.Context, route *model
 
 // deployAPIKeyRoutes creates per-client routes (HTTPRoute or GRPCRoute) for API key and/or JWT authenticated clients
 // (The function name is historical; it now handles both API key and JWT clients)
-func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Route, domain *models.Domain, clients []routeplan.ClientAuthCategory, requireIP bool) error {
+func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Route, domain *models.Domain, clients []routeplan.ClientAuthCategory, requireIP bool, extPolicy *models.EnvoyExtensionPolicy, moduleStopped bool) error {
 	// Get BackendTrafficPolicy for this route (if any) to apply to per-client routes
 	var policy *models.BackendTrafficPolicy
 	policy, _ = d.backendTrafficPolicyRepo.GetByRouteID(route.ID)
@@ -101,10 +101,6 @@ func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Rout
 	// Get SecurityPolicy for this route (if any) to copy CORS config to per-client routes
 	var secPolicy *models.SecurityPolicy
 	secPolicy, _ = d.securityPolicyRepo.GetByRouteID(route.ID)
-
-	// Get EnvoyExtensionPolicy for this route (if any) to apply to per-client routes
-	var extPolicy *models.EnvoyExtensionPolicy
-	extPolicy, _ = d.envoyExtensionPolicyRepo.GetByRouteID(route.ID)
 
 	for i := range clients {
 		client := &clients[i] // Use pointer to allow modification
@@ -187,11 +183,16 @@ func (d *routeDeploy) deployAPIKeyRoutes(ctx context.Context, route *models.Rout
 			}
 		}
 
-		// Build and deploy EnvoyExtensionPolicy if configured
-		extConfig := d.assembler.buildAPIKeyEnvoyExtensionPolicyConfig(route, domain, *client, extPolicy)
+		// Deploy the EnvoyExtensionPolicy, or remove the one the route had
+		extConfig := d.assembler.buildAPIKeyEnvoyExtensionPolicyConfig(route, domain, *client, extPolicy, moduleStopped)
 		if extConfig != nil {
 			if err := d.k8sPolicies.UpdateEnvoyExtensionPolicy(ctx, domain.ProjectID, extConfig); err != nil {
 				return fmt.Errorf("failed to create/update per-client EnvoyExtensionPolicy for client %s: %w", client.ClientName, err)
+			}
+		} else {
+			eepName := kubernetes.EnvoyExtensionPolicyName(route.K8sRouteName + "-ak-" + client.ClientID.String()[:8])
+			if err := d.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName); err != nil {
+				return fmt.Errorf("failed to delete per-client EnvoyExtensionPolicy for client %s: %w", client.ClientName, err)
 			}
 		}
 	}

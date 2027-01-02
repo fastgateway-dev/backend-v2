@@ -673,7 +673,7 @@ func envoyExtensionPolicyFamilyFixtures() []struct {
 func deployEnvoyExtensionPolicyYAML(t *testing.T, route *models.Route, domain *models.Domain, policy *models.EnvoyExtensionPolicy, wafPolicy *models.WafPolicy) string {
 	t.Helper()
 	svc := &routeAssembler{}
-	config := svc.buildEnvoyExtensionPolicyConfig(route, domain, policy, wafPolicy)
+	config := svc.buildEnvoyExtensionPolicyConfig(route, domain, policy, wafPolicy, false)
 	if config == nil {
 		return ""
 	}

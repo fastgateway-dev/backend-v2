@@ -197,8 +197,20 @@ domain-settings:
           application/json:
             schema:
               $ref: '../schemas/domain.yaml#/UpdateDomainSettingsResponse'
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
       '403':
         description: Access denied - only project admins can manage domain settings
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '409':
+        $ref: '../components/responses.yaml#/TemplateBusy'
+      '502':
+        description: >-
+          The domain's extensions could not be removed from the cluster. They
+          are still shown in the settings and the request can be retried.
         content:
           application/json:
             schema:

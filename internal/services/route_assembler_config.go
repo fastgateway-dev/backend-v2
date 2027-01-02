@@ -16,14 +16,14 @@ import (
 // itself is delegated to routeplan.BuildEnvoyExtensionPolicyK8sConfig, shared
 // with the base route path in route_deploy.go (Phase 2H). This site has no
 // WAF policy in scope, so wafPolicy is passed as nil.
-func (a *routeAssembler) buildAPIKeyEnvoyExtensionPolicyConfig(route *models.Route, domain *models.Domain, client routeplan.ClientAuthCategory, policy *models.EnvoyExtensionPolicy) *unstructured.Unstructured {
+func (a *routeAssembler) buildAPIKeyEnvoyExtensionPolicyConfig(route *models.Route, domain *models.Domain, client routeplan.ClientAuthCategory, policy *models.EnvoyExtensionPolicy, moduleStopped bool) *unstructured.Unstructured {
 	if policy == nil || policy.Config.IsEmpty() {
 		return nil
 	}
 
 	routeName := route.K8sRouteName + "-ak-" + client.ClientID.String()[:8]
 
-	config := routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, policy, nil, routeplan.WAFConfig{}, false)
+	config := routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, policy, nil, routeplan.WAFConfig{}, moduleStopped)
 
 	return kubernetes.BuildEnvoyExtensionPolicy(config)
 }
@@ -331,7 +331,7 @@ func (a *routeAssembler) buildSecurityPolicyConfig(route *models.Route, domain *
 // The guard below decides *whether* to build at all and stays here; assembly
 // itself is delegated to routeplan.BuildEnvoyExtensionPolicyK8sConfig, shared
 // with the per-client route path in route_clients_apikey.go (Phase 2H).
-func (a *routeAssembler) buildEnvoyExtensionPolicyConfig(route *models.Route, domain *models.Domain, policy *models.EnvoyExtensionPolicy, wafPolicy *models.WafPolicy) *kubernetes.EnvoyExtensionPolicyK8sConfig {
+func (a *routeAssembler) buildEnvoyExtensionPolicyConfig(route *models.Route, domain *models.Domain, policy *models.EnvoyExtensionPolicy, wafPolicy *models.WafPolicy, moduleStopped bool) *kubernetes.EnvoyExtensionPolicyK8sConfig {
 	// Check if we have any extensions to deploy
 	hasGenericExtensions := policy != nil && !policy.Config.IsEmpty()
 	hasWaf := wafPolicy != nil && !wafPolicy.Config.IsEmpty()
@@ -340,5 +340,5 @@ func (a *routeAssembler) buildEnvoyExtensionPolicyConfig(route *models.Route, do
 		return nil
 	}
 
-	return routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, wafConfigFor(a.capabilities, domain.ProjectID, a.wafConfig), false)
+	return routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, wafConfigFor(a.capabilities, domain.ProjectID, a.wafConfig), moduleStopped)
 }

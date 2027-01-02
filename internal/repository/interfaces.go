@@ -515,6 +515,10 @@ type DynamicModuleRepositoryInterface interface {
 	Stop(stopped *models.StoppedDynamicModule) error
 	Allow(templateID uuid.UUID, sha256 string) error
 	ListStopped(templateID uuid.UUID) ([]models.StoppedDynamicModule, error)
+
+	// ListRoutesWithOwnExtensions returns the domain's routes that have an
+	// extension or a WAF of their own, by name.
+	ListRoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error)
 }
 
 // Compile-time interface satisfaction checks

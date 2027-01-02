@@ -22,6 +22,10 @@ type EnvoyExtensionPolicy struct {
 	CreatedAt time.Time                  `gorm:"not null;default:now()" json:"createdAt"`
 	UpdatedAt time.Time                  `gorm:"not null;default:now()" json:"updatedAt"`
 
+	// DynamicModuleStopped reports that an admin stopped this policy's dynamic
+	// module. Set when a route or domain is read.
+	DynamicModuleStopped bool `gorm:"-" json:"dynamicModuleStopped,omitempty"`
+
 	// Relationships
 	Route   *Route   `gorm:"foreignKey:RouteID" json:"route,omitempty"`
 	Domain  *Domain  `gorm:"foreignKey:DomainID" json:"domain,omitempty"`

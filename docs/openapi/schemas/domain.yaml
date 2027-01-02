@@ -196,6 +196,23 @@ DomainSettings:
       $ref: './btp.yaml#/BackendTrafficPolicyConfig'
     extensionPolicy:
       $ref: './extension.yaml#/EnvoyExtensionPolicyConfig'
+    dynamicModuleStopped:
+      type: boolean
+      description: An admin stopped the domain's dynamic module on the gateway template. Requests pass without it.
+    routesSkippingDynamicModule:
+      type: array
+      description: >-
+        Routes the domain's dynamic module doesn't run on, because they have an
+        extension or a WAF of their own. Only set when the domain has a module.
+      items:
+        type: object
+        required: [id, name]
+        properties:
+          id:
+            type: string
+            format: uuid
+          name:
+            type: string
     createdAt:
       type: string
       format: date-time
@@ -595,6 +612,8 @@ DomainSettingsPreviewResult:
       type: string
     proposedEnvoyExtensionPolicyYaml:
       type: string
+    dynamicModuleCheck:
+      $ref: './extension.yaml#/DynamicModuleCheck'
     aiReview:
       $ref: './ai.yaml#/AIReviewResult'
 

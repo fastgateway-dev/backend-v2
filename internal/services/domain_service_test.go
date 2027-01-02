@@ -120,6 +120,7 @@ func newTestDomainService() (
 	projectNamespaceRepo := new(mocks.MockProjectNamespaceRepository)
 	managedCertRepo := new(mocks.MockManagedCertificateRepository)
 	svc := services.NewDomainService(services.DomainServiceDeps{
+		Modules:            services.NoModules{},
 		DomainRepo:         domainRepo,
 		ProjectRepo:        projectRepo,
 		DomainTemplateRepo: dtRepo,
@@ -161,6 +162,7 @@ func newTestDomainServiceForCerts() (
 	projectNamespaceRepo := new(mocks.MockProjectNamespaceRepository)
 	managedCertRepo := new(mocks.MockManagedCertificateRepository)
 	svc := services.NewDomainService(services.DomainServiceDeps{
+		Modules:              services.NoModules{},
 		DomainRepo:           domainRepo,
 		ProjectRepo:          new(mocks.MockProjectRepository),
 		DomainTemplateRepo:   new(mocks.MockDomainTemplateRepository),
@@ -192,6 +194,7 @@ func newTestDomainServiceWithDtLookup(dt services.DomainTemplateLookup) (
 	domainRepo := new(mocks.MockDomainRepository)
 	k8sMock := new(mocks.MockKubernetesService)
 	svc := services.NewDomainService(services.DomainServiceDeps{
+		Modules:              services.NoModules{},
 		DomainRepo:           domainRepo,
 		ProjectRepo:          new(mocks.MockProjectRepository),
 		DomainTemplateRepo:   new(mocks.MockDomainTemplateRepository),
@@ -889,6 +892,7 @@ func newTestDomainServiceWithK8s() (
 	settingsRepo := new(mocks.MockDomainSettingsRepository)
 	k8sMock := new(mocks.MockKubernetesService)
 	svc := services.NewDomainService(services.DomainServiceDeps{
+		Modules:              services.NoModules{},
 		DomainRepo:           domainRepo,
 		ProjectRepo:          new(mocks.MockProjectRepository),
 		DomainTemplateRepo:   new(mocks.MockDomainTemplateRepository),
@@ -1121,6 +1125,7 @@ func newTestDomainServiceWithClientAttachments(clients []models.Client) (
 	attachmentRepo := new(mocks.MockClientAttachmentRepository)
 	attachmentRepo.On("GetMTLSClientsForDomain", mock.Anything).Return(clients, nil).Maybe()
 	svc := services.NewDomainService(services.DomainServiceDeps{
+		Modules:              services.NoModules{},
 		DomainRepo:           domainRepo,
 		ProjectRepo:          new(mocks.MockProjectRepository),
 		DomainTemplateRepo:   new(mocks.MockDomainTemplateRepository),
@@ -1299,6 +1304,7 @@ func strPtr(s string) *string {
 
 func fullDomainServiceDeps() services.DomainServiceDeps {
 	return services.DomainServiceDeps{
+		Modules:              services.NoModules{},
 		DomainRepo:           new(mocks.MockDomainRepository),
 		ProjectRepo:          new(mocks.MockProjectRepository),
 		DomainTemplateRepo:   new(mocks.MockDomainTemplateRepository),
@@ -1323,6 +1329,7 @@ func TestNewDomainService_RequiresEveryDependency(t *testing.T) {
 
 	cases := map[string]func(*services.DomainServiceDeps){
 		"DomainRepo":           func(d *services.DomainServiceDeps) { d.DomainRepo = nil },
+		"Modules":              func(d *services.DomainServiceDeps) { d.Modules = nil },
 		"ProjectRepo":          func(d *services.DomainServiceDeps) { d.ProjectRepo = nil },
 		"DomainTemplateRepo":   func(d *services.DomainServiceDeps) { d.DomainTemplateRepo = nil },
 		"K8sGateways":          func(d *services.DomainServiceDeps) { d.K8sGateways = nil },

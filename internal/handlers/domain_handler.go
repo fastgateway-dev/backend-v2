@@ -9,6 +9,7 @@ import (
 
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -25,6 +26,12 @@ type DomainSettingsResponse struct {
 	ExtensionPolicy      *models.EnvoyExtensionPolicyConfig `json:"extensionPolicy,omitempty"`
 	CreatedAt            *time.Time                         `json:"createdAt,omitempty"`
 	UpdatedAt            *time.Time                         `json:"updatedAt,omitempty"`
+
+	// DynamicModuleStopped reports that an admin stopped the domain's module.
+	DynamicModuleStopped bool `json:"dynamicModuleStopped,omitempty"`
+	// RoutesSkippingDynamicModule are the routes the domain's module doesn't
+	// run on, because they have extensions of their own.
+	RoutesSkippingDynamicModule []models.RouteRef `json:"routesSkippingDynamicModule,omitempty"`
 }
 
 // DomainHandler handles domain endpoints
@@ -431,6 +438,14 @@ func (h *DomainHandler) GetDomainSettings(c *gin.Context) {
 		extPolicy, err := h.policyReader.GetDomainEnvoyExtensionPolicy(domainID)
 		if err == nil && extPolicy != nil {
 			response.ExtensionPolicy = &extPolicy.Config
+			response.DynamicModuleStopped = extPolicy.DynamicModuleStopped
+			if extPolicy.Config.DynamicModule != nil {
+				response.RoutesSkippingDynamicModule, err = h.policyReader.RoutesWithOwnExtensions(domainID)
+				if err != nil {
+					c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+					return
+				}
+			}
 		}
 	}
 
@@ -465,12 +480,8 @@ func (h *DomainHandler) UpdateDomainSettings(c *gin.Context) {
 	}
 
 	settings, warnings, err := h.domainService.UpdateDomainSettings(domainID, &input)
-	if errors.Is(err, services.ErrInvalidDomainSettings) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(domainSettingsErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -573,7 +584,7 @@ func (h *DomainHandler) PreviewSettingsChanges(c *gin.Context) {
 
 	result, err := h.domainService.PreviewSettingsChanges(domainID, &input, user.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(domainSettingsErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -696,4 +707,16 @@ func (h *DomainHandler) RemoveDomainMTLSCA(c *gin.Context) {
 	)
 
 	c.JSON(http.StatusOK, settings)
+}
+
+// domainSettingsErrorStatus maps an error of saving or previewing domain
+// settings to its HTTP status.
+func domainSettingsErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, services.ErrInvalidDomainSettings):
+		return http.StatusBadRequest
+	case errors.Is(err, repository.ErrTemplateBusy):
+		return http.StatusConflict
+	}
+	return cleanupStatus(err, http.StatusInternalServerError)
 }

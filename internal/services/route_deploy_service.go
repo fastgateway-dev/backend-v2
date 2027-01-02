@@ -68,6 +68,7 @@ type routeDeploy struct {
 	domains          ClientTrafficPolicyEnsurer
 	routeVersions    RouteVersionRecorder
 	capabilities     l4VersionResolver
+	modules          ModuleManager
 
 	state *routestate.Machine
 
@@ -168,24 +169,9 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			return nil, fmt.Errorf("failed to remove SecurityPolicy in Kubernetes: %w", err)
 		}
 
-		// Deploy per-client routes only in client mode
-		if route.SecurityMode == models.SecurityModeClient {
-			// Deploy API key HTTPRoutes for clients with API key auth
-			if err := d.deployAPIKeyClients(ctx, route, domain); err != nil {
-				log.Printf("Failed to deploy API key HTTPRoutes: %v", err)
-				return nil, fmt.Errorf("failed to deploy API key HTTPRoutes: %w", err)
-			}
-
-			// Clean up stale API key routes (in case route was modified before first deploy)
-			if err := d.cleanupStaleAPIKeyRoutes(ctx, route, domain); err != nil {
-				log.Printf("Failed to clean up stale API key routes: %v", err)
-				// Non-fatal
-			}
-		}
-
-		// Create the BackendTrafficPolicy and EnvoyExtensionPolicy (Envoy Gateway
-		// extensions), or remove the ones the route no longer has
-		if err := d.deployTrafficAndExtensionPolicies(ctx, route, domain, "create"); err != nil {
+		// Deploy the per-client routes, the BackendTrafficPolicy and the
+		// EnvoyExtensionPolicies, or remove the ones the route no longer has.
+		if err := d.deployClientsAndPolicies(ctx, route, domain, "create"); err != nil {
 			return nil, err
 		}
 
@@ -244,24 +230,9 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			return nil, fmt.Errorf("failed to remove SecurityPolicy in Kubernetes: %w", err)
 		}
 
-		// Deploy per-client routes only in client mode
-		if route.SecurityMode == models.SecurityModeClient {
-			// Deploy API key HTTPRoutes for clients with API key auth
-			if err := d.deployAPIKeyClients(ctx, route, domain); err != nil {
-				log.Printf("Failed to deploy API key HTTPRoutes: %v", err)
-				return nil, fmt.Errorf("failed to deploy API key HTTPRoutes: %w", err)
-			}
-
-			// Clean up stale API key routes (detached clients or clients that changed from API key to IP-only)
-			if err := d.cleanupStaleAPIKeyRoutes(ctx, route, domain); err != nil {
-				log.Printf("Failed to clean up stale API key routes: %v", err)
-				// Non-fatal: stale routes won't break new routing but may allow old API keys
-			}
-		}
-
-		// Update the BackendTrafficPolicy and EnvoyExtensionPolicy (Envoy Gateway
-		// extensions), or remove the ones the route no longer has
-		if err := d.deployTrafficAndExtensionPolicies(ctx, route, domain, "update"); err != nil {
+		// Deploy the per-client routes, the BackendTrafficPolicy and the
+		// EnvoyExtensionPolicies, or remove the ones the route no longer has.
+		if err := d.deployClientsAndPolicies(ctx, route, domain, "update"); err != nil {
 			return nil, err
 		}
 
@@ -295,9 +266,19 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 		// approved and Deploy retries the delete (each step treats NotFound
 		// as done).
 		var steps cleanup.Errors
-		steps.Add("per-client routes", d.deleteAPIKeyRoutes(ctx, route, domain))
 		steps.Add("BackendTrafficPolicy", d.deleteBackendTrafficPolicy(ctx, route, domain))
-		steps.Add("EnvoyExtensionPolicy", d.deleteEnvoyExtensionPolicy(ctx, route, domain))
+		// Together, because the route's dynamic module may only be released
+		// once neither kind of policy uses it.
+		steps.Add("extensions", d.modules.Deploy(ctx, domain.DomainTemplateID, models.ModuleOwner{RouteID: &route.ID}, nil, func(bool) error {
+			clientsErr, policyErr := d.deleteAPIKeyRoutes(ctx, route, domain), d.deleteEnvoyExtensionPolicy(ctx, route, domain)
+			if clientsErr != nil {
+				clientsErr = fmt.Errorf("per-client routes: %w", clientsErr)
+			}
+			if policyErr != nil {
+				policyErr = fmt.Errorf("EnvoyExtensionPolicy: %w", policyErr)
+			}
+			return errors.Join(clientsErr, policyErr)
+		}))
 		steps.Add("SecurityPolicy", d.deleteSecurityPolicy(ctx, route, domain))
 		steps.Add("direct response", d.deleteDirectResponse(ctx, route, domain))
 		steps.Add("Backends", d.deleteBackends(ctx, route, domain))
