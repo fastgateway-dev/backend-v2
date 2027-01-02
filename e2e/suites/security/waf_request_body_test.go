@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/fastgateway-dev/backend-v2/e2e/harness"
@@ -73,6 +71,11 @@ func TestWAFRequestBody(t *testing.T) {
 			return env.GW.HTTP(ctx, "POST", path, harness.WithHeader("Content-Type", "application/x-www-form-urlencoded"), harness.WithBody(body))
 		}
 	}
+	// The backend first: until Envoy has it, every answer is a 503, which the WAF
+	// turns into a 403 at this paranoia level (rule 950100).
+	if _, err := waitForHTTPStatus(ctx, post("hello", "x"), routeLiveTimeout, 200); err != nil {
+		t.Fatalf("normal form: %v", err)
+	}
 	if _, err := waitForHTTPStatus(ctx, post(sqlInjection, "x"), routeLiveTimeout, 403); err != nil {
 		t.Fatalf("SQL injection in a form: %v", err)
 	}
@@ -83,16 +86,16 @@ func TestWAFRequestBody(t *testing.T) {
 	upload := post("hello", strings.Repeat("hello world ", 8500))
 	var failed []string
 	for i := range 30 {
-		resp, err := upload(ctx)
-		if err != nil {
-			t.Fatalf("100 KB upload %d: %v", i, err)
-		}
-		if resp.StatusCode != 200 {
+		resp, err := harness.FirstResponse(ctx, upload)
+		switch {
+		case err != nil:
+			failed = append(failed, fmt.Sprintf("%d at %s: %v", i, time.Now().UTC().Format("15:04:05.000"), err))
+		case resp.StatusCode != 200:
 			failed = append(failed, fmt.Sprintf("%d: status %d %s", i, resp.StatusCode, truncate(resp.Body, 100)))
 		}
 	}
 	if len(failed) > 0 {
-		t.Fatalf("%d of 30 uploads of 100 KB failed: %v\nEnvoy log for this route:\n%s", len(failed), failed, envoyLog(ctx, name))
+		t.Fatalf("%d of 30 uploads of 100 KB failed: %s\nEnvoy log for this route:\n%s", len(failed), strings.Join(failed, "; "), env.Kube.EnvoyRouteLog(ctx, env.Cfg.Namespace, name))
 	}
 
 	// Turning the WAF off sends no wafPolicy.
@@ -137,38 +140,18 @@ func TestWAFDisabledProtection(t *testing.T) {
 			return env.GW.HTTP(ctx, "GET", path+"?q="+url.QueryEscape(value))
 		}
 	}
+	if _, err := waitForHTTPStatus(ctx, get("hello"), routeLiveTimeout, 200); err != nil {
+		t.Fatalf("normal request: %v", err)
+	}
 	// First, so that the 200 below is not just a WAF that is still loading.
 	if _, err := waitForHTTPStatus(ctx, get("<script>alert(1)</script>"), routeLiveTimeout, 403); err != nil {
 		t.Fatalf("XSS: %v", err)
 	}
-	resp, err := get(sqlInjection)(ctx)
+	resp, err := harness.FirstResponse(ctx, get(sqlInjection))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.StatusCode != 200 {
 		t.Fatalf("SQL injection with its protection off: status %d, want 200", resp.StatusCode)
 	}
-}
-
-// envoyLog returns the lines of Envoy's log that name the route: its access log,
-// and the WAF rules that matched.
-func envoyLog(ctx context.Context, route string) string {
-	pods := env.Kube.Clientset.CoreV1().Pods("envoy-gateway-system")
-	list, err := pods.List(ctx, metav1.ListOptions{LabelSelector: "gateway.envoyproxy.io/owning-gateway-namespace=" + env.Cfg.Namespace})
-	if err != nil {
-		return err.Error()
-	}
-	var lines []string
-	for _, pod := range list.Items {
-		logs, err := pods.GetLogs(pod.Name, &corev1.PodLogOptions{Container: "envoy", TailLines: new(int64(2000))}).DoRaw(ctx)
-		if err != nil {
-			return err.Error()
-		}
-		for line := range strings.Lines(string(logs)) {
-			if strings.Contains(line, route) {
-				lines = append(lines, truncate([]byte(line), 700))
-			}
-		}
-	}
-	return strings.Join(lines[max(0, len(lines)-40):], "\n")
 }
