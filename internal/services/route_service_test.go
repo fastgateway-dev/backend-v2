@@ -39,6 +39,7 @@ func fullRouteServiceDeps(t *testing.T) services.RouteServiceDeps {
 
 func newRouteServiceDeps() services.RouteServiceDeps {
 	return services.RouteServiceDeps{
+		Modules:                  services.NoModules{},
 		RouteRepo:                new(mocks.MockRouteRepository),
 		ApprovalRepo:             new(mocks.MockUnifiedApprovalRepository),
 		PolicyRepo:               new(mocks.MockApprovalPolicyRepository),
@@ -8529,6 +8530,7 @@ func TestNewRouteService_RequiresEveryDependency(t *testing.T) {
 	// deliberately excluded: it is an optional determinism seam.
 	cases := map[string]func(*services.RouteServiceDeps){
 		"RouteRepo":                func(d *services.RouteServiceDeps) { d.RouteRepo = nil },
+		"Modules":                  func(d *services.RouteServiceDeps) { d.Modules = nil },
 		"ApprovalRepo":             func(d *services.RouteServiceDeps) { d.ApprovalRepo = nil },
 		"PolicyRepo":               func(d *services.RouteServiceDeps) { d.PolicyRepo = nil },
 		"DomainRepo":               func(d *services.RouteServiceDeps) { d.DomainRepo = nil },

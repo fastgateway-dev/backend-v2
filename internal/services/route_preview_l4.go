@@ -66,7 +66,7 @@ func (w *routeWrite) PreviewUpdateForStream(routeID uuid.UUID, input *UpdateRout
 	if err != nil || route == nil || !route.IsL4() {
 		return nil, ErrRouteNotFound
 	}
-	if _, err := w.validateUpdate(routeID, route, input); err != nil {
+	if _, _, err := w.validateUpdate(routeID, route, input); err != nil {
 		return nil, err
 	}
 	return w.query.previewUpdateL4(route, input)

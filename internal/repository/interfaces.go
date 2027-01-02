@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -490,6 +491,41 @@ type CertificateExportGrantRepositoryInterface interface {
 	ListUsableGrantCertIDs(userID uuid.UUID, certIDs []uuid.UUID) ([]uuid.UUID, error)
 }
 
+// DynamicModuleRepositoryInterface records which Envoy dynamic modules the
+// gateways of each template have, and which ones an admin stopped.
+type DynamicModuleRepositoryInterface interface {
+	// WithTemplateLock runs fn while no other caller, on any replica, holds
+	// the template's lock. It returns ErrTemplateBusy if the wait is too long.
+	WithTemplateLock(ctx context.Context, templateID uuid.UUID, fn func() error) error
+
+	// AddUse stores a use. If the owner already has the file, it can become
+	// registered, but never unregistered: a live policy may still name it.
+	AddUse(use *models.DynamicModuleUse) error
+	// Unregister takes one use of the owner off the template's list, and returns
+	// 1 if it was on it.
+	Unregister(templateID uuid.UUID, owner models.ModuleOwner, name string) (int64, error)
+	// DeleteUses deletes the owner's uses except the one named exceptName, and
+	// returns how many.
+	DeleteUses(templateID uuid.UUID, owner models.ModuleOwner, exceptName string) (int64, error)
+	HasUses(templateID uuid.UUID, owner models.ModuleOwner) (bool, error)
+	// ListUsers returns who uses which file on the template. An owner that is
+	// deleted, but not released yet, has no name and namespace.
+	ListUsers(templateID uuid.UUID) ([]models.DynamicModuleUser, error)
+	// ListRegistered returns the files the template's gateways may load, one
+	// entry each, by name.
+	ListRegistered(templateID uuid.UUID) ([]models.RegisteredModule, error)
+	SetRegistered(templateID uuid.UUID, sha256 string, registered bool) error
+
+	IsStopped(templateID uuid.UUID, sha256 string) (bool, error)
+	Stop(stopped *models.StoppedDynamicModule) error
+	Allow(templateID uuid.UUID, sha256 string) error
+	ListStopped(templateID uuid.UUID) ([]models.StoppedDynamicModule, error)
+
+	// ListRoutesWithOwnExtensions returns the domain's routes that have an
+	// extension or a WAF of their own, by name.
+	ListRoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error)
+}
+
 // Compile-time interface satisfaction checks
 var _ ApprovalStageReviewRepositoryInterface = (*ApprovalStageReviewRepository)(nil)
 var _ APITokenRepositoryInterface = (*APITokenRepository)(nil)
@@ -509,6 +545,7 @@ var _ DNSHostedZoneRepositoryInterface = (*DNSHostedZoneRepository)(nil)
 var _ IssuerProjectGrantRepositoryInterface = (*IssuerProjectGrantRepository)(nil)
 var _ ManagedCertificateRepositoryInterface = (*ManagedCertificateRepository)(nil)
 var _ DomainRepositoryInterface = (*DomainRepository)(nil)
+var _ DynamicModuleRepositoryInterface = (*DynamicModuleRepository)(nil)
 var _ DomainSettingsRepositoryInterface = (*DomainSettingsRepository)(nil)
 var _ DomainDNSRecordRepositoryInterface = (*DomainDNSRecordRepository)(nil)
 var _ DomainTemplateRepositoryInterface = (*DomainTemplateRepository)(nil)

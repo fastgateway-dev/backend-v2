@@ -117,7 +117,7 @@ func TestBuildEnvoyExtensionPolicyK8sConfig_MatchesOriginalLiteral_BaseRoute(t *
 		},
 	}
 
-	got := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf)
+	got := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf, false)
 	require.Equal(t, want, got)
 }
 
@@ -221,6 +221,6 @@ func TestBuildEnvoyExtensionPolicyK8sConfig_MatchesOriginalLiteral_PerClientRout
 		},
 	}
 
-	got := BuildEnvoyExtensionPolicyK8sConfig(route, domain, targetRouteName, policy, nil, WAFConfig{})
+	got := BuildEnvoyExtensionPolicyK8sConfig(route, domain, targetRouteName, policy, nil, WAFConfig{}, false)
 	require.Equal(t, want, got)
 }

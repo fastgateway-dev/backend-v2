@@ -153,7 +153,7 @@ func TestDomainService_Create_NotMerged_SkipsStreamPortCheck(t *testing.T) {
 func newPortCheckedTemplateService(t *testing.T, tmpl *models.DomainTemplate, streamUsed, domainUsed []services.PortUse) (*services.DomainTemplateService, *mocks.MockDomainTemplateRepository, *fakeL4PortReader) {
 	t.Helper()
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 	streams := &fakeL4PortReader{used: streamUsed}
 	svc.SetPortSources(streams, &fakeDomainPortReader{used: domainUsed})
 	dtRepo.On("GetByID", tmpl.ID).Return(tmpl, nil)
@@ -259,7 +259,7 @@ func TestDomainService_Create_Merged_UnwiredStreamPortsFailsClosed(t *testing.T)
 
 func TestDomainTemplateService_Update_ListenersOnMerged_UnwiredFailsClosed(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 	id := uuid.New()
 	dtRepo.On("GetByID", id).Return(streamOnlyMerged(id, true), nil)
 

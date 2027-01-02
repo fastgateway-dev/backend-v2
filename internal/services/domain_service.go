@@ -29,6 +29,7 @@ import (
 
 // DomainService handles domain business logic
 type DomainService struct {
+	modules              ModuleManager
 	domainRepo           repository.DomainRepositoryInterface
 	projectRepo          repository.ProjectRepositoryInterface
 	domainTemplateRepo   repository.DomainTemplateRepositoryInterface
@@ -118,6 +119,10 @@ type AIReviewer interface {
 // arrived through setters, and eight nil-guards existed across this file to
 // tolerate the ones that might not have been called.
 type DomainServiceDeps struct {
+	// Modules keeps the gateway template's dynamic modules in step with the
+	// domain's policy.
+	Modules ModuleManager
+
 	DomainRepo         repository.DomainRepositoryInterface
 	ProjectRepo        repository.ProjectRepositoryInterface
 	DomainTemplateRepo repository.DomainTemplateRepositoryInterface
@@ -155,6 +160,9 @@ type DomainServiceDeps struct {
 // at runtime instead of failing at start-up. Master design section 6.6.
 func NewDomainService(deps DomainServiceDeps) *DomainService {
 	var missing []string
+	if deps.Modules == nil {
+		missing = append(missing, "Modules")
+	}
 	if deps.DomainRepo == nil {
 		missing = append(missing, "DomainRepo")
 	}
@@ -208,6 +216,7 @@ func NewDomainService(deps DomainServiceDeps) *DomainService {
 	}
 
 	return &DomainService{
+		modules:              deps.Modules,
 		domainRepo:           deps.DomainRepo,
 		projectRepo:          deps.ProjectRepo,
 		domainTemplateRepo:   deps.DomainTemplateRepo,
@@ -906,7 +915,9 @@ func (s *DomainService) Delete(id uuid.UUID) error {
 		steps.Add("ClientTrafficPolicy", s.k8sGateways.DeleteClientTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, ctpName))
 
 		eepName := domain.K8sGatewayName + "-eep"
-		steps.Add("EnvoyExtensionPolicy", s.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName))
+		steps.Add("EnvoyExtensionPolicy", s.modules.Deploy(ctx, domain.DomainTemplateID, models.ModuleOwner{DomainID: &domain.ID}, nil, func(bool) error {
+			return s.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName)
+		}))
 		extProcBackendName := kubernetes.GenerateExtProcBackendNameForDomain(domain.K8sGatewayName)
 		steps.Add("ext-proc Backend", s.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extProcBackendName))
 

@@ -18,6 +18,7 @@ import (
 )
 
 type routeWrite struct {
+	modules                  ModuleManager
 	routeRepo                repository.RouteRepositoryInterface
 	domainRepo               repository.DomainRepositoryInterface
 	teamRepo                 repository.TeamRepositoryInterface
@@ -165,6 +166,7 @@ type createPlan struct {
 	projectID    uuid.UUID
 	protocol     models.RouteProtocol
 	securityMode models.SecurityMode
+	warnings     []string
 }
 
 // validateCreate runs every input check of a route create, in create's
@@ -193,6 +195,7 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 	// Resolve the owner (domain or stream) and its project, and check the
 	// route name is free within it.
 	var projectID uuid.UUID
+	var domain *models.Domain
 	if isStream {
 		if input.Protocol != models.RouteProtocolTCP && input.Protocol != models.RouteProtocolUDP {
 			return createPlan{}, ErrRouteProtocolNotL4
@@ -221,7 +224,7 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		}
 
 		// Verify domain exists
-		domain, err := w.domainRepo.GetByID(domainID)
+		domain, err = w.domainRepo.GetByID(domainID)
 		if err != nil {
 			return createPlan{}, errors.New("domain not found")
 		}
@@ -299,7 +302,16 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		return createPlan{}, err
 	}
 
-	return createPlan{domainPtr: domainPtr, isStream: isStream, projectID: projectID, protocol: protocol, securityMode: securityMode}, nil
+	var warnings []string
+	if !isStream {
+		check, err := checkRouteDynamicModule(w.modules, w.envoyExtensionPolicyRepo, domain, nil, input.ExtensionPolicy)
+		if err != nil {
+			return createPlan{}, err
+		}
+		warnings = moduleWarnings(check)
+	}
+
+	return createPlan{domainPtr: domainPtr, isStream: isStream, projectID: projectID, protocol: protocol, securityMode: securityMode, warnings: warnings}, nil
 }
 
 func (w *routeWrite) create(domainID uuid.UUID, input *CreateRouteInput, createdBy uuid.UUID, wantProject *uuid.UUID) (*models.Route, error) {
@@ -339,6 +351,7 @@ func (w *routeWrite) create(domainID uuid.UUID, input *CreateRouteInput, created
 		Labels:       input.Labels,
 	}
 	route.ID = routeID // Set the pre-generated UUID
+	route.SaveWarnings = plan.warnings
 
 	if err := w.routeRepo.Create(route); err != nil {
 		if isStream {
@@ -382,11 +395,8 @@ func (w *routeWrite) create(domainID uuid.UUID, input *CreateRouteInput, created
 
 	var snapshotEEP *models.EnvoyExtensionPolicyConfig
 	if input.ExtensionPolicy != nil && input.ExtensionPolicy.HasContent() {
-		snapshotEEP = &models.EnvoyExtensionPolicyConfig{
-			Lua:     input.ExtensionPolicy.Lua,
-			Wasm:    input.ExtensionPolicy.Wasm,
-			ExtProc: input.ExtensionPolicy.ExtProc,
-		}
+		cfg := input.ExtensionPolicy.ToConfig()
+		snapshotEEP = &cfg
 	}
 
 	var snapshotWaf *models.WafPolicyConfig
@@ -420,10 +430,11 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 		return nil, err
 	}
 
-	projectID, err := w.validateUpdate(id, route, input)
+	projectID, warnings, err := w.validateUpdate(id, route, input)
 	if err != nil {
 		return nil, err
 	}
+	route.SaveWarnings = warnings
 
 	// Check if there's already a pending approval
 	existing, err := w.approvalRepo.GetPendingByEntityID(models.ApprovalEntityRoute, id)
@@ -519,11 +530,8 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 
 	var updateSnapshotEEP *models.EnvoyExtensionPolicyConfig
 	if input.ExtensionPolicy != nil && input.ExtensionPolicy.HasContent() {
-		updateSnapshotEEP = &models.EnvoyExtensionPolicyConfig{
-			Lua:     input.ExtensionPolicy.Lua,
-			Wasm:    input.ExtensionPolicy.Wasm,
-			ExtProc: input.ExtensionPolicy.ExtProc,
-		}
+		cfg := input.ExtensionPolicy.ToConfig()
+		updateSnapshotEEP = &cfg
 	}
 
 	// Build WAF snapshot for proposed config
@@ -570,14 +578,15 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 }
 
 // validateUpdate runs every input check of a route update, in Update's
-// order, and persists nothing. It returns the route's project. Update and
+// order, and persists nothing. It returns the route's project and
+// warnings to show after the save. Update and
 // PreviewUpdateForStream both call it.
-func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *UpdateRouteInput) (uuid.UUID, error) {
+func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *UpdateRouteInput) (uuid.UUID, []string, error) {
 	// Resolve the owning project to validate namespaces. An L4 route has a
 	// Stream and no Domain, so this must precede every *route.DomainID use.
-	projectID, _, err := w.routeProjectID(route)
+	projectID, domain, err := w.routeProjectID(route)
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 	var domainID uuid.UUID // zero for an L4 route, which has no matcher domain
 	if route.DomainID != nil {
@@ -585,61 +594,70 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 	}
 
 	if err := w.validateRouteTrafficPolicies(&input.Config, input.BackendTrafficPolicy, projectID); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := validateWriteSecurityMode(route.SecurityMode, input.SecurityPolicy, false); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := w.validateStrictEG110(projectID, input.SecurityPolicy, input.ExtensionPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := w.checkHealthCheckOptions(projectID, &id, input.BackendTrafficPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := w.checkCORSOriginRegexes(projectID, &id, input.SecurityPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := w.checkWAFVMSharing(projectID, &id, input.WafPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := fillWafFailStrategy(w.wafPolicyRepo, &id, input.WafPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := fillWafRequestBody(w.capabilities, w.wafPolicyRepo, projectID, &id, route.Protocol, input.WafPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := checkWafDirectives(input.WafPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if route.IsL4() {
 		if err := validateL4PolicyInputs(route.Protocol, route.SecurityMode, input.SecurityPolicy, input.ExtensionPolicy, input.WafPolicy, input.BackendTrafficPolicy); err != nil {
-			return uuid.Nil, err
+			return uuid.Nil, nil, err
 		}
 	}
 
 	if err := w.validateRouteShapeAndConflicts(&input.Config, input.BackendTrafficPolicy, route.Protocol, domainID, route.StreamID, &id); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	// After the shape check, which normalizes the rules.
 	if err := w.checkUDPClientIPRules(projectID, route.Protocol, input.Config.ClientIPRules, route.Config.ClientIPRules); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
 	if err := validateDirectResponseInput(&input.Config, input.BackendTrafficPolicy); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, nil, err
 	}
 
-	return projectID, nil
+	var warnings []string
+	if domain != nil {
+		check, err := checkRouteDynamicModule(w.modules, w.envoyExtensionPolicyRepo, domain, &id, input.ExtensionPolicy)
+		if err != nil {
+			return uuid.Nil, nil, err
+		}
+		warnings = moduleWarnings(check)
+	}
+
+	return projectID, warnings, nil
 }
 
 // Delete requests deletion of a route (submits for approval)

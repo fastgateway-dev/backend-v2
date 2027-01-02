@@ -1,0 +1,17 @@
+DomainID: 44444444-4444-4444-4444-444444444444
+DynamicModule:
+  Config: null
+  FilterName: ""
+  Name: fg-008ca9c0f07626c594f0a162ac675121
+  Stopped: false
+ExtProc: null
+GatewayID: 44444444-4444-4444-4444-444444444444
+Lua: null
+Name: eg-eep
+Namespace: gateway-ns
+RouteID: ""
+TargetRef:
+  Group: gateway.networking.k8s.io
+  Kind: Gateway
+  Name: eg
+Wasm: null

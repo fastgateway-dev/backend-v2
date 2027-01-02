@@ -21,6 +21,7 @@ type routeQuery struct {
 	projectNamespaceRepo     repository.ProjectNamespaceRepositoryInterface
 	wafConfig                routeplan.WAFConfig
 	capabilities             l4VersionResolver
+	modules                  ModuleManager
 
 	assembler *routeAssembler
 }
@@ -142,7 +143,24 @@ func (q *routeQuery) GetEnvoyExtensionPolicy(routeID uuid.UUID) (*models.EnvoyEx
 		// Not found is not an error, just return nil
 		return nil, nil
 	}
+	if module := dynamicModuleOf(policy); module != nil {
+		policy.DynamicModuleStopped = q.modules.Stopped(q.templateOf(routeID), module)
+	}
 	return policy, nil
+}
+
+// templateOf returns the gateway template of the route's domain, or nil when it
+// has none or can't be read.
+func (q *routeQuery) templateOf(routeID uuid.UUID) *uuid.UUID {
+	route, err := q.routeRepo.GetByID(routeID)
+	if err != nil || route == nil || route.DomainID == nil {
+		return nil
+	}
+	domain, err := q.domainRepo.GetByID(*route.DomainID)
+	if err != nil || domain == nil {
+		return nil
+	}
+	return domain.DomainTemplateID
 }
 
 // GetWafPolicy gets the WAF policy for a route

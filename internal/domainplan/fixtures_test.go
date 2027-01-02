@@ -1,6 +1,8 @@
 package domainplan
 
 import (
+	"strings"
+
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
@@ -618,6 +620,23 @@ func backendTrafficPolicyFixtures() []domainManifestFixture {
 
 func envoyExtensionPolicyFixtures() []domainManifestFixture {
 	return []domainManifestFixture{
+		// A module alone, without its optional fields.
+		{
+			Name: "eep-dynamic-module",
+			Build: func() any {
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), &models.EnvoyExtensionPolicyConfig{
+					DynamicModule: &models.DynamicModuleExtensionConfig{URL: "https://example.com/filter.so", SHA256: strings.Repeat("a", 64)},
+				}, false)
+			},
+		},
+		{
+			Name: "eep-dynamic-module-stopped",
+			Build: func() any {
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), &models.EnvoyExtensionPolicyConfig{
+					DynamicModule: &models.DynamicModuleExtensionConfig{URL: "https://example.com/filter.so", SHA256: strings.Repeat("a", 64)},
+				}, true)
+			},
+		},
 		{
 			Name: "eep-lua-inline",
 			Build: func() any {
@@ -627,7 +646,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						Inline: "function envoy_on_request(handle) handle:logInfo('hello') end",
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		{
@@ -644,7 +663,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						},
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		{
@@ -665,7 +684,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						Config: &wasmCfg,
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		{
@@ -689,7 +708,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						},
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		// Image source WITHOUT a pull secret: the nested nil guard.
@@ -705,7 +724,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						},
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		{
@@ -725,7 +744,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						FailOpen: true,
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		// ProcessingMode nil, and the request-only sub-branch is covered by the
@@ -743,7 +762,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						FailOpen: false,
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		{
@@ -761,7 +780,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						},
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 		// All three extension kinds on one policy.
@@ -795,7 +814,7 @@ func envoyExtensionPolicyFixtures() []domainManifestFixture {
 						FailOpen: true,
 					},
 				}
-				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg)
+				return BuildEnvoyExtensionPolicyConfig(fixtureDomain(), cfg, false)
 			},
 		},
 	}

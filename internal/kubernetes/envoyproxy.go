@@ -1,6 +1,9 @@
 package kubernetes
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -45,6 +48,10 @@ type EnvoyProxyConfig struct {
 	PodPlacement       *models.PodPlacementConfig
 	PDBConfig          *models.PDBConfig
 	DeploymentStrategy *models.DeploymentStrategyConfig
+
+	// DynamicModules are the files the gateways may load. A policy that uses
+	// any other module is rejected by Envoy Gateway.
+	DynamicModules []models.RegisteredModule `json:"DynamicModules,omitempty"`
 }
 
 // BuildGatewayClassObject builds a GatewayClass unstructured object from the given config.
@@ -76,6 +83,30 @@ func BuildGatewayClassObject(config *GatewayClassConfig) *unstructured.Unstructu
 			"spec": spec,
 		},
 	}
+}
+
+// buildDynamicModules returns spec.dynamicModules, in an order that doesn't
+// change between deploys.
+func buildDynamicModules(modules []models.RegisteredModule) []interface{} {
+	if len(modules) == 0 {
+		return nil
+	}
+	sorted := slices.SortedFunc(slices.Values(modules), func(a, b models.RegisteredModule) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	entries := make([]interface{}, 0, len(sorted))
+	for _, m := range sorted {
+		entries = append(entries, map[string]interface{}{
+			"name": m.Name,
+			"source": map[string]interface{}{
+				"type":   "Remote",
+				"remote": map[string]interface{}{"url": m.URL, "sha256": m.SHA256},
+			},
+			// Unloading native code from a running process isn't safe.
+			"doNotClose": true,
+		})
+	}
+	return entries
 }
 
 // readinessPatch gives Envoy more time to answer its readiness probe.
@@ -239,6 +270,10 @@ func BuildEnvoyProxyObject(config *EnvoyProxyConfig) *unstructured.Unstructured 
 	}
 	if len(telemetry) > 0 {
 		spec["telemetry"] = telemetry
+	}
+
+	if modules := buildDynamicModules(config.DynamicModules); modules != nil {
+		spec["dynamicModules"] = modules
 	}
 
 	return &unstructured.Unstructured{

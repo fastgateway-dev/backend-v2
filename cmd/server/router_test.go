@@ -63,6 +63,7 @@ func TestRouteSpecParity(t *testing.T) {
 		PermissionHandler:         &handlers.PermissionHandler{},
 		PresetHandler:             &handlers.PresetHandler{},
 		DomainTemplateHandler:     &handlers.DomainTemplateHandler{},
+		DynamicModuleHandler:      &handlers.DynamicModuleHandler{},
 		ProjectNamespaceHandler:   &handlers.ProjectNamespaceHandler{},
 		DomainHandler:             &handlers.DomainHandler{},
 		TopologyHandler:           &handlers.TopologyHandler{},

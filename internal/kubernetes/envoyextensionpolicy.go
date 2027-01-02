@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 )
 
 // EnvoyExtensionPolicyK8sConfig represents Envoy Gateway EnvoyExtensionPolicy configuration
@@ -17,6 +18,38 @@ type EnvoyExtensionPolicyK8sConfig struct {
 	Lua       []LuaExtensionPolicyConfig
 	Wasm      []WasmExtensionPolicyConfig
 	ExtProc   []ExtProcPolicyConfig
+
+	// DynamicModule is left out of the config when unset.
+	DynamicModule *DynamicModulePolicyConfig `json:"DynamicModule,omitempty"`
+}
+
+// StoppedDynamicModuleAnnotation holds the dynamicModule entry of a policy
+// whose module an admin stopped. Allowing the module moves it back to the spec.
+const StoppedDynamicModuleAnnotation = "fastgateway.dev/stopped-dynamic-module"
+
+// DynamicModulePolicyConfig uses a module registered on the EnvoyProxy.
+type DynamicModulePolicyConfig struct {
+	Name       string
+	FilterName string
+	Config     *string // JSON
+	Stopped    bool
+}
+
+// entry returns the module's item in spec.dynamicModule.
+func (m *DynamicModulePolicyConfig) entry() map[string]interface{} {
+	entry := map[string]interface{}{"name": m.Name}
+	if m.FilterName != "" {
+		entry["filterName"] = m.FilterName
+	}
+	if m.Config != nil {
+		// This decoder keeps whole numbers whole; encoding/json turns them
+		// into floats, which loses digits of large ones.
+		var config interface{}
+		if err := utiljson.Unmarshal([]byte(*m.Config), &config); err == nil && config != nil {
+			entry["config"] = config
+		}
+	}
+	return entry
 }
 
 // EnvoyExtensionPolicyTargetRef represents the target reference for EnvoyExtensionPolicy
@@ -250,6 +283,21 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 		hasContent = true
 	}
 
+	var annotations map[string]interface{}
+	if config.DynamicModule != nil {
+		entry := config.DynamicModule.entry()
+		if config.DynamicModule.Stopped {
+			stopped, err := json.Marshal(entry)
+			if err != nil {
+				return nil // unreachable: entry was decoded from JSON
+			}
+			annotations = map[string]interface{}{StoppedDynamicModuleAnnotation: string(stopped)}
+		} else {
+			spec["dynamicModule"] = []interface{}{entry}
+		}
+		hasContent = true
+	}
+
 	if !hasContent {
 		return nil
 	}
@@ -265,16 +313,21 @@ func BuildEnvoyExtensionPolicy(config *EnvoyExtensionPolicyK8sConfig) *unstructu
 		eepLabels["fastgateway.dev/domain-id"] = config.DomainID
 	}
 
+	metadata := map[string]interface{}{
+		"name":      config.Name,
+		"namespace": config.Namespace,
+		"labels":    eepLabels,
+	}
+	if annotations != nil {
+		metadata["annotations"] = annotations
+	}
+
 	return &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			"apiVersion": "gateway.envoyproxy.io/v1alpha1",
 			"kind":       "EnvoyExtensionPolicy",
-			"metadata": map[string]interface{}{
-				"name":      config.Name,
-				"namespace": config.Namespace,
-				"labels":    eepLabels,
-			},
-			"spec": spec,
+			"metadata":   metadata,
+			"spec":       spec,
 		},
 	}
 }

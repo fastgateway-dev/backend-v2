@@ -7,6 +7,7 @@ import (
 
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -256,7 +257,7 @@ func (h *DomainTemplateHandler) Update(c *gin.Context) {
 	if err != nil {
 		status := http.StatusBadRequest
 		switch {
-		case errors.Is(err, services.ErrPortCollision):
+		case errors.Is(err, services.ErrPortCollision), errors.Is(err, repository.ErrTemplateBusy):
 			status = http.StatusConflict
 		case errors.Is(err, services.ErrTemplateNotApplied) && k8serrors.IsInvalid(err):
 			status = http.StatusUnprocessableEntity

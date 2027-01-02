@@ -1,6 +1,8 @@
 package routeplan
 
 import (
+	"strings"
+
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
 )
@@ -113,7 +115,7 @@ func envoyExtensionPolicyYAMLFixtures() []envoyExtensionPolicyYAMLFixture {
 			Build: func() string {
 				route := fixtureRoute()
 				clientRouteName := route.K8sRouteName + "-ak-33333333"
-				return GenerateAPIKeyEnvoyExtensionPolicyYAML(route, fixtureRouteDomain(), fixtureLuaPolicy(), clientRouteName)
+				return GenerateAPIKeyEnvoyExtensionPolicyYAML(route, fixtureRouteDomain(), fixtureLuaPolicy(), clientRouteName, false)
 			},
 		},
 		// GenerateEnvoyExtensionPolicyYAMLWithWaf: Lua only, no WAF in scope.
@@ -121,6 +123,17 @@ func envoyExtensionPolicyYAMLFixtures() []envoyExtensionPolicyYAMLFixture {
 			Name: "withwaf-eep-lua-only",
 			Build: func() string {
 				return GenerateEnvoyExtensionPolicyYAMLWithWaf(fixtureRoute(), fixtureRouteDomain(), fixtureLuaInput(), nil, WAFConfig{})
+			},
+		},
+		// GenerateEnvoyExtensionPolicyYAMLWithWaf: a dynamic module next to the WAF.
+		{
+			Name: "withwaf-eep-dynamic-module-and-waf",
+			Build: func() string {
+				config := `{"header":"x-tenant","limit":10}`
+				input := &EnvoyExtensionPolicyInput{DynamicModule: &models.DynamicModuleExtensionConfig{
+					URL: "https://example.com/filter.so", SHA256: strings.Repeat("a", 64), FilterName: "tenant", Config: &config,
+				}}
+				return GenerateEnvoyExtensionPolicyYAMLWithWaf(fixtureRoute(), fixtureRouteDomain(), input, fixtureWafInput(), fixtureWAFConfig())
 			},
 		},
 		// GenerateEnvoyExtensionPolicyYAMLWithWaf: Wasm only, no WAF in scope.
@@ -161,7 +174,7 @@ func envoyExtensionPolicyFixtures() []envoyExtensionPolicyFixture {
 			Name: "envoyextensionpolicy-base-route-lua-only",
 			Build: func() any {
 				route := fixtureRoute()
-				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), route.K8sRouteName, fixtureLuaPolicy(), nil, WAFConfig{})
+				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), route.K8sRouteName, fixtureLuaPolicy(), nil, WAFConfig{}, false)
 			},
 		},
 		// Base route, WAF only -- no EnvoyExtensionPolicy in scope, mirroring
@@ -170,7 +183,7 @@ func envoyExtensionPolicyFixtures() []envoyExtensionPolicyFixture {
 			Name: "envoyextensionpolicy-base-route-waf-only",
 			Build: func() any {
 				route := fixtureRoute()
-				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), route.K8sRouteName, nil, fixtureWafPolicy(), fixtureWAFConfig())
+				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), route.K8sRouteName, nil, fixtureWafPolicy(), fixtureWAFConfig(), false)
 			},
 		},
 		// Base route, both Lua and WAF configured together -- the branch that
@@ -179,7 +192,7 @@ func envoyExtensionPolicyFixtures() []envoyExtensionPolicyFixture {
 			Name: "envoyextensionpolicy-base-route-lua-and-waf",
 			Build: func() any {
 				route := fixtureRoute()
-				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), route.K8sRouteName, fixtureLuaPolicy(), fixtureWafPolicy(), fixtureWAFConfig())
+				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), route.K8sRouteName, fixtureLuaPolicy(), fixtureWafPolicy(), fixtureWAFConfig(), false)
 			},
 		},
 		// Per-client route -- targetRouteName carries the "-ak-" client
@@ -191,7 +204,7 @@ func envoyExtensionPolicyFixtures() []envoyExtensionPolicyFixture {
 				route := fixtureRoute()
 				clientID := uuid.MustParse("33333333-3333-3333-3333-333333333333")
 				targetRouteName := route.K8sRouteName + "-ak-" + clientID.String()[:8]
-				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), targetRouteName, fixtureLuaPolicy(), nil, WAFConfig{})
+				return BuildEnvoyExtensionPolicyK8sConfig(route, fixtureRouteDomain(), targetRouteName, fixtureLuaPolicy(), nil, WAFConfig{}, false)
 			},
 		},
 	}

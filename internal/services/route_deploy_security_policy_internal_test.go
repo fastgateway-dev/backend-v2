@@ -452,6 +452,15 @@ func eepLookupService(eepRepo repository.EnvoyExtensionPolicyRepositoryInterface
 	}
 }
 
+// loadAndDeployExtensions is what a deploy does with the stored policy.
+func (d *routeDeploy) loadAndDeployExtensions(ctx context.Context, route *models.Route, domain *models.Domain) error {
+	policy, err := d.extensionPolicy(route.ID)
+	if err != nil {
+		return err
+	}
+	return d.deployEnvoyExtensionPolicy(ctx, route, domain, policy, false)
+}
+
 // Case 1: EEP lookup FAILURE must not be treated as absence.
 func TestDeployEnvoyExtensionPolicy_EEPLookupFailureDoesNotDeleteLivePolicy(t *testing.T) {
 	route, domain := secPolicyLookupFixtures()
@@ -464,7 +473,7 @@ func TestDeployEnvoyExtensionPolicy_EEPLookupFailureDoesNotDeleteLivePolicy(t *t
 		&wafLookupTestRepo{err: gorm.ErrRecordNotFound},
 		policies, backends)
 
-	err := svc.deployEnvoyExtensionPolicy(context.Background(), route, domain)
+	err := svc.loadAndDeployExtensions(context.Background(), route, domain)
 
 	// t.Error, not t.Fatal: the delete assertion below is the point.
 	if err == nil {
@@ -500,7 +509,7 @@ func TestDeployEnvoyExtensionPolicy_WAFLookupFailureDoesNotDeleteLivePolicy(t *t
 		&wafLookupTestRepo{err: dbErr},
 		policies, backends)
 
-	err := svc.deployEnvoyExtensionPolicy(context.Background(), route, domain)
+	err := svc.loadAndDeployExtensions(context.Background(), route, domain)
 
 	if err == nil {
 		t.Error("expected an error when the WafPolicy lookup fails, got nil (deploy would report success)")
@@ -530,7 +539,7 @@ func TestDeployEnvoyExtensionPolicy_RecordNotFoundStillCleansUp(t *testing.T) {
 		&wafLookupTestRepo{err: gorm.ErrRecordNotFound},
 		policies, backends)
 
-	if err := svc.deployEnvoyExtensionPolicy(context.Background(), route, domain); err != nil {
+	if err := svc.loadAndDeployExtensions(context.Background(), route, domain); err != nil {
 		t.Fatalf("a route with no extension or WAF policy must deploy cleanly, got %v", err)
 	}
 
@@ -573,7 +582,7 @@ func TestDeployEnvoyExtensionPolicy_PoliciesFoundAreDeployed(t *testing.T) {
 		&wafLookupTestRepo{policy: waf},
 		policies, backends)
 
-	if err := svc.deployEnvoyExtensionPolicy(context.Background(), route, domain); err != nil {
+	if err := svc.loadAndDeployExtensions(context.Background(), route, domain); err != nil {
 		t.Fatalf("expected a clean deploy, got %v", err)
 	}
 

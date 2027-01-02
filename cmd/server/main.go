@@ -17,6 +17,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/leaderlock"
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/modulecheck"
 	"github.com/fastgateway-dev/backend-v2/internal/proxyjwt"
 	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
@@ -163,8 +164,20 @@ func main() {
 	presetService := services.NewPresetService(presetRepo)
 	teamService := services.NewTeamService(teamRepo, userRepo, presetRepo)
 	aiService := services.NewAIService(cfg)
-	domainTemplateService := services.NewDomainTemplateService(domainTemplateRepo, projectRepo, domainRepo, k8sService, aiService)
+	// Cluster version detection feeds the version-derived capabilities.
+	projectVersionService := services.NewProjectVersionService(services.ProjectVersionServiceDeps{K8s: k8sService})
+	capabilityService := services.NewCapabilityService(projectVersionService)
+	dynamicModules := services.NewDynamicModules(services.DynamicModulesDeps{
+		Repo:         repository.NewDynamicModuleRepository(db),
+		TemplateRepo: domainTemplateRepo,
+		K8sGateways:  k8sService,
+		K8sPolicies:  k8sService,
+		Capabilities: capabilityService,
+		Checker:      modulecheck.New(),
+	})
+	domainTemplateService := services.NewDomainTemplateService(domainTemplateRepo, projectRepo, domainRepo, k8sService, aiService, dynamicModules)
 	domainService := services.NewDomainService(services.DomainServiceDeps{
+		Modules:              dynamicModules,
 		DomainRepo:           domainRepo,
 		ProjectRepo:          projectRepo,
 		DomainTemplateRepo:   domainTemplateRepo,
@@ -197,12 +210,6 @@ func main() {
 	// parameters; the closure below is what orders the two constructions,
 	// and routeService is assigned on the statement immediately after
 	// NewRouteVersionService returns, long before any request can run it.
-	// Cluster version detection feeds the version-derived capabilities. They
-	// are built ahead of RouteService, which resolves the L4 route apiVersion
-	// from "l4RouteV1" at deploy time.
-	projectVersionService := services.NewProjectVersionService(services.ProjectVersionServiceDeps{K8s: k8sService})
-	capabilityService := services.NewCapabilityService(projectVersionService)
-
 	var routeService *services.RouteService
 	routeVersionService := services.NewRouteVersionService(services.RouteVersionServiceDeps{
 		VersionRepo:              routeVersionRepo,
@@ -247,6 +254,7 @@ func main() {
 		Streams:                  streamRepo,
 		K8sL4Routes:              k8sService,
 		Capabilities:             capabilityService,
+		Modules:                  dynamicModules,
 	})
 	approvalService := services.NewApprovalService(services.ApprovalServiceDeps{
 		ApprovalRepo:             approvalRepo,
@@ -331,6 +339,7 @@ func main() {
 	openapiImportHandler := handlers.NewOpenAPIImportHandler(openapiImportService)
 	teamHandler := handlers.NewTeamHandler(teamService, permChecker, auditService, emailInviteService)
 	domainTemplateHandler := handlers.NewDomainTemplateHandler(domainTemplateService, auditService, domainTemplateService)
+	dynamicModuleHandler := handlers.NewDynamicModuleHandler(dynamicModules, domainTemplateService, auditService)
 	domainHandler := handlers.NewDomainHandler(domainService, auditService, permChecker, domainService)
 	streamService := services.NewStreamService(streamRepo, domainTemplateRepo, routeRepo, k8sService, projectNamespaceRepo)
 	streamService.SetPortSources(streamRepo, domainRepo)
@@ -545,6 +554,7 @@ func main() {
 		PermissionHandler:         permissionHandler,
 		PresetHandler:             presetHandler,
 		DomainTemplateHandler:     domainTemplateHandler,
+		DynamicModuleHandler:      dynamicModuleHandler,
 		ProjectNamespaceHandler:   projectNamespaceHandler,
 		DomainHandler:             domainHandler,
 		DomainEntrypointHandler:   domainEntrypointHandler,
@@ -637,6 +647,7 @@ type RouterDeps struct {
 	PermissionHandler         *handlers.PermissionHandler
 	PresetHandler             *handlers.PresetHandler
 	DomainTemplateHandler     *handlers.DomainTemplateHandler
+	DynamicModuleHandler      *handlers.DynamicModuleHandler
 	ProjectNamespaceHandler   *handlers.ProjectNamespaceHandler
 	DomainHandler             *handlers.DomainHandler
 	DomainEntrypointHandler   *handlers.DomainEntrypointHandler
@@ -976,6 +987,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 					domainTemplatesRead.GET("/:domainTemplateId", deps.DomainTemplateHandler.Get)
 					domainTemplatesRead.GET("/:domainTemplateId/manifests", deps.DomainTemplateHandler.GetManifests)
 					domainTemplatesRead.GET("/:domainTemplateId/domains", deps.DomainTemplateHandler.ListDomains)
+					domainTemplatesRead.GET("/:domainTemplateId/dynamic-modules", deps.DynamicModuleHandler.List)
 					// The entry point a new stream on this template would join.
 					domainTemplatesRead.GET("/:domainTemplateId/entrypoint", deps.StreamHandler.GetTemplateEntrypoint)
 				}
@@ -989,6 +1001,8 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 					domainTemplatesWrite.PATCH("/:domainTemplateId", deps.DomainTemplateHandler.Update)
 					domainTemplatesWrite.DELETE("/:domainTemplateId", deps.DomainTemplateHandler.Delete)
 					domainTemplatesWrite.POST("/:domainTemplateId/preview-changes", deps.DomainTemplateHandler.PreviewChanges)
+					domainTemplatesWrite.POST("/:domainTemplateId/dynamic-modules/:sha256/stop", deps.DynamicModuleHandler.Stop)
+					domainTemplatesWrite.POST("/:domainTemplateId/dynamic-modules/:sha256/allow", deps.DynamicModuleHandler.Allow)
 				}
 
 				// Project Namespaces - managed namespaces for cross-namespace routing

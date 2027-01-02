@@ -9,6 +9,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"github.com/fastgateway-dev/backend-v2/internal/cleanup"
 	"log"
 
 	"github.com/fastgateway-dev/backend-v2/internal/cluster"
@@ -138,18 +139,37 @@ func (s *DomainService) applyDomainBackendTrafficPolicy(ctx context.Context, dom
 	return nil
 }
 
-// applyDomainEnvoyExtensionPolicy saves and deploys or deletes the domain-level extension policy
+// applyDomainEnvoyExtensionPolicy saves and deploys or deletes the domain-level
+// extension policy, with its dynamic module on the gateway template's list.
 func (s *DomainService) applyDomainEnvoyExtensionPolicy(ctx context.Context, domain *models.Domain, extConfig *models.EnvoyExtensionPolicyConfig) error {
-	eepName := domain.K8sGatewayName + "-eep"
-	extProcBackendName := kubernetes.GenerateExtProcBackendNameForDomain(domain.K8sGatewayName)
-
+	owner := models.ModuleOwner{DomainID: &domain.ID}
 	if extConfig == nil || extConfig.IsEmpty() {
-		// Delete from DB and K8s
-		_ = s.extPolicyRepo.DeleteByDomainID(domain.ID)
-		_ = s.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, extProcBackendName)
-		_ = s.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, eepName)
-		return nil
+		return s.modules.Deploy(ctx, domain.DomainTemplateID, owner, nil, func(bool) error {
+			return s.removeDomainEnvoyExtensionPolicy(ctx, domain)
+		})
 	}
+	return s.modules.Deploy(ctx, domain.DomainTemplateID, owner, extConfig.DynamicModule, func(moduleStopped bool) error {
+		return s.deployDomainEnvoyExtensionPolicy(ctx, domain, extConfig, moduleStopped)
+	})
+}
+
+// removeDomainEnvoyExtensionPolicy removes the live policy first: as long as
+// that fails, the settings keep showing it, so it can be tried again.
+func (s *DomainService) removeDomainEnvoyExtensionPolicy(ctx context.Context, domain *models.Domain) error {
+	var steps cleanup.Errors
+	steps.Add("EnvoyExtensionPolicy", s.k8sPolicies.DeleteEnvoyExtensionPolicy(ctx, domain.ProjectID, domain.Namespace, domain.K8sGatewayName+"-eep"))
+	steps.Add("ext-proc Backend", s.k8sBackends.DeleteBackend(ctx, domain.ProjectID, domain.Namespace, kubernetes.GenerateExtProcBackendNameForDomain(domain.K8sGatewayName)))
+	if err := steps.Err(); err != nil {
+		return err
+	}
+	if err := s.extPolicyRepo.DeleteByDomainID(domain.ID); err != nil {
+		return fmt.Errorf("failed to delete domain extension policy: %w", err)
+	}
+	return nil
+}
+
+func (s *DomainService) deployDomainEnvoyExtensionPolicy(ctx context.Context, domain *models.Domain, extConfig *models.EnvoyExtensionPolicyConfig, moduleStopped bool) error {
+	extProcBackendName := kubernetes.GenerateExtProcBackendNameForDomain(domain.K8sGatewayName)
 
 	// Save to DB
 	policy := &models.EnvoyExtensionPolicy{
@@ -193,7 +213,7 @@ func (s *DomainService) applyDomainEnvoyExtensionPolicy(ctx context.Context, dom
 	}
 
 	// Build K8s config and deploy
-	k8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, extConfig)
+	k8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, extConfig, moduleStopped)
 	if k8sConfig == nil {
 		return nil
 	}

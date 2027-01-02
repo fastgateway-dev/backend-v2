@@ -667,6 +667,8 @@ PreviewCreateResponse:
     proposedConfigMapYaml:
       type: string
       description: Proposed ConfigMap YAML backing a direct-response body (if configured)
+    dynamicModuleCheck:
+      $ref: './extension.yaml#/DynamicModuleCheck'
 
 PreviewUpdateResponse:
   type: object
@@ -714,6 +716,8 @@ PreviewUpdateResponse:
     proposedConfigMapYaml:
       type: string
       description: Proposed ConfigMap YAML backing a direct-response body (if configured)
+    dynamicModuleCheck:
+      $ref: './extension.yaml#/DynamicModuleCheck'
 
 PreviewDeleteResponse:
   type: object

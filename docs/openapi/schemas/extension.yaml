@@ -16,6 +16,9 @@ EnvoyExtensionPolicy:
       format: uuid
     config:
       $ref: '#/EnvoyExtensionPolicyConfig'
+    dynamicModuleStopped:
+      type: boolean
+      description: An admin stopped this policy's dynamic module on the gateway template. Requests pass without it.
     createdAt:
       type: string
       format: date-time
@@ -33,6 +36,8 @@ EnvoyExtensionPolicyConfig:
       $ref: '#/WasmExtensionConfig'
     extProc:
       $ref: '#/ExtProcExtensionConfig'
+    dynamicModule:
+      $ref: '#/DynamicModuleExtensionConfig'
 
 EnvoyExtensionPolicyInput:
   type: object
@@ -44,6 +49,54 @@ EnvoyExtensionPolicyInput:
       $ref: '#/WasmExtensionConfig'
     extProc:
       $ref: '#/ExtProcExtensionConfig'
+    dynamicModule:
+      $ref: '#/DynamicModuleExtensionConfig'
+
+DynamicModuleExtensionConfig:
+  type: object
+  required: [url, sha256]
+  description: >-
+    Envoy dynamic module: a shared library (.so) that Envoy downloads and runs
+    inside its own process, without a sandbox. A crash in it takes down the
+    gateway pod. While Envoy can't load the file, requests pass without the
+    module. Needs Envoy Gateway 1.8 or later. A gateway template can have up
+    to 16 different files.
+  properties:
+    url:
+      type: string
+      maxLength: 4096
+      description: >-
+        http or https address of the file. Envoy doesn't follow redirects and
+        can't log in, and the file must stay there: new gateway pods download it
+        again. Everyone who can see the route or domain can see the address.
+    sha256:
+      type: string
+      pattern: '^[a-fA-F0-9]{64}$'
+      description: SHA-256 checksum of the file
+    filterName:
+      type: string
+      maxLength: 253
+      description: Which filter to run, for a file that contains several
+    config:
+      type: string
+      maxLength: 32768
+      description: JSON configuration of at most 32 KiB, passed to the module
+
+DynamicModuleCheck:
+  type: object
+  description: >-
+    What checking a new dynamic module file found. Left out when the file is
+    unchanged. A file that can't work is refused with 400 instead.
+  properties:
+    sizeBytes:
+      type: integer
+      format: int64
+    arch:
+      type: string
+      description: CPU type the file is built for, such as amd64 or arm64
+    warning:
+      type: string
+      description: Why the file could not be checked. It can still be saved.
 
 LuaExtensionConfig:
   type: object

@@ -8,6 +8,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/modulecheck"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/google/uuid"
 	"sigs.k8s.io/yaml"
@@ -45,6 +46,9 @@ type PreviewCreateResult struct {
 	ProposedBackendYAML              string `json:"proposedBackendYaml,omitempty"`
 	ProposedHTTPRouteFilterYAML      string `json:"proposedHttpRouteFilterYaml,omitempty"`
 	ProposedConfigMapYAML            string `json:"proposedConfigMapYaml,omitempty"`
+
+	// DynamicModuleCheck is what checking a new dynamic module file found.
+	DynamicModuleCheck *modulecheck.Result `json:"dynamicModuleCheck,omitempty"`
 }
 
 // PreviewUpdateResult represents the result of an update preview
@@ -63,6 +67,9 @@ type PreviewUpdateResult struct {
 	ProposedHTTPRouteFilterYAML      string `json:"proposedHttpRouteFilterYaml,omitempty"`
 	CurrentConfigMapYAML             string `json:"currentConfigMapYaml,omitempty"`
 	ProposedConfigMapYAML            string `json:"proposedConfigMapYaml,omitempty"`
+
+	// DynamicModuleCheck is what checking a new dynamic module file found.
+	DynamicModuleCheck *modulecheck.Result `json:"dynamicModuleCheck,omitempty"`
 }
 
 // PreviewDeleteResult represents the result of a delete preview
@@ -300,7 +307,7 @@ func (q *routeQuery) generateAPIKeyClientResourceYAMLs(route *models.Route, doma
 			extPolicy, _ = q.envoyExtensionPolicyRepo.GetByRouteID(route.ID)
 			if extPolicy != nil {
 				routeName := route.K8sRouteName + "-ak-" + client.ClientID.String()[:8]
-				clientResource.EnvoyExtensionPolicyYAML = routeplan.GenerateAPIKeyEnvoyExtensionPolicyYAML(route, domain, extPolicy, routeName)
+				clientResource.EnvoyExtensionPolicyYAML = routeplan.GenerateAPIKeyEnvoyExtensionPolicyYAML(route, domain, extPolicy, routeName, q.modules.Stopped(domain.DomainTemplateID, dynamicModuleOf(extPolicy)))
 			}
 		}
 
@@ -372,6 +379,10 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 	if err := checkWafDirectives(input.WafPolicy); err != nil {
 		return nil, err
 	}
+	moduleCheck, err := checkRouteDynamicModule(q.modules, q.envoyExtensionPolicyRepo, domain, nil, input.ExtensionPolicy)
+	if err != nil {
+		return nil, err
+	}
 	proposedEnvoyExtensionPolicyYAML := routeplan.GenerateEnvoyExtensionPolicyYAMLWithWaf(tempRoute, domain, input.ExtensionPolicy, input.WafPolicy, wafConfigFor(q.capabilities, domain.ProjectID, q.wafConfig))
 
 	// Generate BackendTrafficPolicy YAML if configured, or if the WAF needs it
@@ -388,6 +399,7 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 		ProposedBackendYAML:              proposedBackendYAML,
 		ProposedHTTPRouteFilterYAML:      proposedHTTPRouteFilterYAML,
 		ProposedConfigMapYAML:            proposedConfigMapYAML,
+		DynamicModuleCheck:               moduleCheck,
 	}, nil
 }
 
@@ -513,6 +525,10 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 	if err := checkWafDirectives(input.WafPolicy); err != nil {
 		return nil, err
 	}
+	moduleCheck, err := checkRouteDynamicModule(q.modules, q.envoyExtensionPolicyRepo, domain, &routeID, input.ExtensionPolicy)
+	if err != nil {
+		return nil, err
+	}
 	proposedEnvoyExtensionPolicyYAML := routeplan.GenerateEnvoyExtensionPolicyYAMLWithWaf(proposedRoute, domain, input.ExtensionPolicy, input.WafPolicy, wafConfigFor(q.capabilities, domain.ProjectID, q.wafConfig))
 
 	// Generate proposed BackendTrafficPolicy YAML if configured, or if the WAF needs it
@@ -536,6 +552,7 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 		ProposedHTTPRouteFilterYAML:      proposedHTTPRouteFilterYAML,
 		CurrentConfigMapYAML:             currentConfigMapYAML,
 		ProposedConfigMapYAML:            proposedConfigMapYAML,
+		DynamicModuleCheck:               moduleCheck,
 	}, nil
 }
 
@@ -618,7 +635,7 @@ func (q *routeQuery) PreviewDelete(routeID uuid.UUID) (*PreviewDeleteResult, err
 // generateEnvoyExtensionPolicyYAMLFromDBWithWaf generates EnvoyExtensionPolicy YAML from database models with WAF support
 func (q *routeQuery) generateEnvoyExtensionPolicyYAMLFromDBWithWaf(route *models.Route, domain *models.Domain, policy *models.EnvoyExtensionPolicy, wafPolicy *models.WafPolicy) string {
 	// Use buildEnvoyExtensionPolicyConfig which already handles WAF merging
-	config := q.assembler.buildEnvoyExtensionPolicyConfig(route, domain, policy, wafPolicy)
+	config := q.assembler.buildEnvoyExtensionPolicyConfig(route, domain, policy, wafPolicy, q.modules.Stopped(domain.DomainTemplateID, dynamicModuleOf(policy)))
 	if config == nil {
 		return ""
 	}

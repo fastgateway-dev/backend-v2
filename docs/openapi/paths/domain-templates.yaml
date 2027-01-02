@@ -90,6 +90,14 @@ domain-templates_{id}:
               $ref: '../schemas/domain-template.yaml#/DomainTemplate'
       '404':
         $ref: '../components/responses.yaml#/NotFound'
+      '409':
+        description: >-
+          A listener port collides with a stream, or another change to this
+          gateway template was still running. The second one can be retried.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
       '422':
         description: The cluster rejected the new settings. Nothing was saved and the previous settings stay in place.
       '502':
@@ -241,3 +249,114 @@ domain-templates_{id}_entrypoint:
           application/json:
             schema:
               $ref: '../schemas/common.yaml#/Error'
+
+domain-templates_{id}_dynamic-modules:
+  get:
+    tags: [Domain Templates]
+    summary: List the dynamic modules of a gateway template
+    description: Returns the module files deployed on the template's gateways, who uses them, and which ones an admin stopped.
+    operationId: listDynamicModules
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+      - $ref: '../components/parameters.yaml#/domainTemplateId'
+    responses:
+      '200':
+        description: The template's dynamic modules
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: array
+                  items:
+                    $ref: '../schemas/domain-template.yaml#/TemplateDynamicModule'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
+
+domain-templates_{id}_dynamic-modules_stop:
+  post:
+    tags: [Domain Templates]
+    summary: Stop a dynamic module (owners and project admins)
+    description: >-
+      Takes the file out of every gateway of the template at once, without approval. Requests then pass without it. Saved routes and domains keep their settings, but no deploy brings the file back until it is allowed again.
+    operationId: stopDynamicModule
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+      - $ref: '../components/parameters.yaml#/domainTemplateId'
+      - name: sha256
+        in: path
+        required: true
+        description: Checksum of the module file
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+    responses:
+      '204':
+        description: Done, on every gateway of the template
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
+      '409':
+        description: Another change to the template was still running. Try again.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '502':
+        description: The cluster did not take the whole change. Calling it again finishes it.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/domain-template.yaml#/DynamicModuleChangeError'
+
+domain-templates_{id}_dynamic-modules_allow:
+  post:
+    tags: [Domain Templates]
+    summary: Allow a stopped dynamic module again (owners and project admins)
+    description: >-
+      Puts the file back on every route and domain that still has it deployed.
+    operationId: allowDynamicModule
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/parameters.yaml#/projectId'
+      - $ref: '../components/parameters.yaml#/domainTemplateId'
+      - name: sha256
+        in: path
+        required: true
+        description: Checksum of the module file
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+    responses:
+      '204':
+        description: Done, on every gateway of the template
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'
+      '404':
+        $ref: '../components/responses.yaml#/NotFound'
+      '409':
+        description: Another change to the template was still running, or the template already uses 16 different files.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/common.yaml#/Error'
+      '502':
+        description: The cluster did not take the whole change. Calling it again finishes it.
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/domain-template.yaml#/DynamicModuleChangeError'

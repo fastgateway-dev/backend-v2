@@ -33,15 +33,29 @@ func BuildExtProcPolicyConfig(extProc *models.ExtProcExtensionConfig) kubernetes
 	return cfg
 }
 
+// BuildDynamicModulePolicyConfig returns how a policy uses the module, or nil
+// without one.
+func BuildDynamicModulePolicyConfig(module *models.DynamicModuleExtensionConfig, stopped bool) *kubernetes.DynamicModulePolicyConfig {
+	if module == nil {
+		return nil
+	}
+	return &kubernetes.DynamicModulePolicyConfig{
+		Name:       module.RegisteredName(),
+		FilterName: module.FilterName,
+		Config:     module.Config,
+		Stopped:    stopped,
+	}
+}
+
 // GenerateAPIKeyEnvoyExtensionPolicyYAML generates EnvoyExtensionPolicy YAML for a per-client HTTPRoute.
 // Delegates to BuildEnvoyExtensionPolicyK8sConfig (Phase 2H), passing routeName as
 // targetRouteName and no WAF policy -- the per-client path never has one in scope.
-func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.Domain, extPolicy *models.EnvoyExtensionPolicy, routeName string) string {
+func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.Domain, extPolicy *models.EnvoyExtensionPolicy, routeName string, moduleStopped bool) string {
 	if extPolicy == nil || extPolicy.Config.IsEmpty() {
 		return ""
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, extPolicy, nil, WAFConfig{})
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, routeName, extPolicy, nil, WAFConfig{}, moduleStopped)
 
 	eep := kubernetes.BuildEnvoyExtensionPolicy(config)
 	if eep == nil {
@@ -62,11 +76,8 @@ func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.
 // routeplan.WafPolicyInput) rather than the *models.EnvoyExtensionPolicy /
 // *models.WafPolicy the shared builder takes, so this wrapper converts before
 // delegating. The conversion is total in both directions:
-//   - EnvoyExtensionPolicyInput{Lua, Wasm, ExtProc} maps field-for-field onto
-//     models.EnvoyExtensionPolicyConfig{Lua, Wasm, ExtProc} -- same field names,
-//     same pointer types, nothing to translate.
-//   - WafPolicyInput.ToConfig is a Go conversion, so the compiler checks that
-//     models.WafPolicyConfig has exactly the same fields.
+//   - Both ToConfig methods are Go conversions, so the compiler checks that the
+//     input and the model have exactly the same fields.
 //   - The builder reads only policy.Config and wafPolicy.Config (never the
 //     model's ID/RouteID/DomainID/ProjectID/CreatedAt/UpdatedAt/relationship
 //     fields), so leaving those zero-valued on the converted models drops
@@ -82,13 +93,7 @@ func GenerateEnvoyExtensionPolicyYAMLWithWaf(route *models.Route, domain *models
 
 	var policy *models.EnvoyExtensionPolicy
 	if extInput != nil {
-		policy = &models.EnvoyExtensionPolicy{
-			Config: models.EnvoyExtensionPolicyConfig{
-				Lua:     extInput.Lua,
-				Wasm:    extInput.Wasm,
-				ExtProc: extInput.ExtProc,
-			},
-		}
+		policy = &models.EnvoyExtensionPolicy{Config: extInput.ToConfig()}
 	}
 
 	var wafPolicy *models.WafPolicy
@@ -96,7 +101,7 @@ func GenerateEnvoyExtensionPolicyYAMLWithWaf(route *models.Route, domain *models
 		wafPolicy = &models.WafPolicy{Config: wafInput.ToConfig()}
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf)
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf, false)
 
 	// Build the EnvoyExtensionPolicy object
 	extensionPolicy := kubernetes.BuildEnvoyExtensionPolicy(config)
@@ -126,7 +131,7 @@ func GenerateEnvoyExtensionPolicyYAMLFromSnapshot(route *models.Route, domain *m
 		return ""
 	}
 
-	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, extPolicy, wafPolicy, waf)
+	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, extPolicy, wafPolicy, waf, false)
 
 	// Build the EnvoyExtensionPolicy object
 	extensionPolicy := kubernetes.BuildEnvoyExtensionPolicy(config)

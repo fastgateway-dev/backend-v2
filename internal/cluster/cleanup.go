@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/dynamic"
 )
 
-// DeleteStaleAPIKeyResources deletes orphaned per-client HTTPRoutes, SecurityPolicies, and BackendTrafficPolicies
+// DeleteStaleAPIKeyResources deletes orphaned per-client routes, SecurityPolicies, BackendTrafficPolicies and EnvoyExtensionPolicies
 // that are no longer needed (i.e., their client prefixes are not in expectedClientPrefixes)
 func (s *Client) DeleteStaleAPIKeyResources(ctx context.Context, projectID uuid.UUID, namespace, routeID, baseRouteName string, expectedClientPrefixes map[string]bool) error {
 	client, err := s.getClient(projectID)
@@ -57,6 +57,11 @@ func (s *Client) DeleteStaleAPIKeyResources(ctx context.Context, projectID uuid.
 	}
 	if err := s.deleteStalePerClientResources(ctx, client, btpGVR, namespace, routeID, baseRouteName, expectedSet); err != nil {
 		return fmt.Errorf("failed to delete stale backendtrafficpolicies: %w", err)
+	}
+
+	// Delete stale EnvoyExtensionPolicies
+	if err := s.deleteStalePerClientResources(ctx, client, getEnvoyExtensionPolicyGVR(), namespace, routeID, baseRouteName, expectedSet); err != nil {
+		return fmt.Errorf("failed to delete stale envoyextensionpolicies: %w", err)
 	}
 
 	return nil

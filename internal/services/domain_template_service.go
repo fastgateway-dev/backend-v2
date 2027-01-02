@@ -22,6 +22,7 @@ type DomainTemplateService struct {
 	domainRepo  repository.DomainRepositoryInterface
 	k8sService  GatewayClassApplier
 	aiService   *AIService
+	modules     TemplateModules
 
 	// streamPorts/domainPorts are wired after construction (SetPortSources) to
 	// keep the positional constructor unchanged. Changing the listeners of a
@@ -56,6 +57,7 @@ func NewDomainTemplateService(
 	domainRepo repository.DomainRepositoryInterface,
 	k8sService GatewayClassApplier,
 	aiService *AIService,
+	modules TemplateModules,
 ) *DomainTemplateService {
 	return &DomainTemplateService{
 		dtRepo:      dtRepo,
@@ -63,6 +65,7 @@ func NewDomainTemplateService(
 		domainRepo:  domainRepo,
 		k8sService:  k8sService,
 		aiService:   aiService,
+		modules:     modules,
 	}
 }
 
@@ -308,7 +311,7 @@ func (s *DomainTemplateService) Create(projectID uuid.UUID, input *CreateDomainT
 
 	// Create EnvoyProxy in Kubernetes — use the shared builder so all fields
 	// (telemetry, pod scheduling, PDB, deployment strategy) are included.
-	epConfig := templateplan.BuildEnvoyProxyConfig(dt)
+	epConfig := templateplan.BuildEnvoyProxyConfig(dt, nil)
 
 	if err := s.k8sService.CreateEnvoyProxy(ctx, projectID, epConfig); err != nil {
 		log.Printf("Failed to create EnvoyProxy in Kubernetes: %v", err)
@@ -357,6 +360,20 @@ func (s *DomainTemplateService) ListByProjectID(projectID uuid.UUID, page, limit
 
 // Update updates a domain template
 func (s *DomainTemplateService) Update(id uuid.UUID, input *UpdateDomainTemplateInput) (*models.DomainTemplate, error) {
+	var dt *models.DomainTemplate
+	// The whole update runs under the lock: a deploy that adds a dynamic module
+	// writes the same EnvoyProxy from the same row.
+	err := s.modules.WithTemplateLock(context.Background(), id, func() (err error) {
+		dt, err = s.update(id, input)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dt, nil
+}
+
+func (s *DomainTemplateService) update(id uuid.UUID, input *UpdateDomainTemplateInput) (*models.DomainTemplate, error) {
 	dt, err := s.dtRepo.GetByID(id)
 	if err != nil {
 		return nil, err
@@ -477,7 +494,11 @@ func (s *DomainTemplateService) Update(id uuid.UUID, input *UpdateDomainTemplate
 		input.ClearPodPlacement || input.ClearPDBConfig || input.ClearDeploymentStrategy
 	if needsK8sUpdate {
 		ctx := context.Background()
-		epConfig := templateplan.BuildEnvoyProxyConfig(dt)
+		modules, err := s.modules.Registered(id)
+		if err != nil {
+			return nil, fmt.Errorf("read dynamic modules: %w", err)
+		}
+		epConfig := templateplan.BuildEnvoyProxyConfig(dt, modules)
 		if err := s.k8sService.UpdateEnvoyProxy(ctx, dt.ProjectID, epConfig); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrTemplateNotApplied, err)
 		}

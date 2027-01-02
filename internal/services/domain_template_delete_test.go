@@ -49,7 +49,7 @@ func TestDomainTemplateService_Delete_ClusterCleanup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dtRepo, domainRepo := new(mocks.MockDomainTemplateRepository), new(mocks.MockDomainRepository)
 			k8s := &templateObjectsDeleter{classErr: tc.classErr, proxyErr: tc.proxyErr}
-			svc := services.NewDomainTemplateService(dtRepo, nil, domainRepo, k8s, nil)
+			svc := services.NewDomainTemplateService(dtRepo, nil, domainRepo, k8s, nil, services.NoModules{})
 			svc.SetPortSources(stubStreamCounter{}, nil)
 			id := uuid.New()
 			dtRepo.On("GetByID", id).Return(&models.DomainTemplate{ID: id, K8sGatewayClassName: tc.class, K8sEnvoyProxyName: tc.proxy}, nil)

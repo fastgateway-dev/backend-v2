@@ -16,6 +16,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/domainplan"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/modulecheck"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -88,6 +89,12 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		return nil, nil, err
 	}
 
+	// Downloads the file, so it comes after every cheaper check.
+	check, err := s.checkDynamicModule(domain, input.ExtensionPolicy)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	// Build CTP settings config
 	ctpConfig := models.DomainSettingsConfig{
 		ClientConnection:  input.ClientConnection,
@@ -121,12 +128,12 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		}
 		// Delete extension policy
 		if err := s.applyDomainEnvoyExtensionPolicy(ctx, domain, nil); err != nil {
-			log.Printf("Failed to delete domain extension policy: %v", err)
+			return nil, nil, err
 		}
 		return nil, nil, nil
 	}
 
-	var warnings []string
+	warnings := moduleWarnings(check)
 
 	// Handle CTP independently
 	if ctpEmpty {
@@ -150,7 +157,7 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 		if err != nil {
 			return nil, nil, err
 		}
-		warnings = w
+		warnings = append(warnings, w...)
 	}
 
 	// Handle BTP independently
@@ -167,9 +174,31 @@ func (s *DomainService) UpdateDomainSettings(domainID uuid.UUID, input *UpdateDo
 	settings, err := s.settingsRepo.GetByDomainID(domainID)
 	if err != nil {
 		// CTP was deleted but BTP/extension saved successfully — not an error
-		return nil, nil, nil
+		return nil, warnings, nil
 	}
 	return settings, warnings, nil
+}
+
+// checkDynamicModule validates the dynamic module of the domain settings that
+// are being saved or previewed. Its errors are ErrInvalidDomainSettings when the
+// module is at fault.
+func (s *DomainService) checkDynamicModule(domain *models.Domain, ext *models.EnvoyExtensionPolicyConfig) (*modulecheck.Result, error) {
+	if ext == nil || ext.DynamicModule == nil {
+		return nil, nil
+	}
+	var previous *models.DynamicModuleExtensionConfig
+	policy, err := s.extPolicyRepo.GetByDomainID(domain.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("load envoy extension policy for domain %s: %w", domain.ID, err)
+	}
+	if err == nil {
+		previous = dynamicModuleOf(policy)
+	}
+	result, err := s.modules.Validate(context.Background(), domain.ProjectID, domain.DomainTemplateID, ext.DynamicModule, previous)
+	if errors.Is(err, ErrInvalidDynamicModule) {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDomainSettings, err)
+	}
+	return result, err
 }
 
 // checkRetryAfterToggle rejects newly turning off Retry-After while the
@@ -449,5 +478,21 @@ func (s *DomainService) GetDomainBackendTrafficPolicy(domainID uuid.UUID) (*mode
 // record for a domain, or a not-found error if the domain has none. The
 // companion of GetDomainBackendTrafficPolicy; see its comment.
 func (s *DomainService) GetDomainEnvoyExtensionPolicy(domainID uuid.UUID) (*models.EnvoyExtensionPolicy, error) {
-	return s.extPolicyRepo.GetByDomainID(domainID)
+	policy, err := s.extPolicyRepo.GetByDomainID(domainID)
+	if err != nil {
+		return nil, err
+	}
+	if module := dynamicModuleOf(policy); module != nil {
+		if domain, err := s.domainRepo.GetByID(domainID); err == nil && domain != nil {
+			policy.DynamicModuleStopped = s.modules.Stopped(domain.DomainTemplateID, module)
+		}
+	}
+	return policy, nil
+}
+
+// RoutesWithOwnExtensions returns the domain's routes that have an extension or
+// a WAF of their own. Envoy Gateway doesn't run the domain's extensions on
+// those.
+func (s *DomainService) RoutesWithOwnExtensions(domainID uuid.UUID) ([]models.RouteRef, error) {
+	return s.modules.RoutesWithOwnExtensions(domainID)
 }

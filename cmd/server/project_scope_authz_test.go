@@ -8,6 +8,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
 
 // An admin of project A who knows the ID of project B's resource gets 404 on
@@ -21,7 +22,7 @@ func TestProjectScopedRoutes_ResourceOfAnotherProjectIs404(t *testing.T) {
 		minRoutes int
 		found     func(f *projectRouteFixture)
 	}{
-		"/domain-templates/:domainTemplateId": {7, func(f *projectRouteFixture) {
+		"/domain-templates/:domainTemplateId": {10, func(f *projectRouteFixture) {
 			f.templateRepo.On("GetByID", foreign).Return(&models.DomainTemplate{ID: foreign, ProjectID: otherProject}, nil)
 		}},
 		"/namespaces/:namespaceId": {4, func(f *projectRouteFixture) {
@@ -56,4 +57,19 @@ func TestProjectScopedRoutes_ResourceOfAnotherProjectIs404(t *testing.T) {
 			assert.GreaterOrEqual(t, checked, tc.minRoutes, "routes not found; did the prefix change?")
 		})
 	}
+}
+
+// Someone who manages domains sees a template's modules. Only an owner or a
+// project admin may stop one or allow it again.
+func TestDynamicModuleRoutes_OnlyAdminsChange(t *testing.T) {
+	f := newProjectRouteFixture(t)
+	f.projectRepo.On("IsAdmin", f.projectID, mock.Anything).Return(false, nil)
+	f.teamRepo.On("HasPermissionInProject", f.projectID, mock.Anything, models.PermDomainDelete).Return(true, nil)
+	template := uuid.New()
+	f.templateRepo.On("GetByID", template).Return(&models.DomainTemplate{ID: template, ProjectID: f.projectID}, nil)
+	path := "/domain-templates/" + template.String() + "/dynamic-modules"
+	for _, action := range []string{"stop", "allow"} {
+		assert.Equal(t, http.StatusForbidden, f.do(http.MethodPost, path+"/"+strings.Repeat("a", 64)+"/"+action, "").Code, action)
+	}
+	assert.NotEqual(t, http.StatusForbidden, f.do(http.MethodGet, path, "").Code)
 }

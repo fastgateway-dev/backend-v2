@@ -73,6 +73,7 @@ func newApprovalEngine(
 	// approval register that entity type themselves, using the returned
 	// engine.
 	routeSvc := services.NewRouteService(services.RouteServiceDeps{
+		Modules:                  services.NoModules{},
 		RouteRepo:                routeRepo,
 		ApprovalRepo:             approvalRepo,
 		PolicyRepo:               policyRepo,

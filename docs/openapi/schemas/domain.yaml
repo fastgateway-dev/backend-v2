@@ -196,6 +196,23 @@ DomainSettings:
       $ref: './btp.yaml#/BackendTrafficPolicyConfig'
     extensionPolicy:
       $ref: './extension.yaml#/EnvoyExtensionPolicyConfig'
+    dynamicModuleStopped:
+      type: boolean
+      description: An admin stopped the domain's dynamic module on the gateway template. Requests pass without it.
+    routesSkippingDynamicModule:
+      type: array
+      description: >-
+        Routes the domain's dynamic module doesn't run on, because they have an
+        extension or a WAF of their own. Only set when the domain has a module.
+      items:
+        type: object
+        required: [id, name]
+        properties:
+          id:
+            type: string
+            format: uuid
+          name:
+            type: string
     createdAt:
       type: string
       format: date-time
@@ -231,8 +248,8 @@ UpdateDomainSettingsResponse:
   description: |
     Domain settings written by updateDomainSettings, with any operator-facing
     warnings generated while applying the change (e.g. mTLS enabled with no CA
-    configured). Null when the update disabled every CTP/BTP/extension setting
-    for this domain.
+    configured). When no client-facing settings are stored, only `warnings` is
+    set, or the answer is null if there are none.
   properties:
     id:
       type: string
@@ -595,6 +612,8 @@ DomainSettingsPreviewResult:
       type: string
     proposedEnvoyExtensionPolicyYaml:
       type: string
+    dynamicModuleCheck:
+      $ref: './extension.yaml#/DynamicModuleCheck'
     aiReview:
       $ref: './ai.yaml#/AIReviewResult'
 

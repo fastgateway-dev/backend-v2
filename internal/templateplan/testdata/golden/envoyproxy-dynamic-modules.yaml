@@ -1,0 +1,21 @@
+Annotations: null
+ContainerResources: null
+DeploymentStrategy: null
+DynamicModules:
+- Name: fg-1
+  SHA256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  URL: https://example.com/filter.so
+ExternalTrafficPolicy: ""
+GatewayClassName: example-public
+LoadBalancerClass: ""
+MergeGateways: false
+Name: example-public-config
+Namespace: envoy-gateway-system
+PDBConfig: null
+PodAnnotations: null
+PodPlacement: null
+ScalingConfig: null
+ServiceType: ClusterIP
+TelemetryAccessLog: null
+TelemetryMetrics: null
+TelemetryTracing: null

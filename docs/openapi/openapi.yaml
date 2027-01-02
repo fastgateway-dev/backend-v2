@@ -255,6 +255,12 @@ paths:
     $ref: 'paths/domain-templates.yaml#/domain-templates_{id}_manifests'
   /projects/{projectId}/domain-templates/{domainTemplateId}/domains:
     $ref: 'paths/domain-templates.yaml#/domain-templates_{id}_domains'
+  /projects/{projectId}/domain-templates/{domainTemplateId}/dynamic-modules:
+    $ref: 'paths/domain-templates.yaml#/domain-templates_{id}_dynamic-modules'
+  /projects/{projectId}/domain-templates/{domainTemplateId}/dynamic-modules/{sha256}/stop:
+    $ref: 'paths/domain-templates.yaml#/domain-templates_{id}_dynamic-modules_stop'
+  /projects/{projectId}/domain-templates/{domainTemplateId}/dynamic-modules/{sha256}/allow:
+    $ref: 'paths/domain-templates.yaml#/domain-templates_{id}_dynamic-modules_allow'
   /projects/{projectId}/domain-templates/{domainTemplateId}/entrypoint:
     $ref: 'paths/domain-templates.yaml#/domain-templates_{id}_entrypoint'
   /projects/{projectId}/domain-templates/preview-create:

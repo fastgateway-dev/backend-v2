@@ -8,6 +8,7 @@ import (
 
 	"github.com/fastgateway-dev/backend-v2/internal/middleware"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/repository"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -40,6 +41,7 @@ func routeWriteKnownErrorStatus(err error) (status int, ok bool) {
 		errors.Is(err, services.ErrL4MissingBackend),
 		errors.Is(err, services.ErrPortNotClaimed),
 		errors.Is(err, services.ErrInvalidWafDirectives),
+		errors.Is(err, services.ErrInvalidDynamicModule),
 		errors.Is(err, services.ErrNeedsEnvoyGateway110):
 		return http.StatusBadRequest, true
 	}
@@ -48,10 +50,10 @@ func routeWriteKnownErrorStatus(err error) (status int, ok bool) {
 
 // routeDeployErrorStatus maps a route deploy error to its HTTP status. A route
 // whose port the stream stopped claiming after the route was approved is a 409:
-// the request is fine, current state conflicts with it. Everything else stays
-// 400.
+// the request is fine, current state conflicts with it. So is one that waited
+// too long for another change to the gateway template. Everything else stays 400.
 func routeDeployErrorStatus(err error) int {
-	if errors.Is(err, services.ErrPortNotClaimed) {
+	if errors.Is(err, services.ErrPortNotClaimed) || errors.Is(err, repository.ErrTemplateBusy) {
 		return http.StatusConflict
 	}
 	return cleanupStatus(err, http.StatusBadRequest)
@@ -175,6 +177,7 @@ func (h *RouteHandler) Create(c *gin.Context) {
 
 	warnings := services.BackendTLSWarnings(&input.Config)
 	warnings = append(warnings, services.DirectResponsePercentWarnings(&input.Config)...)
+	warnings = append(warnings, route.SaveWarnings...)
 	resp := RouteResponse{Route: route, Warnings: warnings}
 	c.JSON(http.StatusCreated, resp)
 }
@@ -309,6 +312,7 @@ func (h *RouteHandler) Update(c *gin.Context) {
 
 	warnings := services.BackendTLSWarnings(&input.Config)
 	warnings = append(warnings, services.DirectResponsePercentWarnings(&input.Config)...)
+	warnings = append(warnings, route.SaveWarnings...)
 	resp := RouteResponse{Route: route, Warnings: warnings}
 	c.JSON(http.StatusOK, resp)
 }

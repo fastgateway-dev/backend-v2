@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func domainPermChecker() *middleware.PermissionChecker {
@@ -261,6 +262,24 @@ func TestDomainHandler_UpdateDomainSettings_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	mockDomain.AssertExpectations(t)
+}
+
+// Only extensions are set, so there is no settings record to return.
+func TestDomainHandler_UpdateDomainSettings_WarningsWithoutSettings(t *testing.T) {
+	mockDomain, mockAudit := new(mocks.MockDomainService), new(mocks.MockAuditService)
+	h := handlers.NewDomainHandler(mockDomain, mockAudit, domainPermChecker(), nil)
+	projectID, domainID := uuid.New(), uuid.New()
+	mockDomain.On("UpdateDomainSettings", domainID, mock.Anything).Return(nil, []string{"careful"}, nil)
+	mockAudit.On("LogAction", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	router := gin.New()
+	router.PUT("/projects/:projectId/domains/:domainId/settings", func(c *gin.Context) {
+		c.Set("user", testUser())
+		h.UpdateDomainSettings(c)
+	})
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("PUT", "/projects/"+projectID.String()+"/domains/"+domainID.String()+"/settings", bytes.NewReader([]byte("{}"))))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"warnings":["careful"]}`, w.Body.String())
 }
 
 func TestDomainHandler_GetYAMLs_Success(t *testing.T) {
@@ -1562,4 +1581,40 @@ func TestDomainHandler_Create_ProviderUnavailableHidesDetail(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, w.Code)
 	assert.NotContains(t, w.Body.String(), "secret-token-detail")
 	assert.Contains(t, w.Body.String(), services.ErrDNSProviderUnavailable.Error())
+}
+
+func TestDomainHandler_GetDomainSettings_DynamicModule(t *testing.T) {
+	domainID := uuid.New()
+	get := func(reader *mocks.MockDomainPolicyReader) *httptest.ResponseRecorder {
+		mockDomain := new(mocks.MockDomainService)
+		mockDomain.On("GetDomainSettings", domainID).Return(nil, gorm.ErrRecordNotFound)
+		reader.On("GetDomainBackendTrafficPolicy", domainID).Return(nil, gorm.ErrRecordNotFound)
+		h := handlers.NewDomainHandler(mockDomain, new(mocks.MockAuditService), nil, reader)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request, _ = http.NewRequest("GET", "/", nil)
+		c.Params = gin.Params{{Key: "domainId", Value: domainID.String()}}
+		h.GetDomainSettings(c)
+		return w
+	}
+	module := &models.EnvoyExtensionPolicy{DynamicModuleStopped: true, Config: models.EnvoyExtensionPolicyConfig{DynamicModule: &models.DynamicModuleExtensionConfig{URL: "https://example.com/a.so"}}}
+
+	reader := new(mocks.MockDomainPolicyReader)
+	route := models.RouteRef{ID: uuid.New(), Name: "checkout"}
+	reader.On("GetDomainEnvoyExtensionPolicy", domainID).Return(module, nil)
+	reader.On("RoutesWithOwnExtensions", domainID).Return([]models.RouteRef{route}, nil)
+	w := get(reader)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"dynamicModuleStopped":true`)
+	assert.Contains(t, w.Body.String(), `"routesSkippingDynamicModule":[{"id":"`+route.ID.String()+`","name":"checkout"}]`)
+
+	reader = new(mocks.MockDomainPolicyReader)
+	reader.On("GetDomainEnvoyExtensionPolicy", domainID).Return(module, nil)
+	reader.On("RoutesWithOwnExtensions", domainID).Return(nil, errors.New("connection refused"))
+	assert.Equal(t, http.StatusInternalServerError, get(reader).Code, "an empty list would be a wrong answer")
+
+	// Without a module there is nothing to look up.
+	reader = new(mocks.MockDomainPolicyReader)
+	reader.On("GetDomainEnvoyExtensionPolicy", domainID).Return(&models.EnvoyExtensionPolicy{}, nil)
+	assert.NotContains(t, get(reader).Body.String(), "routesSkippingDynamicModule")
 }

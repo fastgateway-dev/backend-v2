@@ -2481,6 +2481,12 @@ paths:
                 $ref: '#/components/schemas/DomainTemplate'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: A listener port collides with a stream, or another change to this gateway template was still running. The second one can be retried.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: The cluster rejected the new settings. Nothing was saved and the previous settings stay in place.
         '502':
@@ -2553,6 +2559,116 @@ paths:
                       $ref: '#/components/schemas/Domain'
         '404':
           $ref: '#/components/responses/NotFound'
+  /projects/{projectId}/domain-templates/{domainTemplateId}/dynamic-modules:
+    get:
+      tags:
+        - Domain Templates
+      summary: List the dynamic modules of a gateway template
+      description: Returns the module files deployed on the template's gateways, who uses them, and which ones an admin stopped.
+      operationId: listDynamicModules
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+        - $ref: '#/components/parameters/domainTemplateId'
+      responses:
+        '200':
+          description: The template's dynamic modules
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TemplateDynamicModule'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /projects/{projectId}/domain-templates/{domainTemplateId}/dynamic-modules/{sha256}/stop:
+    post:
+      tags:
+        - Domain Templates
+      summary: Stop a dynamic module (owners and project admins)
+      description: Takes the file out of every gateway of the template at once, without approval. Requests then pass without it. Saved routes and domains keep their settings, but no deploy brings the file back until it is allowed again.
+      operationId: stopDynamicModule
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+        - $ref: '#/components/parameters/domainTemplateId'
+        - name: sha256
+          in: path
+          required: true
+          description: Checksum of the module file
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        '204':
+          description: Done, on every gateway of the template
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another change to the template was still running. Try again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The cluster did not take the whole change. Calling it again finishes it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DynamicModuleChangeError'
+  /projects/{projectId}/domain-templates/{domainTemplateId}/dynamic-modules/{sha256}/allow:
+    post:
+      tags:
+        - Domain Templates
+      summary: Allow a stopped dynamic module again (owners and project admins)
+      description: Puts the file back on every route and domain that still has it deployed.
+      operationId: allowDynamicModule
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/projectId'
+        - $ref: '#/components/parameters/domainTemplateId'
+        - name: sha256
+          in: path
+          required: true
+          description: Checksum of the module file
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{64}$
+      responses:
+        '204':
+          description: Done, on every gateway of the template
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Another change to the template was still running, or the template already uses 16 different files.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: The cluster did not take the whole change. Calling it again finishes it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DynamicModuleChangeError'
   /projects/{projectId}/domain-templates/{domainTemplateId}/entrypoint:
     get:
       tags:
@@ -3685,13 +3801,23 @@ paths:
               $ref: '#/components/schemas/UpdateDomainSettingsRequest'
       responses:
         '200':
-          description: Domain settings updated, with any operator-facing warnings (null if all settings disabled)
+          description: Domain settings updated, with any operator-facing warnings (null if there are neither client-facing settings nor warnings)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UpdateDomainSettingsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '403':
           description: Access denied - only project admins can manage domain settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/TemplateBusy'
+        '502':
+          description: The domain's extensions could not be removed from the cluster. They are still shown in the settings and the request can be retried.
           content:
             application/json:
               schema:
@@ -4598,6 +4724,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The stream no longer claims the route's port, or another change to the same gateway template was still running. The second one can be retried.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '502':
           $ref: '#/components/responses/ClusterCleanupFailed'
   /projects/{projectId}/domains/{domainId}/routes/{routeId}/versions:
@@ -6980,6 +7112,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    TemplateBusy:
+      description: Another change to the same gateway template was still running. Nothing was changed for this part, and the request can be retried.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Error:
       description: The request is not valid, or the log system did not answer it
       content:
@@ -7584,6 +7722,9 @@ components:
         udpClientIPRulesAvailable:
           type: boolean
           description: Whether client IP rules on UDP are available (Envoy Gateway 1.10+)
+        dynamicModulesAvailable:
+          type: boolean
+          description: Whether routes and domains can use dynamic modules (Envoy Gateway 1.8+)
         wasmVMSharingAvailable:
           type: boolean
           description: Whether WAF routes can share a Wasm VM (Envoy Gateway 1.10+)
@@ -8808,6 +8949,23 @@ components:
           $ref: '#/components/schemas/BackendTrafficPolicyConfig'
         extensionPolicy:
           $ref: '#/components/schemas/EnvoyExtensionPolicyConfig'
+        dynamicModuleStopped:
+          type: boolean
+          description: An admin stopped the domain's dynamic module on the gateway template. Requests pass without it.
+        routesSkippingDynamicModule:
+          type: array
+          description: Routes the domain's dynamic module doesn't run on, because they have an extension or a WAF of their own. Only set when the domain has a module.
+          items:
+            type: object
+            required:
+              - id
+              - name
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
         createdAt:
           type: string
           format: date-time
@@ -8841,8 +8999,8 @@ components:
       description: |
         Domain settings written by updateDomainSettings, with any operator-facing
         warnings generated while applying the change (e.g. mTLS enabled with no CA
-        configured). Null when the update disabled every CTP/BTP/extension setting
-        for this domain.
+        configured). When no client-facing settings are stored, only `warnings` is
+        set, or the answer is null if there are none.
       properties:
         id:
           type: string
@@ -9199,6 +9357,8 @@ components:
           type: string
         proposedEnvoyExtensionPolicyYaml:
           type: string
+        dynamicModuleCheck:
+          $ref: '#/components/schemas/DynamicModuleCheck'
         aiReview:
           $ref: '#/components/schemas/AIReviewResult'
     DomainCreatePreviewInput:
@@ -9912,6 +10072,8 @@ components:
         proposedConfigMapYaml:
           type: string
           description: Proposed ConfigMap YAML backing a direct-response body (if configured)
+        dynamicModuleCheck:
+          $ref: '#/components/schemas/DynamicModuleCheck'
     PreviewUpdateResponse:
       type: object
       required:
@@ -9960,6 +10122,8 @@ components:
         proposedConfigMapYaml:
           type: string
           description: Proposed ConfigMap YAML backing a direct-response body (if configured)
+        dynamicModuleCheck:
+          $ref: '#/components/schemas/DynamicModuleCheck'
     PreviewDeleteResponse:
       type: object
       required:
@@ -12843,6 +13007,8 @@ components:
           $ref: '#/components/schemas/WasmExtensionConfig'
         extProc:
           $ref: '#/components/schemas/ExtProcExtensionConfig'
+        dynamicModule:
+          $ref: '#/components/schemas/DynamicModuleExtensionConfig'
     LuaExtensionConfig:
       type: object
       required:
@@ -13824,6 +13990,62 @@ components:
         portRangeMax:
           type: integer
           description: Last port of the shared stream range (TCP/UDP listeners)
+    DynamicModuleUser:
+      type: object
+      required:
+        - id
+        - domainId
+        - name
+      properties:
+        id:
+          type: string
+          format: uuid
+        domainId:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TemplateDynamicModule:
+      type: object
+      required:
+        - sha256
+        - stopped
+        - routes
+        - domains
+      properties:
+        url:
+          type: string
+          description: Left out for a stopped file that nothing uses any more
+        sha256:
+          type: string
+        stopped:
+          type: boolean
+        stoppedBy:
+          type: string
+          description: Username of the admin who stopped it
+        stoppedAt:
+          type: string
+          format: date-time
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/DynamicModuleUser'
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/DynamicModuleUser'
+    DynamicModuleChangeError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+        policies:
+          type: array
+          description: The live policies that could not be changed, as namespace/name
+          items:
+            type: string
     EntrypointPortRange:
       type: object
       required:
@@ -14066,6 +14288,19 @@ components:
               items:
                 type: string
               description: Non-fatal warnings (e.g. backend TLS configuration, direct-response percentage) generated while creating/updating the route
+    DynamicModuleCheck:
+      type: object
+      description: What checking a new dynamic module file found. Left out when the file is unchanged. A file that can't work is refused with 400 instead.
+      properties:
+        sizeBytes:
+          type: integer
+          format: int64
+        arch:
+          type: string
+          description: CPU type the file is built for, such as amd64 or arm64
+        warning:
+          type: string
+          description: Why the file could not be checked. It can still be saved.
     ExtProcBackendRef:
       type: object
       required:
@@ -14118,6 +14353,29 @@ components:
           type: boolean
           default: false
           description: If true, traffic is allowed through when the ext_proc server is unavailable
+    DynamicModuleExtensionConfig:
+      type: object
+      required:
+        - url
+        - sha256
+      description: 'Envoy dynamic module: a shared library (.so) that Envoy downloads and runs inside its own process, without a sandbox. A crash in it takes down the gateway pod. While Envoy can''t load the file, requests pass without the module. Needs Envoy Gateway 1.8 or later. A gateway template can have up to 16 different files.'
+      properties:
+        url:
+          type: string
+          maxLength: 4096
+          description: 'http or https address of the file. Envoy doesn''t follow redirects and can''t log in, and the file must stay there: new gateway pods download it again. Everyone who can see the route or domain can see the address.'
+        sha256:
+          type: string
+          pattern: ^[a-fA-F0-9]{64}$
+          description: SHA-256 checksum of the file
+        filterName:
+          type: string
+          maxLength: 253
+          description: Which filter to run, for a file that contains several
+        config:
+          type: string
+          maxLength: 32768
+          description: JSON configuration of at most 32 KiB, passed to the module
     EnvoyExtensionPolicyConfig:
       type: object
       description: Lua, Wasm, and ext_proc extension configuration stored for a route
@@ -14128,6 +14386,8 @@ components:
           $ref: '#/components/schemas/WasmExtensionConfig'
         extProc:
           $ref: '#/components/schemas/ExtProcExtensionConfig'
+        dynamicModule:
+          $ref: '#/components/schemas/DynamicModuleExtensionConfig'
     EnvoyExtensionPolicy:
       type: object
       description: Envoy Gateway EnvoyExtensionPolicy resource (Lua, Wasm, and/or ext_proc extensions configured on a route)
@@ -14146,6 +14406,9 @@ components:
           format: uuid
         config:
           $ref: '#/components/schemas/EnvoyExtensionPolicyConfig'
+        dynamicModuleStopped:
+          type: boolean
+          description: An admin stopped this policy's dynamic module on the gateway template. Requests pass without it.
         createdAt:
           type: string
           format: date-time

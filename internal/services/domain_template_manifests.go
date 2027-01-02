@@ -79,7 +79,11 @@ func (s *DomainTemplateService) GetManifests(id uuid.UUID) (*DomainTemplateManif
 		return nil, fmt.Errorf("failed to marshal GatewayClass: %w", err)
 	}
 
-	epConfig := templateplan.BuildEnvoyProxyConfig(dt)
+	modules, err := s.modules.Registered(id)
+	if err != nil {
+		return nil, fmt.Errorf("read dynamic modules: %w", err)
+	}
+	epConfig := templateplan.BuildEnvoyProxyConfig(dt, modules)
 	epObj := kubernetes.BuildEnvoyProxyObject(epConfig)
 	epYaml, err := yaml.Marshal(epObj.Object)
 	if err != nil {
@@ -113,7 +117,11 @@ func (s *DomainTemplateService) PreviewChanges(id uuid.UUID, input *UpdateDomain
 	}
 
 	// Generate current YAML
-	currentConfig := templateplan.BuildEnvoyProxyConfig(dt)
+	modules, err := s.modules.Registered(id)
+	if err != nil {
+		return nil, fmt.Errorf("read dynamic modules: %w", err)
+	}
+	currentConfig := templateplan.BuildEnvoyProxyConfig(dt, modules)
 	currentObj := kubernetes.BuildEnvoyProxyObject(currentConfig)
 	currentYaml, err := yaml.Marshal(currentObj.Object)
 	if err != nil {
@@ -145,7 +153,7 @@ func (s *DomainTemplateService) PreviewChanges(id uuid.UUID, input *UpdateDomain
 	}
 
 	// Generate proposed YAML
-	proposedConfig := templateplan.BuildEnvoyProxyConfig(&proposed)
+	proposedConfig := templateplan.BuildEnvoyProxyConfig(&proposed, modules)
 	proposedObj := kubernetes.BuildEnvoyProxyObject(proposedConfig)
 	proposedYaml, err := yaml.Marshal(proposedObj.Object)
 	if err != nil {
@@ -266,7 +274,7 @@ func (s *DomainTemplateService) PreviewCreate(projectID uuid.UUID, input *Create
 	// Build EnvoyProxy manifest. templateFromCreateInput normalizes the
 	// optional blocks so empty payloads don't render meaningless YAML
 	// (matches what Create persists).
-	epConfig := templateplan.BuildEnvoyProxyConfig(projected)
+	epConfig := templateplan.BuildEnvoyProxyConfig(projected, nil)
 	epObj := kubernetes.BuildEnvoyProxyObject(epConfig)
 	epYaml, err := yaml.Marshal(epObj.Object)
 	if err != nil {

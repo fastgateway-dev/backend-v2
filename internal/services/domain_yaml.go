@@ -16,6 +16,7 @@ import (
 	"github.com/fastgateway-dev/backend-v2/internal/domainplan"
 	"github.com/fastgateway-dev/backend-v2/internal/kubernetes"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
+	"github.com/fastgateway-dev/backend-v2/internal/modulecheck"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"sigs.k8s.io/yaml"
@@ -183,7 +184,7 @@ func (s *DomainService) GenerateYAMLs(domainID uuid.UUID) (*DomainYAMLs, error) 
 	// Build EnvoyExtensionPolicy YAML (if domain-level extension policy exists)
 	extPolicy, err := s.extPolicyRepo.GetByDomainID(domainID)
 	if err == nil && extPolicy != nil && !extPolicy.Config.IsEmpty() {
-		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config)
+		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config, s.modules.Stopped(domain.DomainTemplateID, extPolicy.Config.DynamicModule))
 		if extK8sConfig != nil {
 			extObj := kubernetes.BuildEnvoyExtensionPolicy(extK8sConfig)
 			if extObj != nil {
@@ -301,6 +302,9 @@ type DomainSettingsPreviewResult struct {
 	CurrentEnvoyExtensionPolicyYaml  string           `json:"currentEnvoyExtensionPolicyYaml,omitempty"`
 	ProposedEnvoyExtensionPolicyYaml string           `json:"proposedEnvoyExtensionPolicyYaml,omitempty"`
 	AIReview                         *ai.ReviewResult `json:"aiReview,omitempty"`
+
+	// DynamicModuleCheck is what checking a new dynamic module file found.
+	DynamicModuleCheck *modulecheck.Result `json:"dynamicModuleCheck,omitempty"`
 }
 
 // PreviewSettingsChanges generates a diff and AI review for proposed domain settings changes
@@ -311,6 +315,10 @@ func (s *DomainService) PreviewSettingsChanges(domainID uuid.UUID, input *Domain
 	}
 
 	result := &DomainSettingsPreviewResult{}
+	result.DynamicModuleCheck, err = s.checkDynamicModule(domain, input.ExtensionPolicy)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build Gateway YAML (context, doesn't change on settings edit)
 	gatewayObj := kubernetes.BuildGatewayObject(s.gatewayConfig(domain))
@@ -385,7 +393,7 @@ func (s *DomainService) PreviewSettingsChanges(domainID uuid.UUID, input *Domain
 	// Build current EnvoyExtensionPolicy YAML
 	extPolicy, err := s.extPolicyRepo.GetByDomainID(domainID)
 	if err == nil && extPolicy != nil && !extPolicy.Config.IsEmpty() {
-		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config)
+		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, &extPolicy.Config, s.modules.Stopped(domain.DomainTemplateID, extPolicy.Config.DynamicModule))
 		if extK8sConfig != nil {
 			extObj := kubernetes.BuildEnvoyExtensionPolicy(extK8sConfig)
 			if extObj != nil {
@@ -397,7 +405,7 @@ func (s *DomainService) PreviewSettingsChanges(domainID uuid.UUID, input *Domain
 
 	// Build proposed EnvoyExtensionPolicy YAML
 	if input.ExtensionPolicy != nil && !input.ExtensionPolicy.IsEmpty() {
-		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, input.ExtensionPolicy)
+		extK8sConfig := domainplan.BuildEnvoyExtensionPolicyConfig(domain, input.ExtensionPolicy, false)
 		if extK8sConfig != nil {
 			extObj := kubernetes.BuildEnvoyExtensionPolicy(extK8sConfig)
 			if extObj != nil {

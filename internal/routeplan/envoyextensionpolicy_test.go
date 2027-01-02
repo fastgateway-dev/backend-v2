@@ -128,7 +128,7 @@ func TestGenerateAPIKeyEnvoyExtensionPolicyYAML_NilPolicyIsEmpty(t *testing.T) {
 	route := fixtureRoute()
 	domain := fixtureRouteDomain()
 
-	got := GenerateAPIKeyEnvoyExtensionPolicyYAML(route, domain, nil, route.K8sRouteName+"-ak-abcd1234")
+	got := GenerateAPIKeyEnvoyExtensionPolicyYAML(route, domain, nil, route.K8sRouteName+"-ak-abcd1234", false)
 
 	require.Empty(t, got)
 }
@@ -138,7 +138,7 @@ func TestGenerateAPIKeyEnvoyExtensionPolicyYAML_Lua(t *testing.T) {
 	domain := fixtureRouteDomain()
 	clientRouteName := route.K8sRouteName + "-ak-abcd1234"
 
-	got := GenerateAPIKeyEnvoyExtensionPolicyYAML(route, domain, fixtureLuaPolicy(), clientRouteName)
+	got := GenerateAPIKeyEnvoyExtensionPolicyYAML(route, domain, fixtureLuaPolicy(), clientRouteName, false)
 
 	require.NotEmpty(t, got)
 	require.Contains(t, got, "EnvoyExtensionPolicy")

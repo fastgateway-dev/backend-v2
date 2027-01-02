@@ -62,5 +62,5 @@ func TestBuildEnvoyProxyConfig_MatchesOriginalLiteral(t *testing.T) {
 		DeploymentStrategy:    dt.DeploymentStrategy,
 	}
 
-	require.Equal(t, want, BuildEnvoyProxyConfig(dt))
+	require.Equal(t, want, BuildEnvoyProxyConfig(dt, nil))
 }

@@ -72,7 +72,7 @@ func TestValidateTemplateListeners(t *testing.T) {
 }
 
 func TestDomainTemplateService_Create_RejectsInvalidListeners(t *testing.T) {
-	svc := NewDomainTemplateService(nil, nil, nil, nil, nil)
+	svc := NewDomainTemplateService(nil, nil, nil, nil, nil, NoModules{})
 
 	_, err := svc.Create(uuid.New(), &CreateDomainTemplateInput{
 		Name:         "my-template",
