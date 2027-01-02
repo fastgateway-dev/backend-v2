@@ -248,7 +248,11 @@ func TestLogs_TestConnection(t *testing.T) {
 	assert.Equal(t, &services.LogsTestResult{OK: true}, test(newLogsFixture(t, logLine("a", "httproute/gw/x/rule/0"))))
 	assert.Contains(t, test(newLogsFixture(t)).Warning, "No Envoy access logs")
 	assert.Contains(t, test(newLogsFixture(t, logLine("a", "-"))).Warning, "none of them names a route")
-	assert.Contains(t, test(newLogsFixture(t, map[string]any{"log": "httproute/"})).Warning, "not in a format")
+	unreadable := test(newLogsFixture(t, map[string]any{"status": 200, "upstream_cluster": "httproute/gw/x/rule/0"})).Warning
+	assert.Equal(t, "Envoy access logs were found, but without the fields route and domain pages need: :authority, response_code, route_name. "+
+		"In the gateway template's access log settings, choose “JSON (recommended)”, then redeploy its gateways. "+
+		"If it already uses that format, check that your collector keeps the JSON as it is.", unreadable)
+	assert.Contains(t, test(newLogsFixture(t, map[string]any{"log": "httproute/"})).Warning, "without the fields")
 	f := newLogsFixture(t)
 	f.projectRow.LogsEndpointURL = "http://127.0.0.1:1"
 	assert.Contains(t, test(f).Error, "can't be reached")

@@ -117,6 +117,22 @@ func (r Record) Readable() bool {
 	return r.Fields[fieldAuthority] != "" && r.Fields[fieldStatus] != ""
 }
 
+// MissingFields lists the fields route and domain pages need that none of
+// the records has.
+func MissingFields(records []Record) []string {
+	missing := []string{}
+	for _, name := range []string{fieldAuthority, fieldStatus, fieldRouteName} {
+		found := false
+		for _, r := range records {
+			found = found || r.Fields[name] != ""
+		}
+		if !found {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
 // NamesRoute reports whether the record says which route the request used.
 func (r Record) NamesRoute() bool { return routeNameRegex.MatchString(r.Fields[fieldRouteName]) }
 

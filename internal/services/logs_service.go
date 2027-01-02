@@ -300,6 +300,11 @@ func (s *LogsService) TestConnection(ctx context.Context, projectID uuid.UUID) (
 		return res, nil
 	}
 	res.Warning = "Envoy access logs were found, but not in a format that can be read. Use the JSON format in the gateway template, and a collector that keeps the JSON as it is."
+	if missing := accesslog.MissingFields(records); len(missing) > 0 {
+		res.Warning = "Envoy access logs were found, but without the fields route and domain pages need: " + strings.Join(missing, ", ") + ". " +
+			"In the gateway template's access log settings, choose “JSON (recommended)”, then redeploy its gateways. " +
+			"If it already uses that format, check that your collector keeps the JSON as it is."
+	}
 	return res, nil
 }
 
