@@ -107,6 +107,19 @@ type StoppedDynamicModule struct {
 	SHA256           string     `gorm:"column:sha256;primary_key"`
 	StoppedBy        *uuid.UUID `gorm:"type:uuid"`
 	StoppedAt        time.Time  `gorm:"not null;default:now()"`
+
+	StoppedByName string `gorm:"->;-:migration"` // only read, and only by ListStopped
+}
+
+// DynamicModuleUser is a file and a route or domain that has it deployed.
+type DynamicModuleUser struct {
+	Name      string
+	URL       string     `gorm:"column:url"`
+	SHA256    string     `gorm:"column:sha256"`
+	RouteID   *uuid.UUID // nil for a domain
+	DomainID  *uuid.UUID // the route's domain, or the domain itself
+	OwnerName string
+	Namespace string
 }
 
 // TableName returns the table name for StoppedDynamicModule

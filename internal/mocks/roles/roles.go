@@ -27,6 +27,7 @@ type KubernetesService interface {
 	services.L4RouteApplier
 	services.TrafficPolicyApplier
 	services.PolicyApplier
+	services.DynamicModuleStopper
 	services.BackendApplier
 	services.RouteBackendReaper
 	services.SecretWriter

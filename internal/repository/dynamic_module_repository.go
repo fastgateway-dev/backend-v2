@@ -145,11 +145,18 @@ func (r *DynamicModuleRepository) HasUses(templateID uuid.UUID, owner models.Mod
 	return n > 0, err
 }
 
-// ListUses implements DynamicModuleRepositoryInterface.
-func (r *DynamicModuleRepository) ListUses(templateID uuid.UUID) ([]models.DynamicModuleUse, error) {
-	var uses []models.DynamicModuleUse
-	err := r.db.Where("domain_template_id = ?", templateID).Order("name, created_at, id").Find(&uses).Error
-	return uses, err
+// ListUsers implements DynamicModuleRepositoryInterface.
+func (r *DynamicModuleRepository) ListUsers(templateID uuid.UUID) ([]models.DynamicModuleUser, error) {
+	var users []models.DynamicModuleUser
+	err := r.db.Raw(`
+		SELECT u.name, u.url, u.sha256, u.route_id, d.id AS domain_id,
+		       COALESCE(r.name, d.name, '') AS owner_name, COALESCE(d.namespace, '') AS namespace
+		FROM dynamic_module_uses u
+		LEFT JOIN routes r ON r.id = u.route_id
+		LEFT JOIN domains d ON d.id = COALESCE(r.domain_id, u.domain_id)
+		WHERE u.domain_template_id = ?
+		ORDER BY u.url, u.sha256, owner_name, u.id`, templateID).Scan(&users).Error
+	return users, err
 }
 
 // ListRegistered implements DynamicModuleRepositoryInterface.
@@ -190,7 +197,9 @@ func (r *DynamicModuleRepository) Allow(templateID uuid.UUID, sha256 string) err
 // ListStopped implements DynamicModuleRepositoryInterface.
 func (r *DynamicModuleRepository) ListStopped(templateID uuid.UUID) ([]models.StoppedDynamicModule, error) {
 	var stopped []models.StoppedDynamicModule
-	err := r.db.Where("domain_template_id = ?", templateID).Order("stopped_at").Find(&stopped).Error
+	err := r.db.Select("stopped_dynamic_modules.*, users.username AS stopped_by_name").
+		Joins("LEFT JOIN users ON users.id = stopped_by").
+		Where("domain_template_id = ?", templateID).Order("stopped_at, sha256").Find(&stopped).Error
 	return stopped, err
 }
 

@@ -85,6 +85,14 @@ type TrafficPolicyApplier interface {
 	DeleteEnvoyExtensionPolicy(ctx context.Context, projectID uuid.UUID, namespace, name string) error
 }
 
+// DynamicModuleStopper takes a dynamic module out of the live policies of one
+// gateway, or puts it back.
+//
+// Consumer: DynamicModules (dynamic_modules_stop.go).
+type DynamicModuleStopper interface {
+	SetDynamicModuleStopped(ctx context.Context, projectID uuid.UUID, namespace, gatewayID, moduleName string, stopped bool) (failed []string, err error)
+}
+
 // PolicyApplier is TrafficPolicyApplier plus the SecurityPolicy operations.
 // Only route deployment writes SecurityPolicies, so DomainService takes the
 // narrower TrafficPolicyApplier instead of this.
@@ -275,6 +283,7 @@ var (
 	_ RouteApplier           = (*cluster.Client)(nil)
 	_ L4RouteApplier         = (*cluster.Client)(nil)
 	_ TrafficPolicyApplier   = (*cluster.Client)(nil)
+	_ DynamicModuleStopper   = (*cluster.Client)(nil)
 	_ PolicyApplier          = (*cluster.Client)(nil)
 	_ BackendApplier         = (*cluster.Client)(nil)
 	_ RouteBackendReaper     = (*cluster.Client)(nil)

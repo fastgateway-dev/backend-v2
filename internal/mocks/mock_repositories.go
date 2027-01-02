@@ -19238,24 +19238,24 @@ func (_c *MockDynamicModuleRepository_ListStopped_Call) RunAndReturn(run func(te
 	return _c
 }
 
-// ListUses provides a mock function for the type MockDynamicModuleRepository
-func (_mock *MockDynamicModuleRepository) ListUses(templateID uuid.UUID) ([]models.DynamicModuleUse, error) {
+// ListUsers provides a mock function for the type MockDynamicModuleRepository
+func (_mock *MockDynamicModuleRepository) ListUsers(templateID uuid.UUID) ([]models.DynamicModuleUser, error) {
 	ret := _mock.Called(templateID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ListUses")
+		panic("no return value specified for ListUsers")
 	}
 
-	var r0 []models.DynamicModuleUse
+	var r0 []models.DynamicModuleUser
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) ([]models.DynamicModuleUse, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) ([]models.DynamicModuleUser, error)); ok {
 		return returnFunc(templateID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) []models.DynamicModuleUse); ok {
+	if returnFunc, ok := ret.Get(0).(func(uuid.UUID) []models.DynamicModuleUser); ok {
 		r0 = returnFunc(templateID)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]models.DynamicModuleUse)
+			r0 = ret.Get(0).([]models.DynamicModuleUser)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(uuid.UUID) error); ok {
@@ -19266,18 +19266,18 @@ func (_mock *MockDynamicModuleRepository) ListUses(templateID uuid.UUID) ([]mode
 	return r0, r1
 }
 
-// MockDynamicModuleRepository_ListUses_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListUses'
-type MockDynamicModuleRepository_ListUses_Call struct {
+// MockDynamicModuleRepository_ListUsers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListUsers'
+type MockDynamicModuleRepository_ListUsers_Call struct {
 	*mock.Call
 }
 
-// ListUses is a helper method to define mock.On call
+// ListUsers is a helper method to define mock.On call
 //   - templateID uuid.UUID
-func (_e *MockDynamicModuleRepository_Expecter) ListUses(templateID any) *MockDynamicModuleRepository_ListUses_Call {
-	return &MockDynamicModuleRepository_ListUses_Call{Call: _e.mock.On("ListUses", templateID)}
+func (_e *MockDynamicModuleRepository_Expecter) ListUsers(templateID any) *MockDynamicModuleRepository_ListUsers_Call {
+	return &MockDynamicModuleRepository_ListUsers_Call{Call: _e.mock.On("ListUsers", templateID)}
 }
 
-func (_c *MockDynamicModuleRepository_ListUses_Call) Run(run func(templateID uuid.UUID)) *MockDynamicModuleRepository_ListUses_Call {
+func (_c *MockDynamicModuleRepository_ListUsers_Call) Run(run func(templateID uuid.UUID)) *MockDynamicModuleRepository_ListUsers_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 uuid.UUID
 		if args[0] != nil {
@@ -19290,12 +19290,12 @@ func (_c *MockDynamicModuleRepository_ListUses_Call) Run(run func(templateID uui
 	return _c
 }
 
-func (_c *MockDynamicModuleRepository_ListUses_Call) Return(dynamicModuleUses []models.DynamicModuleUse, err error) *MockDynamicModuleRepository_ListUses_Call {
-	_c.Call.Return(dynamicModuleUses, err)
+func (_c *MockDynamicModuleRepository_ListUsers_Call) Return(dynamicModuleUsers []models.DynamicModuleUser, err error) *MockDynamicModuleRepository_ListUsers_Call {
+	_c.Call.Return(dynamicModuleUsers, err)
 	return _c
 }
 
-func (_c *MockDynamicModuleRepository_ListUses_Call) RunAndReturn(run func(templateID uuid.UUID) ([]models.DynamicModuleUse, error)) *MockDynamicModuleRepository_ListUses_Call {
+func (_c *MockDynamicModuleRepository_ListUsers_Call) RunAndReturn(run func(templateID uuid.UUID) ([]models.DynamicModuleUser, error)) *MockDynamicModuleRepository_ListUsers_Call {
 	_c.Call.Return(run)
 	return _c
 }

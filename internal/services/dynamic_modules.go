@@ -67,6 +67,7 @@ type DynamicModules struct {
 	repo        repository.DynamicModuleRepositoryInterface
 	templates   repository.DomainTemplateRepositoryInterface
 	k8sGateways GatewayClassApplier
+	k8sPolicies DynamicModuleStopper
 
 	capabilities l4VersionResolver
 	checker      ModuleChecker
@@ -77,6 +78,7 @@ type DynamicModulesDeps struct {
 	Repo         repository.DynamicModuleRepositoryInterface
 	TemplateRepo repository.DomainTemplateRepositoryInterface
 	K8sGateways  GatewayClassApplier
+	K8sPolicies  DynamicModuleStopper
 	Capabilities l4VersionResolver
 	Checker      ModuleChecker
 }
@@ -93,6 +95,9 @@ func NewDynamicModules(deps DynamicModulesDeps) *DynamicModules {
 	if deps.K8sGateways == nil {
 		missing = append(missing, "K8sGateways")
 	}
+	if deps.K8sPolicies == nil {
+		missing = append(missing, "K8sPolicies")
+	}
 	if deps.Capabilities == nil {
 		missing = append(missing, "Capabilities")
 	}
@@ -102,7 +107,7 @@ func NewDynamicModules(deps DynamicModulesDeps) *DynamicModules {
 	if len(missing) > 0 {
 		panic("services.NewDynamicModules: missing required dependency: " + strings.Join(missing, ", "))
 	}
-	return &DynamicModules{repo: deps.Repo, templates: deps.TemplateRepo, k8sGateways: deps.K8sGateways, capabilities: deps.Capabilities, checker: deps.Checker}
+	return &DynamicModules{repo: deps.Repo, templates: deps.TemplateRepo, k8sGateways: deps.K8sGateways, k8sPolicies: deps.K8sPolicies, capabilities: deps.Capabilities, checker: deps.Checker}
 }
 
 // WithTemplateLock implements TemplateModules.
@@ -227,7 +232,7 @@ func (s *DynamicModules) Deploy(ctx context.Context, domainTemplateID *uuid.UUID
 		if released > 0 {
 			// Not an error for the caller: the deploy is done, and an unused
 			// entry is removed by the next write.
-			if err := s.writeTemplate(ctx, templateID, nil); err != nil {
+			if err := s.writeTemplate(ctx, templateID); err != nil {
 				log.Printf("Remove unused dynamic modules from gateway template %s: %v", templateID, err)
 			}
 		}
@@ -245,7 +250,7 @@ func (s *DynamicModules) register(ctx context.Context, templateID uuid.UUID, own
 	if !stopped {
 		// The cluster first: a file it refuses must not be recorded, or every
 		// later change to the template would be refused too.
-		if err := s.writeTemplate(ctx, templateID, &file); err != nil {
+		if err := s.writeTemplate(ctx, templateID, file); err != nil {
 			return false, err
 		}
 	}
@@ -259,14 +264,14 @@ func (s *DynamicModules) register(ctx context.Context, templateID uuid.UUID, own
 }
 
 // writeTemplate updates the template's EnvoyProxy with the registered files
-// plus added, if any. The caller holds the template's lock.
-func (s *DynamicModules) writeTemplate(ctx context.Context, templateID uuid.UUID, added *models.RegisteredModule) error {
+// plus added. The caller holds the template's lock.
+func (s *DynamicModules) writeTemplate(ctx context.Context, templateID uuid.UUID, added ...models.RegisteredModule) error {
 	modules, err := s.repo.ListRegistered(templateID)
 	if err != nil {
 		return fmt.Errorf("read dynamic modules: %w", err)
 	}
-	if added != nil {
-		if modules, err = withModule(modules, *added); err != nil {
+	for _, m := range added {
+		if modules, err = withModule(modules, m); err != nil {
 			return err
 		}
 	}

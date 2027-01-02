@@ -60,7 +60,7 @@ func TestDynamicModules_Uses(t *testing.T) {
 	again.Registered = false
 	require.NoError(t, repo.AddUse(again))
 	assert.Equal(t, []models.RegisteredModule{a}, registered())
-	uses, err := repo.ListUses(tpl)
+	uses, err := repo.ListUsers(tpl)
 	require.NoError(t, err)
 	assert.Len(t, uses, 3)
 
@@ -143,14 +143,43 @@ func TestDynamicModules_RowsFollowTheTemplateNotTheRoute(t *testing.T) {
 	require.NoError(t, repo.Stop(&models.StoppedDynamicModule{DomainTemplateID: tpl, SHA256: strings.Repeat("a", 64)}))
 
 	require.NoError(t, db.Exec(`DELETE FROM routes WHERE id = ?`, routeID).Error)
-	uses, err := repo.ListUses(tpl)
+	uses, err := repo.ListUsers(tpl)
 	require.NoError(t, err)
 	assert.Len(t, uses, 1, "the file is still on the gateway")
 
 	require.NoError(t, db.Exec(`DELETE FROM domain_templates WHERE id = ?`, tpl).Error)
-	uses, err = repo.ListUses(tpl)
+	uses, err = repo.ListUsers(tpl)
 	require.NoError(t, err)
 	assert.Empty(t, uses)
+}
+
+func TestDynamicModules_ListUsers(t *testing.T) {
+	db := requirePostgres(t)
+	repo := repository.NewDynamicModuleRepository(db)
+	projectID, domainID, teamID, userID := seedProject(t, db)
+	tpl := seedTemplate(t, db, projectID)
+	routeID := seedRoute(t, db, domainID, teamID, userID, "checkout", nil, nil)
+	var domain models.Domain
+	require.NoError(t, db.First(&domain, "id = ?", domainID).Error)
+	gone := uuid.New()
+	require.NoError(t, repo.AddUse(use(tpl, routeOwner(routeID), "a")))
+	require.NoError(t, repo.AddUse(use(tpl, domainOwner(domainID), "a")))
+	require.NoError(t, repo.AddUse(use(tpl, routeOwner(gone), "a")))
+
+	got, err := repo.ListUsers(tpl)
+	require.NoError(t, err)
+	file := models.DynamicModuleUser{Name: "fg-a", URL: "https://example.com/a", SHA256: strings.Repeat("a", 64)}
+	onRoute, onDomain, ofDeleted := file, file, file
+	onRoute.RouteID, onRoute.DomainID, onRoute.OwnerName, onRoute.Namespace = &routeID, &domainID, "checkout", domain.Namespace
+	onDomain.DomainID, onDomain.OwnerName, onDomain.Namespace = &domainID, domain.Name, domain.Namespace
+	ofDeleted.RouteID = &gone
+	assert.ElementsMatch(t, []models.DynamicModuleUser{onRoute, onDomain, ofDeleted}, got)
+
+	require.NoError(t, repo.Stop(&models.StoppedDynamicModule{DomainTemplateID: tpl, SHA256: file.SHA256, StoppedBy: &userID}))
+	stopped, err := repo.ListStopped(tpl)
+	require.NoError(t, err)
+	require.Len(t, stopped, 1)
+	assert.Equal(t, "test-user-"+projectID.String(), stopped[0].StoppedByName)
 }
 
 func TestDynamicModules_RoutesWithOwnExtensions(t *testing.T) {

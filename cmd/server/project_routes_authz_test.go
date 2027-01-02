@@ -108,6 +108,7 @@ func newProjectRouteFixture(t *testing.T) *projectRouteFixture {
 		PermissionHandler:         &handlers.PermissionHandler{},
 		PresetHandler:             &handlers.PresetHandler{},
 		DomainTemplateHandler:     &handlers.DomainTemplateHandler{},
+		DynamicModuleHandler:      &handlers.DynamicModuleHandler{},
 		ProjectNamespaceHandler:   &handlers.ProjectNamespaceHandler{},
 		DomainHandler:             &handlers.DomainHandler{},
 		TopologyHandler:           &handlers.TopologyHandler{},

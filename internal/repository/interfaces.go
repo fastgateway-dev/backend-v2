@@ -505,7 +505,9 @@ type DynamicModuleRepositoryInterface interface {
 	// returns how many.
 	DeleteUses(templateID uuid.UUID, owner models.ModuleOwner, exceptName string) (int64, error)
 	HasUses(templateID uuid.UUID, owner models.ModuleOwner) (bool, error)
-	ListUses(templateID uuid.UUID) ([]models.DynamicModuleUse, error)
+	// ListUsers returns who uses which file on the template. An owner that is
+	// deleted, but not released yet, has no name and namespace.
+	ListUsers(templateID uuid.UUID) ([]models.DynamicModuleUser, error)
 	// ListRegistered returns the files the template's gateways may load, one
 	// entry each, by name.
 	ListRegistered(templateID uuid.UUID) ([]models.RegisteredModule, error)

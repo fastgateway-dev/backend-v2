@@ -27,7 +27,27 @@ type memoryModules struct {
 	locks   int
 
 	ownExtensions []models.RouteRef
+	places        map[uuid.UUID]modulePlace // by owner
 	log           *[]string
+}
+
+type modulePlace struct {
+	name, namespace string
+	domain          uuid.UUID
+}
+
+// modulePolicies records which namespaces' live policies were changed.
+type modulePolicies struct {
+	log  *[]string
+	fail map[string]error // by namespace
+}
+
+func (p *modulePolicies) SetDynamicModuleStopped(_ context.Context, _ uuid.UUID, namespace, _, _ string, stopped bool) ([]string, error) {
+	*p.log = append(*p.log, fmt.Sprintf("policies %s stopped=%v", namespace, stopped))
+	if err := p.fail[namespace]; err != nil {
+		return []string{namespace + "/policy"}, err
+	}
+	return nil, nil
 }
 
 func (m *memoryModules) note(format string, a ...any) {
@@ -72,7 +92,21 @@ func (m *memoryModules) HasUses(_ uuid.UUID, owner models.ModuleOwner) (bool, er
 	return slices.ContainsFunc(m.uses, func(u models.DynamicModuleUse) bool { return sameOwner(u, owner) }), nil
 }
 
-func (m *memoryModules) ListUses(uuid.UUID) ([]models.DynamicModuleUse, error) { return m.uses, nil }
+func (m *memoryModules) ListUsers(uuid.UUID) ([]models.DynamicModuleUser, error) {
+	var out []models.DynamicModuleUser
+	for _, u := range m.uses {
+		p := m.places[ownerID(models.ModuleOwner{RouteID: u.RouteID, DomainID: u.DomainID})]
+		user := models.DynamicModuleUser{Name: u.Name, URL: u.URL, SHA256: u.SHA256, RouteID: u.RouteID, OwnerName: p.name, Namespace: p.namespace}
+		if p.namespace != "" {
+			user.DomainID = &p.domain
+		}
+		out = append(out, user)
+	}
+	slices.SortFunc(out, func(a, b models.DynamicModuleUser) int {
+		return strings.Compare(a.SHA256+a.OwnerName, b.SHA256+b.OwnerName)
+	})
+	return out, nil
+}
 
 func (m *memoryModules) ListRegistered(uuid.UUID) ([]models.RegisteredModule, error) {
 	var out []models.RegisteredModule
@@ -167,6 +201,7 @@ type modulesFixture struct {
 	checker  *moduleChecker
 	repo     *memoryModules
 	cluster  *moduleCluster
+	policies *modulePolicies
 	template *models.DomainTemplate
 	log      []string
 }
@@ -175,12 +210,13 @@ func newModulesFixture(t *testing.T) *modulesFixture { return newModulesFixtureO
 
 func newModulesFixtureOn(t *testing.T, supported moduleCaps) *modulesFixture {
 	f := &modulesFixture{template: &models.DomainTemplate{ID: uuid.New(), ProjectID: uuid.New(), K8sEnvoyProxyName: "tpl-config"}}
-	f.repo = &memoryModules{log: &f.log}
+	f.repo = &memoryModules{log: &f.log, places: map[uuid.UUID]modulePlace{}}
+	f.policies = &modulePolicies{log: &f.log, fail: map[string]error{}}
 	f.cluster = &moduleCluster{log: &f.log, fail: map[int]error{}}
 	f.checker = &moduleChecker{result: modulecheck.Result{SizeBytes: 9, Arch: "arm64"}}
 	templates := mocks.NewMockDomainTemplateRepository(t)
 	templates.On("GetByID", f.template.ID).Return(f.template, nil).Maybe()
-	f.DynamicModules = services.NewDynamicModules(services.DynamicModulesDeps{Repo: f.repo, TemplateRepo: templates, K8sGateways: f.cluster, Capabilities: supported, Checker: f.checker})
+	f.DynamicModules = services.NewDynamicModules(services.DynamicModulesDeps{Repo: f.repo, TemplateRepo: templates, K8sGateways: f.cluster, K8sPolicies: f.policies, Capabilities: supported, Checker: f.checker})
 	return f
 }
 
@@ -417,5 +453,5 @@ func TestDynamicModules_Validate(t *testing.T) {
 }
 
 func TestNewDynamicModules_RequiresItsDependencies(t *testing.T) {
-	assert.PanicsWithValue(t, "services.NewDynamicModules: missing required dependency: Repo, TemplateRepo, K8sGateways, Capabilities, Checker", func() { services.NewDynamicModules(services.DynamicModulesDeps{}) })
+	assert.PanicsWithValue(t, "services.NewDynamicModules: missing required dependency: Repo, TemplateRepo, K8sGateways, K8sPolicies, Capabilities, Checker", func() { services.NewDynamicModules(services.DynamicModulesDeps{}) })
 }

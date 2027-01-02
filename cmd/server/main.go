@@ -171,6 +171,7 @@ func main() {
 		Repo:         repository.NewDynamicModuleRepository(db),
 		TemplateRepo: domainTemplateRepo,
 		K8sGateways:  k8sService,
+		K8sPolicies:  k8sService,
 		Capabilities: capabilityService,
 		Checker:      modulecheck.New(),
 	})
@@ -338,6 +339,7 @@ func main() {
 	openapiImportHandler := handlers.NewOpenAPIImportHandler(openapiImportService)
 	teamHandler := handlers.NewTeamHandler(teamService, permChecker, auditService, emailInviteService)
 	domainTemplateHandler := handlers.NewDomainTemplateHandler(domainTemplateService, auditService, domainTemplateService)
+	dynamicModuleHandler := handlers.NewDynamicModuleHandler(dynamicModules, domainTemplateService, auditService)
 	domainHandler := handlers.NewDomainHandler(domainService, auditService, permChecker, domainService)
 	streamService := services.NewStreamService(streamRepo, domainTemplateRepo, routeRepo, k8sService, projectNamespaceRepo)
 	streamService.SetPortSources(streamRepo, domainRepo)
@@ -552,6 +554,7 @@ func main() {
 		PermissionHandler:         permissionHandler,
 		PresetHandler:             presetHandler,
 		DomainTemplateHandler:     domainTemplateHandler,
+		DynamicModuleHandler:      dynamicModuleHandler,
 		ProjectNamespaceHandler:   projectNamespaceHandler,
 		DomainHandler:             domainHandler,
 		DomainEntrypointHandler:   domainEntrypointHandler,
@@ -644,6 +647,7 @@ type RouterDeps struct {
 	PermissionHandler         *handlers.PermissionHandler
 	PresetHandler             *handlers.PresetHandler
 	DomainTemplateHandler     *handlers.DomainTemplateHandler
+	DynamicModuleHandler      *handlers.DynamicModuleHandler
 	ProjectNamespaceHandler   *handlers.ProjectNamespaceHandler
 	DomainHandler             *handlers.DomainHandler
 	DomainEntrypointHandler   *handlers.DomainEntrypointHandler
@@ -983,6 +987,7 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 					domainTemplatesRead.GET("/:domainTemplateId", deps.DomainTemplateHandler.Get)
 					domainTemplatesRead.GET("/:domainTemplateId/manifests", deps.DomainTemplateHandler.GetManifests)
 					domainTemplatesRead.GET("/:domainTemplateId/domains", deps.DomainTemplateHandler.ListDomains)
+					domainTemplatesRead.GET("/:domainTemplateId/dynamic-modules", deps.DynamicModuleHandler.List)
 					// The entry point a new stream on this template would join.
 					domainTemplatesRead.GET("/:domainTemplateId/entrypoint", deps.StreamHandler.GetTemplateEntrypoint)
 				}
@@ -996,6 +1001,8 @@ func setupRouter(deps RouterDeps) *gin.Engine {
 					domainTemplatesWrite.PATCH("/:domainTemplateId", deps.DomainTemplateHandler.Update)
 					domainTemplatesWrite.DELETE("/:domainTemplateId", deps.DomainTemplateHandler.Delete)
 					domainTemplatesWrite.POST("/:domainTemplateId/preview-changes", deps.DomainTemplateHandler.PreviewChanges)
+					domainTemplatesWrite.POST("/:domainTemplateId/dynamic-modules/:sha256/stop", deps.DynamicModuleHandler.Stop)
+					domainTemplatesWrite.POST("/:domainTemplateId/dynamic-modules/:sha256/allow", deps.DynamicModuleHandler.Allow)
 				}
 
 				// Project Namespaces - managed namespaces for cross-namespace routing

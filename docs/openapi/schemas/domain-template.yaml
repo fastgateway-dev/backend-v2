@@ -635,3 +635,54 @@ RollingUpdateConfig:
     maxUnavailable:
       type: string
       description: Absolute number or percentage (e.g. "1", "25%")
+
+TemplateDynamicModule:
+  type: object
+  required: [sha256, stopped, routes, domains]
+  properties:
+    url:
+      type: string
+      description: Left out for a stopped file that nothing uses any more
+    sha256:
+      type: string
+    stopped:
+      type: boolean
+    stoppedBy:
+      type: string
+      description: Username of the admin who stopped it
+    stoppedAt:
+      type: string
+      format: date-time
+    routes:
+      type: array
+      items:
+        $ref: '#/DynamicModuleUser'
+    domains:
+      type: array
+      items:
+        $ref: '#/DynamicModuleUser'
+
+DynamicModuleUser:
+  type: object
+  required: [id, domainId, name]
+  properties:
+    id:
+      type: string
+      format: uuid
+    domainId:
+      type: string
+      format: uuid
+    name:
+      type: string
+
+DynamicModuleChangeError:
+  type: object
+  required: [error]
+  properties:
+    error:
+      type: string
+    policies:
+      type: array
+      description: The live policies that could not be changed, as namespace/name
+      items:
+        type: string

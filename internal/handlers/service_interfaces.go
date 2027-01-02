@@ -231,6 +231,19 @@ type TemplateDomainLister interface {
 	ListDomainsByTemplateID(templateID uuid.UUID) ([]models.Domain, error)
 }
 
+// TemplateModuleManager is what DynamicModuleHandler needs from
+// services.DynamicModules.
+type TemplateModuleManager interface {
+	List(templateID uuid.UUID) ([]services.TemplateModule, error)
+	Stop(ctx context.Context, templateID uuid.UUID, sha256 string, by uuid.UUID) (urls []string, err error)
+	Allow(ctx context.Context, templateID uuid.UUID, sha256 string) (urls []string, err error)
+}
+
+// TemplateReader reads one gateway template.
+type TemplateReader interface {
+	GetByID(id uuid.UUID) (*models.DomainTemplate, error)
+}
+
 // DomainTemplateServiceInterface defines the public methods of DomainTemplateService
 type DomainTemplateServiceInterface interface {
 	Create(projectID uuid.UUID, input *services.CreateDomainTemplateInput, createdBy uuid.UUID) (*models.DomainTemplate, error)
@@ -481,6 +494,8 @@ var _ DomainReader = (*services.DomainService)(nil)
 var _ DomainPolicyReader = (*services.DomainService)(nil)
 var _ DomainTemplateServiceInterface = (*services.DomainTemplateService)(nil)
 var _ TemplateDomainLister = (*services.DomainTemplateService)(nil)
+var _ TemplateReader = (*services.DomainTemplateService)(nil)
+var _ TemplateModuleManager = (*services.DynamicModules)(nil)
 var _ MetricsServiceInterface = (*services.MetricsService)(nil)
 var _ LogsServiceInterface = (*services.LogsService)(nil)
 var _ NotificationServiceInterface = (*services.NotificationService)(nil)
