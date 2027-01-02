@@ -78,6 +78,27 @@ func BuildGatewayClassObject(config *GatewayClassConfig) *unstructured.Unstructu
 	}
 }
 
+// readinessPatch gives Envoy more time to answer its readiness probe.
+//
+// Envoy can't answer while it loads a WASM filter such as the WAF. Envoy
+// Gateway's own probe allows 1 second and 1 failure, so turning on a WAF takes
+// the pod out of service, and with one pod every new connection to the gateway
+// fails. Envoy Gateway has no field for the probe, only this patch.
+func readinessPatch() map[string]interface{} {
+	return map[string]interface{}{
+		"type": "StrategicMerge",
+		"value": map[string]interface{}{"spec": map[string]interface{}{"template": map[string]interface{}{"spec": map[string]interface{}{
+			"containers": []interface{}{map[string]interface{}{
+				"name": "envoy",
+				"readinessProbe": map[string]interface{}{
+					"timeoutSeconds":   int64(5),
+					"failureThreshold": int64(3),
+				},
+			}},
+		}}}},
+	}
+}
+
 // BuildEnvoyProxyObject builds an EnvoyProxy unstructured object from the given config.
 func BuildEnvoyProxyObject(config *EnvoyProxyConfig) *unstructured.Unstructured {
 	// Build kubernetes provider spec
@@ -104,15 +125,14 @@ func BuildEnvoyProxyObject(config *EnvoyProxyConfig) *unstructured.Unstructured 
 		envoyService["loadBalancerClass"] = config.LoadBalancerClass
 	}
 
-	// Build envoyDeployment spec if any deployment fields are set
-	var envoyDeployment map[string]interface{}
+	envoyDeployment := map[string]interface{}{
+		"patch": readinessPatch(),
+	}
 	hasDeploymentConfig := len(config.PodAnnotations) > 0 || config.ContainerResources != nil ||
 		(config.ScalingConfig != nil && config.ScalingConfig.Type == "fixed") ||
 		config.PodPlacement != nil || config.DeploymentStrategy != nil
 
 	if hasDeploymentConfig {
-		envoyDeployment = make(map[string]interface{})
-
 		podSubMap := map[string]interface{}{}
 		if len(config.PodAnnotations) > 0 {
 			podAnnotations := make(map[string]interface{})
@@ -186,10 +206,8 @@ func BuildEnvoyProxyObject(config *EnvoyProxyConfig) *unstructured.Unstructured 
 
 	// Build kubernetes provider spec
 	k8sSpec := map[string]interface{}{
-		"envoyService": envoyService,
-	}
-	if envoyDeployment != nil {
-		k8sSpec["envoyDeployment"] = envoyDeployment
+		"envoyService":    envoyService,
+		"envoyDeployment": envoyDeployment,
 	}
 	if envoyHpa != nil {
 		k8sSpec["envoyHpa"] = envoyHpa
