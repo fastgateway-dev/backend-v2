@@ -162,3 +162,11 @@ func TestRouteService_Deploy_DeleteRemovesWAFRequestBuffer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, calls, "delete traffic")
 }
+
+// The WAF row goes when its removal is approved. If the route is then deleted
+// before that is deployed, the extension policy is still live without a row.
+func TestRouteService_Deploy_DeleteRemovesExtensionPolicyWithoutRow(t *testing.T) {
+	calls, _, err := wafBufferDeploy{action: models.ApprovalActionDelete}.run(t)
+	require.NoError(t, err)
+	assert.Contains(t, calls, "delete extension")
+}

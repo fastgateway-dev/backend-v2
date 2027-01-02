@@ -59,7 +59,7 @@ diffs share. Defaults and version gates live in `services`, next to the fail str
 `fillWafRequestBody(caps l4VersionResolver, repo repository.WafPolicyRepositoryInterface, projectID uuid.UUID, routeID *uuid.UUID, protocol models.RouteProtocol, waf *routeplan.WafPolicyInput) error`
 
 - [ ] Tests, one row per line of the spec's API table, plus: stored true and cluster now older stays editable; nil `caps` defaults to off; lookup error is returned; create and update both keep the value through approval and storage; rollback of a policy without the field gives an explicit false
-- [ ] Test: an update without `wafPolicy` deletes the stored WAF
+- [ ] Test: an update without `wafPolicy` deletes the stored WAF when it is approved, and not when it is refused or cancelled
 - [ ] Run `go test ./internal/services ./internal/capabilities ./internal/handlers`: FAIL
 - [ ] Implement; call it in create, update and both previews, right after `fillWafFailStrategy`
 - [ ] PASS. Two commits: `fix(waf): remove the WAF when a route update leaves it out`, `feat(waf): default and gate request body checks`

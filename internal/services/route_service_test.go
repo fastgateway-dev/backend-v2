@@ -1040,7 +1040,6 @@ func TestRouteService_Update_WithSecurityPolicy(t *testing.T) {
 	// BTP and EEP are nil, so they get deleted
 	btpRepo.On("DeleteByRouteID", routeID).Return(nil)
 	eepRepo.On("DeleteByRouteID", routeID).Return(nil)
-	wafRepo.On("DeleteByRouteID", routeID).Return(nil)
 
 	result, err := svc.Update(routeID, input, uuid.New())
 
@@ -2213,7 +2212,6 @@ func TestRouteService_Update_WithBackendTrafficPolicy(t *testing.T) {
 	btpRepo.On("Upsert", mock.AnythingOfType("*models.BackendTrafficPolicy")).Return(nil)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	eepRepo.On("DeleteByRouteID", routeID).Return(nil)
-	wafRepo.On("DeleteByRouteID", routeID).Return(nil)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 
 	result, err := svc.Update(routeID, input, uuid.New())
@@ -6363,6 +6361,7 @@ func TestRouteService_Deploy_DeleteHTTPRoute_WithAttachmentApprovals(t *testing.
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil)
 	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteHTTPRoute", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName).Return(nil)
 	k8sMock.On("DeleteBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String()).Return(nil)
@@ -7479,6 +7478,7 @@ func TestRouteService_Deploy_Delete_WithExternalBackends(t *testing.T) {
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil)
 	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteHTTPRoute", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName).Return(nil)
 	k8sMock.On("DeleteBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String()).Return(nil)

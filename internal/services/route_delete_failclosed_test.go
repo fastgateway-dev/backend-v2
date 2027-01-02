@@ -60,6 +60,9 @@ func newRouteDeleteEnv(t *testing.T) *routeDeleteEnv {
 
 	// Always deleted: a policy that only holds the WAF's request buffer has no row.
 	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, domain.Namespace, kubernetes.BackendTrafficPolicyName(route.K8sRouteName)).Return(nil).Maybe()
+	// Always deleted too: a WAF whose removal was not deployed has no row.
+	k8sMock.On("DeleteBackend", mock.Anything, projectID, domain.Namespace, kubernetes.GenerateExtProcBackendName(routeID.String())).Return(nil).Maybe()
+	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, domain.Namespace, kubernetes.EnvoyExtensionPolicyName(route.K8sRouteName)).Return(nil).Maybe()
 
 	return &routeDeleteEnv{
 		svc: svc, routeRepo: routeRepo, approvalRepo: approvalRepo, secRepo: secRepo,

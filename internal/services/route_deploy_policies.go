@@ -416,24 +416,8 @@ func (d *routeDeploy) deployEnvoyExtensionPolicy(ctx context.Context, route *mod
 
 // deleteEnvoyExtensionPolicy deletes EnvoyExtensionPolicy from Kubernetes
 func (d *routeDeploy) deleteEnvoyExtensionPolicy(ctx context.Context, route *models.Route, domain *models.Domain) error {
-	// Check if EnvoyExtensionPolicy exists for this route
-	var policy *models.EnvoyExtensionPolicy
-	p, err := d.envoyExtensionPolicyRepo.GetByRouteID(route.ID)
-	if err == nil {
-		policy = p
-	}
-
-	// Check if WafPolicy exists for this route
-	var wafPolicy *models.WafPolicy
-	w, err := d.wafPolicyRepo.GetByRouteID(route.ID)
-	if err == nil {
-		wafPolicy = w
-	}
-
-	// If neither EnvoyExtensionPolicy nor WafPolicy exists, nothing to delete
-	if policy == nil && wafPolicy == nil {
-		return nil
-	}
+	// Delete by name even without a row in the database: a WAF whose removal was
+	// approved but not deployed has no row, and its policy is still live.
 
 	// Delete ext-proc Backend CRD if it exists
 	extProcBackendName := kubernetes.GenerateExtProcBackendName(route.ID.String())
@@ -450,7 +434,7 @@ func (d *routeDeploy) deleteEnvoyExtensionPolicy(ctx context.Context, route *mod
 	}
 
 	// Delete EnvoyExtensionPolicy from database (WAF is deleted by CASCADE on route deletion)
-	if policy != nil {
+	if policy, err := d.envoyExtensionPolicyRepo.GetByRouteID(route.ID); err == nil && policy != nil {
 		return d.envoyExtensionPolicyRepo.Delete(policy.ID)
 	}
 

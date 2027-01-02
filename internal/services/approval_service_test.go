@@ -64,6 +64,8 @@ func newApprovalEngine(
 
 	policyRepo := new(mocks.MockApprovalPolicyRepository)
 	k8s := new(mocks.MockKubernetesService)
+	wafRepo := new(mocks.MockWafPolicyRepository)
+	wafRepo.On("DeleteByRouteID", mock.Anything).Return(nil).Maybe() // an approved update without a WAF
 
 	engine := approvalpkg.New(approvalRepo, stageReviewRepo, policyRepo, teamRepo, projectRepo)
 	// RouteService is the route completer (approval.Completer +
@@ -80,7 +82,7 @@ func newApprovalEngine(
 		SecurityPolicyRepo:       new(mocks.MockSecurityPolicyRepository),
 		BackendTrafficPolicyRepo: new(mocks.MockBackendTrafficPolicyRepository),
 		EnvoyExtensionPolicyRepo: new(mocks.MockEnvoyExtensionPolicyRepository),
-		WafPolicyRepo:            new(mocks.MockWafPolicyRepository),
+		WafPolicyRepo:            wafRepo,
 		ClientAttachmentRepo:     new(mocks.MockClientAttachmentRepository),
 		ClientIPRepo:             new(mocks.MockClientIPRepository),
 		ClientHeaderRepo:         new(mocks.MockClientHeaderRepository),

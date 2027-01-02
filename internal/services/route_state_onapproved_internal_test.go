@@ -122,7 +122,7 @@ func TestOnApproved_MovingStatus_PersistsSnapshotExactlyOnce(t *testing.T) {
 // dependencies being unset. They do not exercise them; the nil arguments were
 // convenience, not a degraded path under test.
 func newOnApprovedTestService(routeRepo repository.RouteRepositoryInterface) *routeWrite {
-	w := &routeWrite{routeRepo: routeRepo}
+	w := &routeWrite{routeRepo: routeRepo, wafPolicyRepo: fakeStoredWafRepo{}}
 	w.state = routestate.New(routeRepo)
 	return w
 }

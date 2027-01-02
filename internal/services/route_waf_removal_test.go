@@ -1,13 +1,13 @@
 package services_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -38,21 +38,56 @@ func updateRoute(t *testing.T, wafRepo *mocks.MockWafPolicyRepository, waf *rout
 	return err
 }
 
-// Turning the WAF off in the form sends no wafPolicy. The stored one must go,
-// or the next deploy puts the WAF back.
-func TestRouteService_Update_RemovesWAF(t *testing.T) {
+// Turning the WAF off in the form sends no wafPolicy. Until the change is
+// approved the route keeps its WAF: a reviewer may still refuse it, and then
+// nothing brings the policy back.
+func TestRouteService_Update_KeepsWAFUntilApproved(t *testing.T) {
 	wafRepo := new(mocks.MockWafPolicyRepository)
 	wafRepo.On("GetByRouteID", mock.Anything).Return(&models.WafPolicy{Config: models.WafPolicyConfig{Mode: "block"}}, nil)
-	wafRepo.On("DeleteByRouteID", mock.Anything).Return(nil)
 	require.NoError(t, updateRoute(t, wafRepo, nil))
-	wafRepo.AssertNumberOfCalls(t, "DeleteByRouteID", 1)
+	wafRepo.AssertNotCalled(t, "DeleteByRouteID", mock.Anything)
 }
 
-// A WAF that stays behind would surprise the user, so the update must say so.
-func TestRouteService_Update_ReportsFailedWAFRemoval(t *testing.T) {
+func TestRouteService_Approval_RemovesWAF(t *testing.T) {
+	config := makeBasicHTTPRouteConfig()
+	snapshot := func(waf *models.WafPolicyConfig) json.RawMessage {
+		raw, err := json.Marshal(models.RouteApprovalSnapshot{RouteConfig: &config, WafPolicy: waf})
+		require.NoError(t, err)
+		return raw
+	}
 	boom := errors.New("boom")
-	wafRepo := new(mocks.MockWafPolicyRepository)
-	wafRepo.On("GetByRouteID", mock.Anything).Return(nil, gorm.ErrRecordNotFound)
-	wafRepo.On("DeleteByRouteID", mock.Anything).Return(boom)
-	require.ErrorIs(t, updateRoute(t, wafRepo, nil), boom)
+	approve := (*services.RouteService).OnApproved
+	for name, tc := range map[string]struct {
+		decide      func(*services.RouteService, *models.Approval) error
+		action      models.ApprovalAction
+		snapshot    json.RawMessage
+		deleteErr   error
+		wantDeletes int
+	}{
+		"approved without a WAF":        {approve, models.ApprovalActionUpdate, snapshot(nil), nil, 1},
+		"approved with a WAF":           {approve, models.ApprovalActionUpdate, snapshot(&models.WafPolicyConfig{Mode: "block"}), nil, 0},
+		"approved, no snapshot":         {approve, models.ApprovalActionUpdate, nil, nil, 0},
+		"approved create without a WAF": {approve, models.ApprovalActionCreate, snapshot(nil), nil, 0},
+		"rejected":                      {(*services.RouteService).OnRejected, models.ApprovalActionUpdate, snapshot(nil), nil, 0},
+		"cancelled":                     {(*services.RouteService).OnCancelled, models.ApprovalActionUpdate, snapshot(nil), nil, 0},
+		// A WAF that stays behind would surprise the user, so say so.
+		"delete fails": {approve, models.ApprovalActionUpdate, snapshot(nil), boom, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wafRepo := new(mocks.MockWafPolicyRepository)
+			svc, routeRepo, _, _, _, _ := newTestRouteServiceWith(func(d *services.RouteServiceDeps) { d.WafPolicyRepo = wafRepo })
+			route := makeTestRoute(uuid.New(), uuid.New())
+			route.Status = models.RouteStatusPendingUpdate
+			if tc.action == models.ApprovalActionCreate {
+				route.Status = models.RouteStatusPendingCreate
+			}
+			routeRepo.On("GetByID", route.ID).Return(route, nil)
+			routeRepo.On("Update", mock.Anything).Return(nil).Maybe()
+			wafRepo.On("DeleteByRouteID", route.ID).Return(tc.deleteErr).Maybe()
+
+			err := tc.decide(svc, &models.Approval{ID: uuid.New(), EntityID: route.ID, Action: tc.action, ConfigSnapshot: tc.snapshot})
+			require.ErrorIs(t, err, tc.deleteErr)
+			wafRepo.AssertNumberOfCalls(t, "DeleteByRouteID", tc.wantDeletes)
+		})
+	}
 }
