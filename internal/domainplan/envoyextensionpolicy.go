@@ -49,7 +49,8 @@ func BuildEnvoyExtensionPolicyConfig(domain *models.Domain, extConfig *models.En
 			Code: kubernetes.WasmCodeSourcePolicyConfig{
 				Type: extConfig.Wasm.Code.Type,
 			},
-			Config: extConfig.Wasm.Config,
+			Config:   extConfig.Wasm.Config,
+			FailOpen: extConfig.Wasm.FailOpen,
 		}
 		if extConfig.Wasm.Code.HTTP != nil {
 			wasmConfig.Code.HTTP = &kubernetes.WasmHTTPSourcePolicyConfig{

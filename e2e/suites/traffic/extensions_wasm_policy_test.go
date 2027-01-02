@@ -36,6 +36,8 @@ func TestExtensionsWasm(t *testing.T) {
 		Wasm: &models.WasmExtensionConfig{
 			Name:   "wasm-filter",
 			RootID: "my_root_id",
+			// Must not stop a healthy module from running.
+			FailOpen: true,
 			Code: models.WasmCodeSource{
 				Type: "HTTP",
 				HTTP: &models.WasmHTTPSource{
