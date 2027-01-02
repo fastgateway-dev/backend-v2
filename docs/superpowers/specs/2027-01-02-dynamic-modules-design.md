@@ -101,9 +101,11 @@ Removing a module, a route or a domain runs steps 2 and 3 only.
 
 If step 1 or 2 fails, the deploy fails as it does today and the old version keeps working. If step 3 fails, the deploy still succeeds and logs the error: an unused entry does no harm, and the next deploy on that template removes it.
 
-### Two deploys at once
+### One change at a time per template
 
-Steps 1 and 3 each run in a transaction that first locks the template's row (`SELECT ... FOR UPDATE`). This works across backend replicas. Saving the template takes the same lock.
+A deploy of an owner that has a module, or had one, holds a lock on the template from step 1 to step 3. Saving the template, **Stop** and **Allow again** take the same lock. Without it, a deploy could apply a policy just after **Stop** removed its registration, and the route would return errors.
+
+The lock is a Postgres advisory lock, so it works across backend replicas. Waiting uses `pg_try_advisory_lock` in a loop and holds no connection between tries, so waiting deploys can't use up the connection pool. After 30 seconds it gives up: "Another change to this gateway template is still running. Try again in a moment."
 
 ### Saving a template
 
@@ -115,14 +117,16 @@ A module that keeps crashing takes down every route on its gateway, and removing
 
 New table `stopped_dynamic_modules`: `domain_template_id` and `sha256` (unique together), `stopped_by`, `stopped_at`. It is keyed by checksum, so the same file under another URL is stopped too.
 
-- **Stop** stores the row, then redeploys the extension policies of every owner that uses the file on that template, without the module. Then it removes the registration. Saved route and domain settings don't change, and other extensions keep running.
-- **Every deploy leaves out a stopped file**, so a pending approval or a rollback can't bring it back. All policy builders go through one function that drops it.
-- **Allow again** removes the row and redeploys the same owners. It needs no approval.
-- Both write an audit entry and work while the gateway is down, because they only use the Kubernetes API. If some owners fail, the response lists them, and the action can be repeated.
+- **Stop** stores the row, then takes the module out of the live `EnvoyExtensionPolicy` objects, then removes the registration. It edits the live objects and never rebuilds them from the database, because the database can hold a change that isn't approved yet.
+- **In the cluster**, the removed entry moves from `spec.dynamicModule` to the annotation `fastgateway.dev/stopped-dynamic-module`. The policy stays even when nothing else is in it, so a domain's extensions don't suddenly start to apply to the route. Envoy Gateway accepts such a policy.
+- **Every deploy** writes a stopped file as that annotation too, so a pending approval or a rollback can't bring it back.
+- **Allow again** removes the row, registers the file, and moves the annotation back into the spec. It needs no approval.
+- Saved route and domain settings don't change, and other extensions keep running.
+- Both write an audit entry and work while the gateway is down, because they only use the Kubernetes API. If some policies fail, the registration stays, the response lists them, and the action can be repeated.
 - Affected routes and domains show "Stopped by an admin". Saving a route with a stopped file is refused.
 - A fixed version has another checksum, so it isn't stopped and goes through the normal approval.
 
-`dynamic_module_uses` keeps the rows of stopped owners, marked as not registered, so **Allow again** knows whom to redeploy.
+`dynamic_module_uses` keeps the rows of stopped owners, marked as not registered, so **Allow again** can register the file again and the template page can list who uses it.
 
 ### The limit of 16
 
@@ -195,10 +199,11 @@ Envoy 1.38 has no counters for these failures; 1.39 and 1.40 have `remote_fetch_
 - A file shared by two routes stays until the last one stops using it.
 - A failure at each step leaves the old version working.
 - Saving a template keeps its modules.
+- Stop while an update waits for approval: the live policy loses only the module, and nothing of the update goes live.
 - Stop and allow again, including a pending approval and a rollback with the stopped file, and a partial failure.
 - The file check, with real files of each kind, including an oversized one and a loopback address.
 
-**Database tests:** two deploys at once on one template keep both entries.
+**Database tests:** two deploys at once on one template keep both entries, and many waiting deploys don't block the one that runs.
 
 **e2e on Envoy Gateway 1.10.1, and by hand on all versions:** a route and a domain with a test module, a version change, and removal. Also that registering a module doesn't restart the gateway pods.
 
