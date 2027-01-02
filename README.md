@@ -82,6 +82,10 @@ If you're upgrading from **v0.1.0**, the old cluster-scoped issuers are inert an
 kubectl delete clusterissuer -l app.kubernetes.io/managed-by=fastgateway
 ```
 
+## 🧩 Dynamic Modules
+
+On Envoy Gateway 1.8 or later, routes and domains can run your own shared library (`.so`) inside Envoy. See the [guide](docs/dynamic-modules.md) for how to build, host and stop one.
+
 ## 🔑 Sign-in Through an Access Proxy
 
 Behind a proxy such as Teleport, FastGateway can sign people in with the JWT that the proxy adds to each request. See the [setup guide](docs/proxy-jwt-sign-in.md).
