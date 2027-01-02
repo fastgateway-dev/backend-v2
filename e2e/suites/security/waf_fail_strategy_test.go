@@ -7,59 +7,74 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"github.com/fastgateway-dev/backend-v2/e2e/harness"
 	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/services"
 )
 
-// TestWAFFailStrategy deploys two routes whose WAF can't start, because of an
-// unknown directive. The one created without a strategy must fail open and
-// serve requests; the FailClosed one must answer 503.
+// TestWAFFailStrategy checks that the strategy reaches the live policy, and
+// that a healthy WAF blocks attacks with either one.
 //
-// The open route goes first: once the later route answers 503, the earlier
-// one's broken WAF is live too, so its 200 is not just a WAF still loading.
+// It does not break a WAF to see the strategy at work. The way to do that from
+// here, an invalid directive, makes Envoy reject the whole listener update, so
+// no later change reaches the Gateway that all these tests share.
 func TestWAFFailStrategy(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*routeLiveTimeout+2*time.Minute)
-	defer cancel()
+	for name, tc := range map[string]struct {
+		strategy string
+		failOpen bool
+	}{
+		"default": {"", true},
+		"closed":  {models.WafFailClosed, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), routeLiveTimeout+2*time.Minute)
+			defer cancel()
 
-	fx := harness.NewFixture(t, env)
-	paths := map[string]string{}
-	for _, strategy := range []string{"", models.WafFailClosed} {
-		name, path := uniquePath(t)
-		if strategy != "" {
-			name, path = name+"-closed", path+"-closed"
-		}
-		waf := wafPolicy()
-		waf.CustomDirectives = []string{"SecRuleThatDoesNotExist"}
-		waf.FailStrategy = strategy
-		route := fx.Route(services.CreateRouteInput{
-			Name:   name,
-			TeamID: teamID(t),
-			Config: models.RouteConfig{
-				RouteType: models.RouteTypeBackend,
-				Matches:   []models.RouteMatch{{Path: &models.PathMatch{Type: "Prefix", Value: path}}},
-				Backends: []models.RouteBackend{
-					{Type: models.BackendTypeKubernetes, Namespace: backendNamespace, Service: nginxService, Port: nginxPort, Weight: 100},
+			routeName, path := uniquePath(t)
+			waf := wafPolicy()
+			waf.FailStrategy = tc.strategy
+			route := harness.NewFixture(t, env).Route(services.CreateRouteInput{
+				Name:   routeName,
+				TeamID: teamID(t),
+				Config: models.RouteConfig{
+					RouteType: models.RouteTypeBackend,
+					Matches:   []models.RouteMatch{{Path: &models.PathMatch{Type: "Prefix", Value: path}}},
+					Backends: []models.RouteBackend{
+						{Type: models.BackendTypeKubernetes, Namespace: backendNamespace, Service: nginxService, Port: nginxPort, Weight: 100},
+					},
+					URLRewrite: rewriteTo("/"),
 				},
-				URLRewrite: rewriteTo("/"),
-			},
-			WafPolicy: waf,
-		})
-		paths[strategy] = path
-		if err := harness.WaitForPolicyAccepted(ctx, env.Kube, harness.EnvoyExtensionPolicyGVR, env.Cfg.Namespace, route.ID.String(), time.Minute); err != nil {
-			t.Fatal(err)
-		}
-	}
+				WafPolicy: waf,
+			})
 
-	get := func(strategy string) func(context.Context) (*harness.Response, error) {
-		return func(ctx context.Context) (*harness.Response, error) { return env.GW.HTTP(ctx, "GET", paths[strategy]) }
-	}
-	if _, err := waitForHTTPStatus(ctx, get(models.WafFailClosed), routeLiveTimeout, 503); err != nil {
-		t.Fatalf("fail closed route: %v", err)
-	}
-	if _, err := waitForHTTPStatus(ctx, get(""), routeLiveTimeout, 200); err != nil {
-		t.Fatalf("fail open route: %v", err)
+			routeID := route.ID.String()
+			if err := harness.WaitForPolicyAccepted(ctx, env.Kube, harness.EnvoyExtensionPolicyGVR, env.Cfg.Namespace, routeID, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			eep, err := env.Kube.GetUnstructuredByLabel(ctx, harness.EnvoyExtensionPolicyGVR, env.Cfg.Namespace, "fastgateway.dev/route-id="+routeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wasm, _, err := unstructured.NestedSlice(eep.Object, "spec", "wasm")
+			if err != nil || len(wasm) != 1 {
+				t.Fatalf("live EnvoyExtensionPolicy: %d wasm entries, want 1 (err: %v)", len(wasm), err)
+			}
+			// Kubernetes fills in false when the field is left out.
+			if got, _, err := unstructured.NestedBool(wasm[0].(map[string]any), "failOpen"); err != nil || got != tc.failOpen {
+				t.Fatalf("live EnvoyExtensionPolicy: failOpen = %v, want %v (err: %v)", got, tc.failOpen, err)
+			}
+
+			attack := func(ctx context.Context) (*harness.Response, error) {
+				return env.GW.HTTP(ctx, "GET", path+"?id=1%27%20OR%20%271%27=%271")
+			}
+			if _, err := waitForHTTPStatus(ctx, attack, routeLiveTimeout, 403); err != nil {
+				t.Fatalf("SQL injection: %v", err)
+			}
+		})
 	}
 }

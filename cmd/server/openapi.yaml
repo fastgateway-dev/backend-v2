@@ -12787,7 +12787,7 @@ components:
           enum:
             - FailOpen
             - FailClosed
-          description: What happens to requests when the WAF can't load, has an invalid configuration or crashes. FailOpen lets them through without WAF protection. FailClosed answers with a 5xx error. When left out, a new WAF policy gets FailOpen and an existing one keeps what it has. A stored policy without this field is FailClosed.
+          description: 'What happens to requests when the WAF can''t load or crashes. FailOpen lets them through without WAF protection. FailClosed answers with a 5xx error. When left out, a new WAF policy gets FailOpen and an existing one keeps what it has. A stored policy without this field is FailClosed. It does not cover an invalid custom directive: Envoy then rejects the update of the whole listener, whatever is set here.'
     WafPolicy:
       type: object
       description: WAF policy for a route

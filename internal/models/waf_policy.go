@@ -59,7 +59,8 @@ type WafPolicyConfig struct {
 
 	// FailStrategy says what happens to requests when the WAF can't load or
 	// crashes. New policies get WafFailOpen. Empty means WafFailClosed: that is
-	// how policies saved before the field existed behave.
+	// how policies saved before the field existed behave. It does not help with
+	// an invalid custom directive: Envoy then rejects the whole listener update.
 	FailStrategy string `json:"failStrategy,omitempty"`
 }
 
