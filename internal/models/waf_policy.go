@@ -62,6 +62,20 @@ type WafPolicyConfig struct {
 	// how policies saved before the field existed behave. It does not help with
 	// an invalid custom directive: Envoy then rejects the whole listener update.
 	FailStrategy string `json:"failStrategy,omitempty"`
+
+	// DisabledProtections names the WafProtections that are off. It stores what
+	// is off, so a policy from before the field existed has all of them on.
+	DisabledProtections []string `json:"disabledProtections,omitempty"`
+
+	// InspectRequestBody makes the WAF read the start of request bodies. Nil
+	// means off: that is how policies saved before the field existed behave. It
+	// requires Envoy Gateway 1.10 or later and an HTTP route.
+	InspectRequestBody *bool `json:"inspectRequestBody,omitempty"`
+}
+
+// InspectsRequestBody reports whether the WAF reads request bodies.
+func (c *WafPolicyConfig) InspectsRequestBody() bool {
+	return c != nil && c.HasContent() && c.InspectRequestBody != nil && *c.InspectRequestBody
 }
 
 // Value implements the driver.Valuer interface
@@ -111,6 +125,9 @@ func (c *WafPolicyConfig) Validate() error {
 		}
 	}
 	if err := ValidateVMSharingScope(c.VMSharingScope); err != nil {
+		return err
+	}
+	if err := ValidateWafProtections(c.DisabledProtections); err != nil {
 		return err
 	}
 	return ValidateWafFailStrategy(c.FailStrategy)

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/fastgateway-dev/backend-v2/internal/models"
 	"github.com/fastgateway-dev/backend-v2/internal/routeplan"
 	"github.com/fastgateway-dev/backend-v2/internal/wafcheck"
 )
@@ -20,14 +19,8 @@ func checkWafDirectives(waf *routeplan.WafPolicyInput) error {
 	if waf == nil || waf.Mode == "" || (len(waf.CustomDirectives) == 0 && len(waf.DisabledRuleIDs) == 0) {
 		return nil
 	}
-	err := wafcheck.Check(routeplan.CorazaDirectives(&models.WafPolicyConfig{
-		Mode:             waf.Mode,
-		Rulesets:         waf.Rulesets,
-		AnomalyThreshold: waf.AnomalyThreshold,
-		ParanoiaLevel:    waf.ParanoiaLevel,
-		DisabledRuleIDs:  waf.DisabledRuleIDs,
-		CustomDirectives: waf.CustomDirectives,
-	}))
+	config := waf.ToConfig()
+	err := wafcheck.Check(routeplan.CorazaDirectives(&config))
 	if err != nil {
 		return fmt.Errorf("wafPolicy: %w: %w", ErrInvalidWafDirectives, err)
 	}

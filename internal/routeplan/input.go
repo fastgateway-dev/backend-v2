@@ -156,14 +156,22 @@ func (i *EnvoyExtensionPolicyInput) HasContent() bool {
 
 // WafPolicyInput represents WAF policy input for route operations
 type WafPolicyInput struct {
-	Mode             string   `json:"mode"`
-	Rulesets         []string `json:"rulesets,omitempty"`
-	AnomalyThreshold *int     `json:"anomalyThreshold,omitempty"`
-	ParanoiaLevel    *int     `json:"paranoiaLevel,omitempty"`
-	DisabledRuleIDs  []int    `json:"disabledRuleIDs,omitempty"`
-	CustomDirectives []string `json:"customDirectives,omitempty"`
-	VMSharingScope   string   `json:"vmSharingScope,omitempty"`
-	FailStrategy     string   `json:"failStrategy,omitempty"`
+	Mode                string   `json:"mode"`
+	Rulesets            []string `json:"rulesets,omitempty"`
+	AnomalyThreshold    *int     `json:"anomalyThreshold,omitempty"`
+	ParanoiaLevel       *int     `json:"paranoiaLevel,omitempty"`
+	DisabledRuleIDs     []int    `json:"disabledRuleIDs,omitempty"`
+	CustomDirectives    []string `json:"customDirectives,omitempty"`
+	VMSharingScope      string   `json:"vmSharingScope,omitempty"`
+	FailStrategy        string   `json:"failStrategy,omitempty"`
+	DisabledProtections []string `json:"disabledProtections,omitempty"`
+	InspectRequestBody  *bool    `json:"inspectRequestBody,omitempty"`
+}
+
+// ToConfig returns the policy to store. It is a conversion and not a copy field
+// by field, so it stops compiling when a field is added to one struct only.
+func (i *WafPolicyInput) ToConfig() models.WafPolicyConfig {
+	return models.WafPolicyConfig(*i)
 }
 
 // convertPathTypeToGatewayAPI converts frontend path types to Gateway API path types

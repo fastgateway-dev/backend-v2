@@ -387,16 +387,7 @@ func (w *routeWrite) create(domainID uuid.UUID, input *CreateRouteInput, created
 
 	var snapshotWaf *models.WafPolicyConfig
 	if input.WafPolicy != nil {
-		wafCfg := models.WafPolicyConfig{
-			Mode:             input.WafPolicy.Mode,
-			Rulesets:         input.WafPolicy.Rulesets,
-			AnomalyThreshold: input.WafPolicy.AnomalyThreshold,
-			ParanoiaLevel:    input.WafPolicy.ParanoiaLevel,
-			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
-			CustomDirectives: input.WafPolicy.CustomDirectives,
-			VMSharingScope:   input.WafPolicy.VMSharingScope,
-			FailStrategy:     input.WafPolicy.FailStrategy,
-		}
+		wafCfg := input.WafPolicy.ToConfig()
 		if err := wafCfg.Validate(); err == nil {
 			snapshotWaf = &wafCfg
 		}
@@ -534,16 +525,7 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 	// Build WAF snapshot for proposed config
 	var updateSnapshotWaf *models.WafPolicyConfig
 	if input.WafPolicy != nil {
-		wafCfg := models.WafPolicyConfig{
-			Mode:             input.WafPolicy.Mode,
-			Rulesets:         input.WafPolicy.Rulesets,
-			AnomalyThreshold: input.WafPolicy.AnomalyThreshold,
-			ParanoiaLevel:    input.WafPolicy.ParanoiaLevel,
-			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
-			CustomDirectives: input.WafPolicy.CustomDirectives,
-			VMSharingScope:   input.WafPolicy.VMSharingScope,
-			FailStrategy:     input.WafPolicy.FailStrategy,
-		}
+		wafCfg := input.WafPolicy.ToConfig()
 		if err := wafCfg.Validate(); err == nil {
 			updateSnapshotWaf = &wafCfg
 		}
