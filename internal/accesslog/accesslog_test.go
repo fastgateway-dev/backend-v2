@@ -381,3 +381,17 @@ func TestClient_FailuresAndCredentials(t *testing.T) {
 	_, err := NewClient(Config{Type: TypeLoki, CACert: "nope"})
 	assert.Error(t, err)
 }
+
+func TestMissingFields(t *testing.T) {
+	rec := func(f map[string]string) Record { return Record{Fields: f} }
+	oldPreset := rec(map[string]string{"status": "200", "upstream_cluster": "httproute/gw/checkout/rule/0"})
+	assert.Equal(t, []string{":authority", "response_code", "route_name"}, MissingFields([]Record{oldPreset}))
+	// A field counts as present when any line has it.
+	assert.Equal(t, []string{"route_name"}, MissingFields([]Record{
+		rec(map[string]string{":authority": "shop.example.com"}),
+		rec(map[string]string{"response_code": "200"}),
+	}))
+	// Envoy writes "-" for an empty value, so the field is in the format.
+	assert.Empty(t, MissingFields([]Record{rec(map[string]string{":authority": "a", "response_code": "200", "route_name": "-"})}))
+	assert.Equal(t, []string{":authority", "response_code", "route_name"}, MissingFields(nil))
+}
