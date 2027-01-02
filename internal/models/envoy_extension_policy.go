@@ -123,6 +123,10 @@ type WasmExtensionConfig struct {
 	RootID string         `json:"rootID,omitempty"`
 	Code   WasmCodeSource `json:"code"`
 	Config *string        `json:"config,omitempty"` // JSON config for wasm module
+
+	// FailOpen lets requests through when the module can't load or crashes.
+	// Off by default: the module may be what protects the route.
+	FailOpen bool `json:"failOpen,omitempty"`
 }
 
 // Validate validates the Wasm extension config

@@ -12854,6 +12854,10 @@ components:
         config:
           type: string
           description: JSON configuration for the Wasm module
+        failOpen:
+          type: boolean
+          default: false
+          description: 'If true, requests pass without the module when it can''t load or crashes. If false, they get a 5xx error. It does not cover a configuration that the module refuses: Envoy then rejects the update of the whole listener.'
     WasmCodeSource:
       type: object
       required:
