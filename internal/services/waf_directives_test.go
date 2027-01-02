@@ -13,7 +13,7 @@ func TestCheckWafDirectives(t *testing.T) {
 	}
 	assert.NoError(t, checkWafDirectives(nil))
 	assert.NoError(t, checkWafDirectives(waf(nil)))
-	assert.NoError(t, checkWafDirectives(waf([]int{942100}, `SecRuleUpdateTargetById 942110 "!ARGS:comment"`)))
+	assert.NoError(t, checkWafDirectives(waf([]int{942100}, `SecRuleUpdateTargetById 942120 "!ARGS:comment"`)))
 
 	err := checkWafDirectives(waf(nil, "SecRulee"))
 	assert.ErrorIs(t, err, ErrInvalidWafDirectives)

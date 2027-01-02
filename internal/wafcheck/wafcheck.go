@@ -15,8 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -92,6 +95,7 @@ func Check(directives []string) error {
 		return err
 	}
 	parse := make([]string, 0, len(lines))
+	ids := ruleIDs{}
 	for _, line := range lines {
 		name, args, _ := strings.Cut(line, " ")
 		lower := strings.ToLower(name)
@@ -99,6 +103,9 @@ func Check(directives []string) error {
 			continue // Works in the WAF. Nothing to parse, and not for this server's output.
 		}
 		parse = append(parse, line)
+		if err := ids.follow(lower, args); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
 		if fileDirectives[lower] || newerDirectives[lower] {
 			return fmt.Errorf("%s is %w", name, errUnavailable)
 		}
@@ -124,6 +131,71 @@ func Check(directives []string) error {
 		_ = c.Close()
 	}
 	return nil
+}
+
+//go:embed ruleids.txt
+var ruleIDList string
+
+// ruleIDs is the rules defined so far in either WAF build. The value is false
+// for a rule that build 0.6.0 lacks.
+//
+// Coraza alone can't check these: the builds have different versions of the
+// OWASP rules, and only 0.6.0 refuses to change a rule that doesn't exist.
+type ruleIDs map[int]bool
+
+// actionID finds the ID in the actions of a rule.
+var actionID = regexp.MustCompile(`["',\s]id:'?(\d+)`)
+
+// follow updates the set for one directive, or says why a build would refuse it.
+func (ids ruleIDs) follow(directive, args string) error {
+	switch directive {
+	case "include":
+		if !strings.Contains(args, "@owasp_crs") {
+			return nil
+		}
+		for line := range strings.Lines(ruleIDList) {
+			id, mark, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if n, err := strconv.Atoi(id); err == nil {
+				ids[n] = mark == ""
+			}
+		}
+	case "secrule", "secaction":
+		all := actionID.FindAllStringSubmatch(args, -1)
+		if len(all) == 0 {
+			return nil
+		}
+		n, err := strconv.Atoi(all[len(all)-1][1])
+		if err != nil {
+			return nil // Coraza reports it.
+		}
+		if _, taken := ids[n]; taken {
+			return fmt.Errorf("duplicated rule id %d", n)
+		}
+		ids[n] = true
+	case "secruleremovebyid":
+		for field := range strings.FieldsSeq(args) {
+			if from, to, ok := idRange(field); ok {
+				maps.DeleteFunc(ids, func(n int, _ bool) bool { return n >= from && n <= to })
+			}
+		}
+	case "secruleupdatetargetbyid", "secruleupdateactionbyid":
+		first, _, _ := strings.Cut(args, " ")
+		if from, to, ok := idRange(first); ok && from == to && !ids[from] {
+			return fmt.Errorf("rule %d not found in WAF build 0.6.0", from)
+		}
+	}
+	return nil
+}
+
+// idRange reads "5" or "5-9".
+func idRange(s string) (from, to int, ok bool) {
+	first, last, isRange := strings.Cut(s, "-")
+	if !isRange {
+		last = first
+	}
+	from, err1 := strconv.Atoi(first)
+	to, err2 := strconv.Atoi(last)
+	return from, to, err1 == nil && err2 == nil
 }
 
 // split turns the text into one directive per element, the way Coraza does:
