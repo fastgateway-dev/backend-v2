@@ -284,36 +284,42 @@ fails. Before, that was a 400, 401 or 403.
 
 ### During the rolling update
 
-The first new backend pod changes the database (migration `000055`). From then on,
+The first 0.8.0 backend pod changes the database (migrations `000055` to
+`000057`). From then on,
 **an older pod that restarts can't start any more.** Older pods that keep running
 are fine. So let the update finish, and do not pause it halfway.
 
 ## Roll back
 
-An older release does not start on the changed database. Its log says
-`no migration found for version 55`. Putting the old image back is not enough.
+These steps go from 0.8.0 back to 0.7.0. An older release does not start on the
+changed database. Its log says `no migration found for version 57`. Putting the
+old image back is not enough.
 
-This **deletes the JWT providers** and the JWT switch. Write the providers down
-first, if you want them back later.
+This **deletes the JWT providers** and the JWT switch, and each project's log
+settings and metrics label filters. Write them down first, if you want them back
+later.
 
 1. **Stop every backend pod of the new release.** One that starts again would
    change the database again.
 2. **Back up the database.** Going down deletes data, and going up again does not
    bring it back.
 3. In a checkout of the **new** release, set the `DATABASE_*` variables that the
-   backend uses, and take the migration down. This needs Go, and a connection to
-   the database:
+   backend uses, and take the three migrations down. This needs Go, and a
+   connection to the database:
 
    ```bash
    export DATABASE_HOST=... DATABASE_PORT=5432 DATABASE_NAME=... \
      DATABASE_USER=... DATABASE_PASSWORD=... DATABASE_SSLMODE=...
-   make db-migrate-down
+   make db-migrate-down   # 000057, log settings
+   make db-migrate-down   # 000056, metrics label filters
+   make db-migrate-down   # 000055, JWT providers
    ```
 
-   - Each run goes down **exactly one** migration. This release adds one,
-     `000055`, so run it **once** to return to the release just before it. For
-     an older one, see [Go back further](#go-back-further).
-   - A checkout of the older release can't do this. It does not have the file.
+   - Each run goes down **exactly one** migration. Release 0.8.0 adds three, and
+     0.7.0 ends at `000054`, so run it **three times** and no more. Check with
+     `SELECT version, dirty FROM schema_migrations;`: it must say `54` and `f`.
+     For an older release, see [Go back further](#go-back-further).
+   - A checkout of the older release can't do this. It does not have the files.
    - A `.env` file in the checkout wins over the variables in your shell.
    - The default for `DATABASE_SSLMODE` is `disable`.
 4. Start the older release, backend and frontend.
@@ -332,7 +338,7 @@ What people notice:
 
 ### Go back further
 
-For anything older than the release just before this one, **restore a backup that
+For anything older than 0.7.0, **restore a backup that
 was made while that release was running**, although this loses every change made
 since. Do not go down step by step. Each further step deletes what that migration
 added, and some can't rebuild what was there before:
