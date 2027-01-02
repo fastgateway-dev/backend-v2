@@ -25,7 +25,7 @@ var previewListeners = []models.TemplateListener{
 
 func TestDomainTemplateService_GetByID_Success(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	id := uuid.New()
 	expected := &models.DomainTemplate{ID: id, Name: "my-template"}
@@ -40,7 +40,7 @@ func TestDomainTemplateService_GetByID_Success(t *testing.T) {
 
 func TestDomainTemplateService_GetByID_NotFound(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	id := uuid.New()
 	dtRepo.On("GetByID", id).Return(nil, errors.New("not found"))
@@ -56,7 +56,7 @@ func TestDomainTemplateService_GetByID_NotFound(t *testing.T) {
 
 func TestDomainTemplateService_ListByProjectID_Success(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	templates := []models.DomainTemplate{
@@ -75,7 +75,7 @@ func TestDomainTemplateService_ListByProjectID_Success(t *testing.T) {
 
 func TestDomainTemplateService_ListByProjectID_Empty(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	dtRepo.On("ListByProjectID", projectID, 1, 10, "").Return([]models.DomainTemplate{}, int64(0), nil)
@@ -100,7 +100,7 @@ func TestDomainTemplateService_Delete_RepoGetByIDSuccess(t *testing.T) {
 
 func TestDomainTemplateService_Delete_NotFound(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	id := uuid.New()
 	dtRepo.On("GetByID", id).Return(nil, errors.New("not found"))
@@ -133,7 +133,7 @@ func (s stubStreamCounter) CountByGatewayTemplateID(uuid.UUID) (int64, error) {
 func TestDomainTemplateService_Delete_RejectsWhenDomainsExist(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
 	domainRepo := new(mocks.MockDomainRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, domainRepo, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, domainRepo, nil, nil, services.NoModules{})
 
 	id := uuid.New()
 	dtRepo.On("GetByID", id).Return(&models.DomainTemplate{ID: id, Name: "tpl"}, nil)
@@ -153,7 +153,7 @@ func TestDomainTemplateService_Delete_RejectsWhenDomainsExist(t *testing.T) {
 func TestDomainTemplateService_Delete_RejectsWhenStreamsExist(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
 	domainRepo := new(mocks.MockDomainRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, domainRepo, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, domainRepo, nil, nil, services.NoModules{})
 	svc.SetPortSources(stubStreamCounter{count: 1}, nil)
 
 	id := uuid.New()
@@ -174,7 +174,7 @@ func TestDomainTemplateService_Delete_RejectsWhenStreamsExist(t *testing.T) {
 
 func TestDomainTemplateService_GetByName_Success(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	expected := &models.DomainTemplate{ID: uuid.New(), Name: "my-template", ProjectID: projectID}
@@ -189,7 +189,7 @@ func TestDomainTemplateService_GetByName_Success(t *testing.T) {
 
 func TestDomainTemplateService_GetByName_NotFound(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	dtRepo.On("GetByName", projectID, "nonexistent").Return(nil, errors.New("not found"))
@@ -206,7 +206,7 @@ func TestDomainTemplateService_GetByName_NotFound(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_InvalidExposureType(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -223,7 +223,7 @@ func TestDomainTemplateService_PreviewCreate_InvalidExposureType(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_NoListeners(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -240,7 +240,7 @@ func TestDomainTemplateService_PreviewCreate_NoListeners(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_InvalidControllerName(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -258,7 +258,7 @@ func TestDomainTemplateService_PreviewCreate_InvalidControllerName(t *testing.T)
 
 func TestDomainTemplateService_PreviewCreate_InvalidName(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -275,7 +275,7 @@ func TestDomainTemplateService_PreviewCreate_InvalidName(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_InvalidScalingConfig(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -295,7 +295,7 @@ func TestDomainTemplateService_PreviewCreate_InvalidScalingConfig(t *testing.T) 
 
 func TestDomainTemplateService_PreviewCreate_InvalidPort(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -312,7 +312,7 @@ func TestDomainTemplateService_PreviewCreate_InvalidPort(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_Success(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -335,7 +335,7 @@ func TestDomainTemplateService_PreviewCreate_Success(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_ExampleGatewayBindsAllHostnameListeners(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	input := &services.CreateDomainTemplateInput{
 		Name:         "my-template",
@@ -358,7 +358,7 @@ func TestDomainTemplateService_PreviewCreate_ExampleGatewayBindsAllHostnameListe
 
 func TestDomainTemplateService_PreviewCreate_TLSPassthroughNotSupported(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -375,7 +375,7 @@ func TestDomainTemplateService_PreviewCreate_TLSPassthroughNotSupported(t *testi
 
 func TestDomainTemplateService_PreviewCreate_InvalidExternalTrafficPolicy(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -397,7 +397,7 @@ func TestDomainTemplateService_PreviewCreate_InvalidExternalTrafficPolicy(t *tes
 
 func TestDomainTemplateService_PreviewCreate_FixedScalingNoReplicas(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -415,7 +415,7 @@ func TestDomainTemplateService_PreviewCreate_FixedScalingNoReplicas(t *testing.T
 
 func TestDomainTemplateService_PreviewCreate_HPAMissingMin(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	input := &services.CreateDomainTemplateInput{
@@ -433,7 +433,7 @@ func TestDomainTemplateService_PreviewCreate_HPAMissingMin(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_HPAMissingMax(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	min := int32(2)
@@ -453,7 +453,7 @@ func TestDomainTemplateService_PreviewCreate_HPAMissingMax(t *testing.T) {
 
 func TestDomainTemplateService_PreviewCreate_HPAMaxLessThanMin(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, nil, nil, services.NoModules{})
 
 	projectID := uuid.New()
 	min := int32(5)
@@ -605,7 +605,7 @@ func TestDomainTemplateService_List_CapabilityFilter(t *testing.T) {
 		}).Error)
 	}
 
-	svc := services.NewDomainTemplateService(repository.NewDomainTemplateRepository(db), nil, nil, nil, nil)
+	svc := services.NewDomainTemplateService(repository.NewDomainTemplateRepository(db), nil, nil, nil, nil, services.NoModules{})
 
 	names := func(ts []models.DomainTemplate) []string {
 		out := make([]string, 0, len(ts))

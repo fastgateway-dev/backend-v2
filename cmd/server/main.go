@@ -163,7 +163,12 @@ func main() {
 	presetService := services.NewPresetService(presetRepo)
 	teamService := services.NewTeamService(teamRepo, userRepo, presetRepo)
 	aiService := services.NewAIService(cfg)
-	domainTemplateService := services.NewDomainTemplateService(domainTemplateRepo, projectRepo, domainRepo, k8sService, aiService)
+	dynamicModules := services.NewDynamicModules(services.DynamicModulesDeps{
+		Repo:         repository.NewDynamicModuleRepository(db),
+		TemplateRepo: domainTemplateRepo,
+		K8sGateways:  k8sService,
+	})
+	domainTemplateService := services.NewDomainTemplateService(domainTemplateRepo, projectRepo, domainRepo, k8sService, aiService, dynamicModules)
 	domainService := services.NewDomainService(services.DomainServiceDeps{
 		DomainRepo:           domainRepo,
 		ProjectRepo:          projectRepo,

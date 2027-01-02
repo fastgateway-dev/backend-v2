@@ -37,7 +37,7 @@ func TestDomainTemplateService_Update_ClusterFailureSavesNothing(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
 	cause := errors.New("EnvoyProxy is invalid")
 	k8s := &envoyProxyUpdater{err: cause}
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, k8s, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, k8s, nil, services.NoModules{})
 	dt := templateForUpdate()
 	dtRepo.On("GetByID", dt.ID).Return(dt, nil)
 
@@ -51,7 +51,7 @@ func TestDomainTemplateService_Update_ClusterFailureSavesNothing(t *testing.T) {
 func TestDomainTemplateService_Update_SavesOnceTheClusterAccepted(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
 	k8s := &envoyProxyUpdater{}
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, k8s, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, k8s, nil, services.NoModules{})
 	dt := templateForUpdate()
 	dtRepo.On("GetByID", dt.ID).Return(dt, nil)
 	dtRepo.On("Update", dt).Return(nil)
@@ -68,7 +68,7 @@ func TestDomainTemplateService_Update_SavesOnceTheClusterAccepted(t *testing.T) 
 func TestDomainTemplateService_Update_DescriptionNeedsNoCluster(t *testing.T) {
 	dtRepo := new(mocks.MockDomainTemplateRepository)
 	k8s := &envoyProxyUpdater{err: errors.New("cluster down")}
-	svc := services.NewDomainTemplateService(dtRepo, nil, nil, k8s, nil)
+	svc := services.NewDomainTemplateService(dtRepo, nil, nil, k8s, nil, services.NoModules{})
 	dt := templateForUpdate()
 	dtRepo.On("GetByID", dt.ID).Return(dt, nil)
 	dtRepo.On("Update", dt).Return(nil)
