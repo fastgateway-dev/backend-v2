@@ -159,7 +159,7 @@ Limits: 20 seconds in total, reading stops after 32 MiB, redirects are not follo
 | The module crashes | The gateway pod restarts |
 | The file was built for another CPU type | Like a failed download |
 
-Envoy counts `module_load_error`, `remote_fetch_error` and `config_init_error`. Showing these in FastGateway belongs to the planned warning for WAF and WASM modules that aren't running, and is not part of this work.
+From 1.39, Envoy counts `remote_fetch_error` and `config_init_error`. Showing these in FastGateway belongs to the planned warning for WAF and WASM modules that aren't running, and is not part of this work.
 
 ## Version check
 
@@ -173,15 +173,19 @@ New capability `dynamicModules`: Envoy Gateway 1.8 or later, exposed to the fron
 
 ## Testing
 
-**To prove first, in plain Docker with Envoy 1.38, 1.39 and 1.40.** The design rests on these, and so far they come from reading source code:
-1. A small module loads from a URL and changes a response.
-2. A failed download and a wrong checksum let requests through.
-3. A module that refuses its config behaves as described, both on the first load and when cached.
-4. Files over 32 MiB are refused.
-5. Envoy doesn't follow redirects.
-6. Envoy can write the file to its temporary folder with the security settings Envoy Gateway gives its pods.
+**Proven in plain Docker** on 2027-01-02, with Envoy 1.38.4, 1.39.1 and 1.40.2 (Envoy Gateway 1.8, 1.9 and 1.10), as user 65532 without capabilities, like Envoy Gateway's pods. The module was a small C filter built against the 1.38 header. All three versions behaved the same:
 
-If 1 or 6 fails on a version, that version is left out of the capability.
+| Check | Result |
+|---|---|
+| Module from a URL | Loads. A module built for 1.38 works on 1.40, which logs that it should be rebuilt |
+| During the download | Envoy waits. A new pod isn't ready until it is done, and a live change keeps the old version until then. No request passes through without the module |
+| 404, wrong checksum, redirect, wrong CPU type, not a module | Requests pass through without the module |
+| 33.0 MB file / 33.6 MB file | Loads / requests pass through (the limit is 33,554,432 bytes) |
+| Config refused, first load | Requests pass through |
+| Config refused, file already cached | The listener update is rejected and the old config keeps running. Removing the module unblocks updates |
+| Crash during a request | Envoy exits |
+
+Envoy 1.38 has no counters for these failures; 1.39 and 1.40 have `remote_fetch_error` and `config_init_error`. A file for the wrong CPU type and a file that isn't a module both count as `remote_fetch_error`.
 
 **Unit tests**
 - Validation, naming and the rendered YAML, checked against the published definitions for 1.8.4, 1.9.1 and 1.10.1.
