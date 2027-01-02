@@ -1040,6 +1040,7 @@ func TestRouteService_Update_WithSecurityPolicy(t *testing.T) {
 	// BTP and EEP are nil, so they get deleted
 	btpRepo.On("DeleteByRouteID", routeID).Return(nil)
 	eepRepo.On("DeleteByRouteID", routeID).Return(nil)
+	wafRepo.On("DeleteByRouteID", routeID).Return(nil)
 
 	result, err := svc.Update(routeID, input, uuid.New())
 
@@ -2212,6 +2213,7 @@ func TestRouteService_Update_WithBackendTrafficPolicy(t *testing.T) {
 	btpRepo.On("Upsert", mock.AnythingOfType("*models.BackendTrafficPolicy")).Return(nil)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	eepRepo.On("DeleteByRouteID", routeID).Return(nil)
+	wafRepo.On("DeleteByRouteID", routeID).Return(nil)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 
 	result, err := svc.Update(routeID, input, uuid.New())

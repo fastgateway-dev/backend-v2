@@ -212,6 +212,10 @@ func (w *routeWrite) persistUpdatePolicies(route *models.Route, projectID uuid.U
 		if err := w.wafPolicyRepo.Upsert(wafPolicy); err != nil {
 			return fmt.Errorf("failed to update WAF policy: %w", err)
 		}
+	} else if err := w.wafPolicyRepo.DeleteByRouteID(route.ID); err != nil {
+		// The update has no WAF, so the route must lose the one it has. The next
+		// deploy would otherwise keep it running.
+		return fmt.Errorf("failed to remove WAF policy: %w", err)
 	}
 
 	return nil
