@@ -52,7 +52,24 @@ func (w *routeWrite) OnApproved(a *models.Approval) error {
 	if err != nil {
 		return err
 	}
+	return w.applyApproved(models.SiteApprovalApproved, route, a, fmt.Sprintf("approval %s approved (action %s)", a.ID, a.Action))
+}
 
+// approveWithoutReview is the whole approval of a project that has approvals
+// turned off. Save the policies first: after this the route can be deployed.
+func (w *routeWrite) approveWithoutReview(site models.TransitionSite, route *models.Route, spec approvalpkg.Spec, reason string) error {
+	// Before the status moves, so that a route is never deployable without the
+	// record Deploy reads the action from.
+	a, err := w.approvals.RecordApproved(spec)
+	if err != nil {
+		return err
+	}
+	return w.applyApproved(site, route, a, reason)
+}
+
+// applyApproved stores on route what a approved, and moves it to the status it
+// is deployed from.
+func (w *routeWrite) applyApproved(site models.TransitionSite, route *models.Route, a *models.Approval, reason string) error {
 	var next models.RouteStatus
 	switch a.Action {
 	case models.ApprovalActionCreate:
@@ -92,7 +109,7 @@ func (w *routeWrite) OnApproved(a *models.Approval) error {
 		return w.routeRepo.Update(route)
 	}
 
-	return w.state.To(models.SiteApprovalApproved, route, next, fmt.Sprintf("approval %s approved (action %s)", a.ID, a.Action))
+	return w.state.To(site, route, next, reason)
 }
 
 // removeWafIfLeftOut deletes the route's WAF policy when the approved update has
