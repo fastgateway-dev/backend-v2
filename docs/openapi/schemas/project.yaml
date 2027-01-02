@@ -312,6 +312,9 @@ ProjectCapabilities:
     wasmVMSharingAvailable:
       type: boolean
       description: Whether WAF routes can share a Wasm VM (Envoy Gateway 1.10+)
+    wafRequestBodyAvailable:
+      type: boolean
+      description: Whether the WAF can check request bodies on HTTP routes (Envoy Gateway 1.10+)
     mldsaCertificatesAvailable:
       type: boolean
       description: Whether ML-DSA certificates are available (Envoy Gateway 1.10+)
