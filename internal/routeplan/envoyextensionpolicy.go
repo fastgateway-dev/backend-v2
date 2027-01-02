@@ -66,8 +66,8 @@ func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.
 //     models.EnvoyExtensionPolicyConfig{Lua, Wasm, ExtProc} -- same field names,
 //     same pointer types, nothing to translate.
 //   - WafPolicyInput{Mode, Rulesets, AnomalyThreshold, ParanoiaLevel,
-//     DisabledRuleIDs, CustomDirectives, VMSharingScope} maps field-for-field onto
-//     models.WafPolicyConfig, which declares exactly those seven fields and no
+//     DisabledRuleIDs, CustomDirectives, VMSharingScope, FailStrategy} maps field-for-field onto
+//     models.WafPolicyConfig, which declares exactly those eight fields and no
 //     others.
 //   - The builder reads only policy.Config and wafPolicy.Config (never the
 //     model's ID/RouteID/DomainID/ProjectID/CreatedAt/UpdatedAt/relationship
@@ -104,6 +104,7 @@ func GenerateEnvoyExtensionPolicyYAMLWithWaf(route *models.Route, domain *models
 				DisabledRuleIDs:  wafInput.DisabledRuleIDs,
 				CustomDirectives: wafInput.CustomDirectives,
 				VMSharingScope:   wafInput.VMSharingScope,
+				FailStrategy:     wafInput.FailStrategy,
 			},
 		}
 	}

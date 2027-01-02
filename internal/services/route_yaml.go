@@ -365,6 +365,9 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 	}
 
 	// Generate EnvoyExtensionPolicy YAML if configured (extension policy and/or WAF)
+	if err := fillWafFailStrategy(q.wafPolicyRepo, nil, input.WafPolicy); err != nil {
+		return nil, err
+	}
 	proposedEnvoyExtensionPolicyYAML := routeplan.GenerateEnvoyExtensionPolicyYAMLWithWaf(tempRoute, domain, input.ExtensionPolicy, input.WafPolicy, wafConfigFor(q.capabilities, domain.ProjectID, q.wafConfig))
 
 	return &PreviewCreateResult{
@@ -469,6 +472,9 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 	}
 
 	// Generate proposed EnvoyExtensionPolicy YAML if configured (extension policy and/or WAF)
+	if err := fillWafFailStrategy(q.wafPolicyRepo, &routeID, input.WafPolicy); err != nil {
+		return nil, err
+	}
 	proposedEnvoyExtensionPolicyYAML := routeplan.GenerateEnvoyExtensionPolicyYAMLWithWaf(proposedRoute, domain, input.ExtensionPolicy, input.WafPolicy, wafConfigFor(q.capabilities, domain.ProjectID, q.wafConfig))
 
 	return &PreviewUpdateResult{

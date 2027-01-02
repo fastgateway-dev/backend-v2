@@ -272,6 +272,10 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		return createPlan{}, err
 	}
 
+	if err := fillWafFailStrategy(w.wafPolicyRepo, nil, input.WafPolicy); err != nil {
+		return createPlan{}, err
+	}
+
 	if protocol == models.RouteProtocolTCP || protocol == models.RouteProtocolUDP {
 		if err := validateL4PolicyInputs(protocol, securityMode, input.SecurityPolicy, input.ExtensionPolicy, input.WafPolicy, input.BackendTrafficPolicy); err != nil {
 			return createPlan{}, err
@@ -387,6 +391,7 @@ func (w *routeWrite) create(domainID uuid.UUID, input *CreateRouteInput, created
 			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
 			CustomDirectives: input.WafPolicy.CustomDirectives,
 			VMSharingScope:   input.WafPolicy.VMSharingScope,
+			FailStrategy:     input.WafPolicy.FailStrategy,
 		}
 		if err := wafCfg.Validate(); err == nil {
 			snapshotWaf = &wafCfg
@@ -533,6 +538,7 @@ func (w *routeWrite) Update(id uuid.UUID, input *UpdateRouteInput, submittedBy u
 			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
 			CustomDirectives: input.WafPolicy.CustomDirectives,
 			VMSharingScope:   input.WafPolicy.VMSharingScope,
+			FailStrategy:     input.WafPolicy.FailStrategy,
 		}
 		if err := wafCfg.Validate(); err == nil {
 			updateSnapshotWaf = &wafCfg
@@ -609,6 +615,10 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 	}
 
 	if err := w.checkWAFVMSharing(projectID, &id, input.WafPolicy); err != nil {
+		return uuid.Nil, err
+	}
+
+	if err := fillWafFailStrategy(w.wafPolicyRepo, &id, input.WafPolicy); err != nil {
 		return uuid.Nil, err
 	}
 
