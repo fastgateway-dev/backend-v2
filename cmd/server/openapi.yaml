@@ -12774,7 +12774,7 @@ components:
           type: array
           items:
             type: string
-          description: Raw SecRule directives (advanced escape hatch)
+          description: Raw SecRule directives (advanced escape hatch). They are checked when the route is saved or previewed, and a 400 says which one the WAF can't load. They must work in both WAF builds that FastGateway deploys.
         vmSharingScope:
           type: string
           enum:
