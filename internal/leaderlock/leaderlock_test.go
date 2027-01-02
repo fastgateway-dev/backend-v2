@@ -102,15 +102,17 @@ func TestPostgresGate_TryLockErrorKeepsFollowerAndRetries(t *testing.T) {
 }
 
 func TestPostgresGate_LosesLeadershipOnSubsequentError(t *testing.T) {
-	var calls atomic.Int32
+	// The connection fails only once the test has seen the gate lead. Failing on
+	// a fixed call would leave a few milliseconds to see it, which a busy machine
+	// can miss.
+	var lost atomic.Bool
 
 	g := &PostgresGate{retry: 5 * time.Millisecond}
 	g.tryLock = func(ctx context.Context) (bool, error) {
-		n := calls.Add(1)
-		if n == 1 {
-			return true, nil
+		if lost.Load() {
+			return false, errors.New("connection lost")
 		}
-		return false, errors.New("connection lost")
+		return true, nil
 	}
 	g.unlock = func() {}
 
@@ -123,6 +125,7 @@ func TestPostgresGate_LosesLeadershipOnSubsequentError(t *testing.T) {
 	}()
 
 	require.Eventually(t, g.IsLeader, time.Second, 2*time.Millisecond, "expected initial acquisition to succeed")
+	lost.Store(true)
 	require.Eventually(t, func() bool { return !g.IsLeader() }, time.Second, 2*time.Millisecond,
 		"expected leadership to be cleared after a later tryLock error (connection loss)")
 }
