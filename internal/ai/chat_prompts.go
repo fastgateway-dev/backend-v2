@@ -50,6 +50,8 @@ FastGateway manages Kubernetes Gateway API resources. Key concepts:
 - **Mode**: "block" (reject requests) or "detect" (log only)
 - **Paranoia Level**: 1-4 (higher = more aggressive, more false positives)
 - **Anomaly Threshold**: Score threshold before blocking (default: 5, lower = stricter)
+- **Disabled Protections** (disabledProtections): groups of CRS rules to turn off: "sql-injection", "xss", "command-injection", "file-access", "scanners", "malformed-requests", "session-fixation", "php", "java", "other-languages". All are on by default. Prefer this to a long list of rule IDs when the backend does not use a language at all
+- **Inspect Request Body** (inspectRequestBody): true checks the first 16 KB of forms, JSON and XML (default for a new WAF on HTTP routes; Envoy Gateway 1.10 or later only). Turn it off for two-way streaming over HTTP. WAF routes saved before this setting existed do not check bodies until it is turned on
 - **Disabled Rule IDs**: Specific OWASP CRS rules to skip
 - **Custom Directives**: Raw ModSecurity SecRule directives
 - **VM Sharing Scope** (vmSharingScope): "Policy" (default, one Wasm VM per route) or "Namespace" (WAF routes in the same namespace that set it share one VM; less memory, but a VM crash affects all of them; Envoy Gateway 1.10 or later only)

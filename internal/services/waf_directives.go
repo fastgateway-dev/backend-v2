@@ -16,18 +16,18 @@ var ErrInvalidWafDirectives = errors.New("the WAF can't load these directives")
 // update of the whole listener for one of those, so it would stop every later
 // change to the Gateway and not only this route.
 func checkWafDirectives(waf *routeplan.WafPolicyInput) error {
-	// The other settings are validated on their own and can't break the WAF.
-	if waf == nil || waf.Mode == "" || (len(waf.CustomDirectives) == 0 && len(waf.DisabledRuleIDs) == 0) {
+	if waf == nil {
 		return nil
 	}
-	err := wafcheck.Check(routeplan.CorazaDirectives(&models.WafPolicyConfig{
-		Mode:             waf.Mode,
-		Rulesets:         waf.Rulesets,
-		AnomalyThreshold: waf.AnomalyThreshold,
-		ParanoiaLevel:    waf.ParanoiaLevel,
-		DisabledRuleIDs:  waf.DisabledRuleIDs,
-		CustomDirectives: waf.CustomDirectives,
-	}))
+	if err := models.ValidateWafProtections(waf.DisabledProtections); err != nil {
+		return fmt.Errorf("wafPolicy.%w", err)
+	}
+	// The other settings are validated on their own and can't break the WAF.
+	if waf.Mode == "" || (len(waf.CustomDirectives) == 0 && len(waf.DisabledRuleIDs) == 0) {
+		return nil
+	}
+	config := waf.ToConfig()
+	err := wafcheck.Check(routeplan.CorazaDirectives(&config))
 	if err != nil {
 		return fmt.Errorf("wafPolicy: %w: %w", ErrInvalidWafDirectives, err)
 	}

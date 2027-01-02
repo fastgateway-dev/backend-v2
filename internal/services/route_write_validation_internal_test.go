@@ -597,6 +597,8 @@ func (f fakeStoredWafRepo) GetByRouteID(uuid.UUID) (*models.WafPolicy, error) {
 	return f.policy, f.err
 }
 
+func (f fakeStoredWafRepo) DeleteByRouteID(uuid.UUID) error { return f.err }
+
 func TestRouteWrite_WAFVMSharingGated(t *testing.T) {
 	projectID, routeID := uuid.New(), uuid.New()
 	off := fakeGateCaps{projectID: projectID}

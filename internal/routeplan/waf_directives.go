@@ -3,6 +3,7 @@ package routeplan
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/fastgateway-dev/backend-v2/internal/models"
@@ -12,6 +13,21 @@ import (
 type CorazaDirectivesConfig struct {
 	DirectivesMap     map[string][]string `json:"directives_map"`
 	DefaultDirectives string              `json:"default_directives"`
+}
+
+// wafBodyDirectives make the WAF read the first 16 KB of a request body and
+// leave the rest unchecked. Coraza only parses XML and JSON when a rule asks for
+// it. A longer limit needs more CPU per request, and more than
+// WafRequestBufferLimit would make Envoy answer large uploads with a 413.
+var wafBodyDirectives = []string{
+	`SecRequestBodyAccess On`,
+	`SecRequestBodyLimit 16384`,
+	`SecRequestBodyLimitAction ProcessPartial`,
+	`SecRule REQUEST_HEADERS:Content-Type "@rx ^[^a-z]*(?:application(?:/soap\+|/)|text/)xml" "id:890001,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=XML"`,
+	`SecRule REQUEST_HEADERS:Content-Type "@rx ^[^a-z]*application/(?:[^\s;,]*[+])?json" "id:890002,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=JSON"`,
+	// The cut can land inside a character or its %XX code. Don't let the CRS
+	// encoding rules count that against the request.
+	`SecRule INBOUND_DATA_ERROR "@eq 1" "id:890003,phase:2,t:none,pass,nolog,ctl:ruleRemoveById=920240,ctl:ruleRemoveById=920250"`,
 }
 
 // CorazaDirectives lists the directives that a WAF runs with, in order.
@@ -25,7 +41,12 @@ func CorazaDirectives(config *models.WafPolicyConfig) []string {
 		directives = append(directives, "SecRuleEngine DetectionOnly")
 	}
 
-	// 2. Paranoia level (default 1)
+	// 2. Request body checks
+	if config.InspectsRequestBody() {
+		directives = append(directives, wafBodyDirectives...)
+	}
+
+	// 3. Paranoia level (default 1)
 	paranoiaLevel := 1
 	if config.ParanoiaLevel != nil {
 		paranoiaLevel = *config.ParanoiaLevel
@@ -35,7 +56,7 @@ func CorazaDirectives(config *models.WafPolicyConfig) []string {
 		paranoiaLevel,
 	))
 
-	// 3. Anomaly threshold (default 5)
+	// 4. Anomaly threshold (default 5)
 	anomalyThreshold := 5
 	if config.AnomalyThreshold != nil {
 		anomalyThreshold = *config.AnomalyThreshold
@@ -45,21 +66,28 @@ func CorazaDirectives(config *models.WafPolicyConfig) []string {
 		anomalyThreshold,
 	))
 
-	// 4. OWASP CRS rulesets
+	// 5. OWASP CRS rulesets, without the protections that are off
 	for _, ruleset := range config.Rulesets {
 		if ruleset == "owasp-crs" {
 			directives = append(directives, "Include @crs-setup-conf")
 			directives = append(directives, "Include @owasp_crs/*.conf")
+			for _, protection := range models.WafProtections {
+				if slices.Contains(config.DisabledProtections, protection.Name) {
+					for _, ids := range protection.RuleRanges {
+						directives = append(directives, "SecRuleRemoveById "+ids)
+					}
+				}
+			}
 			break
 		}
 	}
 
-	// 5. Disabled rule IDs
+	// 6. Disabled rule IDs
 	for _, ruleID := range config.DisabledRuleIDs {
 		directives = append(directives, fmt.Sprintf("SecRuleRemoveById %d", ruleID))
 	}
 
-	// 6. Custom directives (trimmed, non-empty only)
+	// 7. Custom directives (trimmed, non-empty only)
 	for _, directive := range config.CustomDirectives {
 		trimmed := strings.TrimSpace(directive)
 		if trimmed != "" {

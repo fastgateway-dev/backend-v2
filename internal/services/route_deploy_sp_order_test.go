@@ -78,7 +78,7 @@ func newSPOrderEnv(t *testing.T, action models.ApprovalAction, protocol models.R
 	} else {
 		secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	}
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -87,6 +87,7 @@ func newSPOrderEnv(t *testing.T, action models.ApprovalAction, protocol models.R
 
 	ns := domain.Namespace
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, ns, route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, ns, route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, ns, mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, ns, routeID.String(), mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil).Maybe()
@@ -242,7 +243,7 @@ func newPerClientEnv(t *testing.T) (*spOrderEnv, uuid.UUID) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -260,6 +261,7 @@ func newPerClientEnv(t *testing.T) (*spOrderEnv, uuid.UUID) {
 	k8sMock.On("CreateAPIKeySecret", mock.Anything, projectID, clientID, "secret-key").Return(nil).Maybe()
 	k8sMock.On("GetAPIKeySecretName", clientID).Return("fastgateway-apikey-" + clientID.String()[:8]).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, ns, mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, ns, mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, ns, mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, ns, routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil).Maybe()

@@ -65,10 +65,8 @@ func GenerateAPIKeyEnvoyExtensionPolicyYAML(route *models.Route, domain *models.
 //   - EnvoyExtensionPolicyInput{Lua, Wasm, ExtProc} maps field-for-field onto
 //     models.EnvoyExtensionPolicyConfig{Lua, Wasm, ExtProc} -- same field names,
 //     same pointer types, nothing to translate.
-//   - WafPolicyInput{Mode, Rulesets, AnomalyThreshold, ParanoiaLevel,
-//     DisabledRuleIDs, CustomDirectives, VMSharingScope, FailStrategy} maps field-for-field onto
-//     models.WafPolicyConfig, which declares exactly those eight fields and no
-//     others.
+//   - WafPolicyInput.ToConfig is a Go conversion, so the compiler checks that
+//     models.WafPolicyConfig has exactly the same fields.
 //   - The builder reads only policy.Config and wafPolicy.Config (never the
 //     model's ID/RouteID/DomainID/ProjectID/CreatedAt/UpdatedAt/relationship
 //     fields), so leaving those zero-valued on the converted models drops
@@ -95,18 +93,7 @@ func GenerateEnvoyExtensionPolicyYAMLWithWaf(route *models.Route, domain *models
 
 	var wafPolicy *models.WafPolicy
 	if wafInput != nil {
-		wafPolicy = &models.WafPolicy{
-			Config: models.WafPolicyConfig{
-				Mode:             wafInput.Mode,
-				Rulesets:         wafInput.Rulesets,
-				AnomalyThreshold: wafInput.AnomalyThreshold,
-				ParanoiaLevel:    wafInput.ParanoiaLevel,
-				DisabledRuleIDs:  wafInput.DisabledRuleIDs,
-				CustomDirectives: wafInput.CustomDirectives,
-				VMSharingScope:   wafInput.VMSharingScope,
-				FailStrategy:     wafInput.FailStrategy,
-			},
-		}
+		wafPolicy = &models.WafPolicy{Config: wafInput.ToConfig()}
 	}
 
 	config := BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, waf)

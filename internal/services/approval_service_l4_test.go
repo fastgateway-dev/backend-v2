@@ -37,13 +37,14 @@ func newL4ApprovalFixture(t *testing.T) *l4ApprovalFixture {
 			K8sGatewayName: "str-test-stream", K8sGatewayClass: "shared-envoy-clusterip"},
 	}
 	f.svc = services.NewApprovalService(services.ApprovalServiceDeps{
-		ApprovalRepo: f.approvalRepo,
-		PolicyRepo:   new(mocks.MockApprovalPolicyRepository),
-		RouteRepo:    f.routeRepo,
-		DomainRepo:   new(mocks.MockDomainRepository), // bare: an L4 diff must never read a domain
-		Approvals:    newApprovalEngine(f.approvalRepo, nil, nil, f.routeRepo),
-		Streams:      f.streams,
-		L4Manifests:  renderer,
+		ApprovalRepo:             f.approvalRepo,
+		PolicyRepo:               new(mocks.MockApprovalPolicyRepository),
+		RouteRepo:                f.routeRepo,
+		DomainRepo:               new(mocks.MockDomainRepository), // bare: an L4 diff must never read a domain
+		BackendTrafficPolicyRepo: new(mocks.MockBackendTrafficPolicyRepository),
+		Approvals:                newApprovalEngine(f.approvalRepo, nil, nil, f.routeRepo),
+		Streams:                  f.streams,
+		L4Manifests:              renderer,
 	})
 	f.streams.On("GetByID", f.stream.ID).Return(f.stream, nil).Maybe()
 	return f
@@ -192,7 +193,7 @@ func TestApprovalService_ListByProjectID_EnrichesStream(t *testing.T) {
 	svc := services.NewApprovalService(services.ApprovalServiceDeps{
 		ApprovalRepo: f.approvalRepo, PolicyRepo: new(mocks.MockApprovalPolicyRepository), RouteRepo: f.routeRepo,
 		DomainRepo: domainRepoWithHost(domainID, "api.example.com"), Approvals: newApprovalEngine(f.approvalRepo, nil, nil, f.routeRepo),
-		Streams: f.streams, L4Manifests: new(mocks.MockL4ManifestRenderer),
+		Streams: f.streams, L4Manifests: new(mocks.MockL4ManifestRenderer), BackendTrafficPolicyRepo: new(mocks.MockBackendTrafficPolicyRepository),
 	})
 	got, _, err := svc.ListByProjectID(projectID, 1, 20, "", "")
 	require.NoError(t, err)

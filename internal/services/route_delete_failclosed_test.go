@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // The approved-delete path of Deploy. Deleting the route row is what forgets
@@ -31,8 +32,8 @@ type routeDeleteEnv struct {
 }
 
 // newRouteDeleteEnv wires an approved delete of an HTTP route with a
-// SecurityPolicy row and no attachments, BTP, EEP or WAF. Cluster calls are
-// left to each test.
+// SecurityPolicy row and no attachments, BTP, EEP or WAF. Other cluster calls
+// are left to each test.
 func newRouteDeleteEnv(t *testing.T) *routeDeleteEnv {
 	t.Helper()
 	svc, routeRepo, approvalRepo, _, domainRepo, _, secRepo, btpRepo, eepRepo, wafRepo, caRepo, _, k8sMock := newTestRouteServiceWithK8s()
@@ -52,10 +53,16 @@ func newRouteDeleteEnv(t *testing.T) *routeDeleteEnv {
 	sp := &models.SecurityPolicy{ID: uuid.New(), RouteID: routeID}
 	secRepo.On("GetByRouteID", routeID).Return(sp, nil).Maybe()
 	secRepo.On("Delete", sp.ID).Return(nil).Maybe()
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found")).Maybe()
-	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found")).Maybe()
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found")).Maybe()
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound).Maybe()
+	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound).Maybe()
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound).Maybe()
 	caRepo.On("ListByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil).Maybe()
+
+	// Always deleted: a policy that only holds the WAF's request buffer has no row.
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, domain.Namespace, kubernetes.BackendTrafficPolicyName(route.K8sRouteName)).Return(nil).Maybe()
+	// Always deleted too: a WAF whose removal was not deployed has no row.
+	k8sMock.On("DeleteBackend", mock.Anything, projectID, domain.Namespace, kubernetes.GenerateExtProcBackendName(routeID.String())).Return(nil).Maybe()
+	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, domain.Namespace, kubernetes.EnvoyExtensionPolicyName(route.K8sRouteName)).Return(nil).Maybe()
 
 	return &routeDeleteEnv{
 		svc: svc, routeRepo: routeRepo, approvalRepo: approvalRepo, secRepo: secRepo,

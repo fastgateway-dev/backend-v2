@@ -55,6 +55,36 @@ WafPolicyConfig:
         keeps what it has. A stored policy without this field is FailClosed. It
         does not cover an invalid custom directive: Envoy then rejects the
         update of the whole listener, whatever is set here.
+    disabledProtections:
+      type: array
+      items:
+        type: string
+        enum:
+          - sql-injection
+          - xss
+          - command-injection
+          - file-access
+          - scanners
+          - malformed-requests
+          - session-fixation
+          - php
+          - java
+          - other-languages
+      description: >-
+        Groups of OWASP CRS rules to turn off. All of them are on when this is
+        empty. It has no effect without the owasp-crs ruleset.
+    inspectRequestBody:
+      type: boolean
+      description: >-
+        Whether the WAF checks request bodies, such as forms and JSON. It checks
+        the first 16 KB and does not see an attack after that. Two-way streaming
+        over HTTP hangs with it, so turn it off on such routes. It raises the
+        request buffer of the route to 1 MiB, unless the route or its domain sets
+        a requestBuffer. If a domain's requestBuffer is removed later, deploy
+        its WAF routes again, or larger uploads fail with a 413. Setting true requires Envoy Gateway 1.10 or later and an
+        HTTP route. When left out, a new WAF policy gets true where that is
+        possible, and an existing one keeps what it has. A stored policy without
+        this field does not check bodies.
 
 WafPolicy:
   type: object

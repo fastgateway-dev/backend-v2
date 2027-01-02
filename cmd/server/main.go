@@ -249,15 +249,16 @@ func main() {
 		Capabilities:             capabilityService,
 	})
 	approvalService := services.NewApprovalService(services.ApprovalServiceDeps{
-		ApprovalRepo: approvalRepo,
-		PolicyRepo:   approvalPolicyRepo,
-		RouteRepo:    routeRepo,
-		DomainRepo:   domainRepo,
-		WafConfig:    wafConfig,
-		Capabilities: capabilityService,
-		Approvals:    approvalEngine,
-		Streams:      streamRepo,
-		L4Manifests:  routeService,
+		ApprovalRepo:             approvalRepo,
+		PolicyRepo:               approvalPolicyRepo,
+		RouteRepo:                routeRepo,
+		DomainRepo:               domainRepo,
+		BackendTrafficPolicyRepo: backendTrafficPolicyRepo,
+		WafConfig:                wafConfig,
+		Capabilities:             capabilityService,
+		Approvals:                approvalEngine,
+		Streams:                  streamRepo,
+		L4Manifests:              routeService,
 	})
 	auditService := services.NewAuditService(auditLogRepo)
 	clientService := clients.NewClientService(clients.ClientServiceDeps{

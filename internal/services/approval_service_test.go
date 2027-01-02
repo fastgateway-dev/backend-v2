@@ -64,6 +64,8 @@ func newApprovalEngine(
 
 	policyRepo := new(mocks.MockApprovalPolicyRepository)
 	k8s := new(mocks.MockKubernetesService)
+	wafRepo := new(mocks.MockWafPolicyRepository)
+	wafRepo.On("DeleteByRouteID", mock.Anything).Return(nil).Maybe() // an approved update without a WAF
 
 	engine := approvalpkg.New(approvalRepo, stageReviewRepo, policyRepo, teamRepo, projectRepo)
 	// RouteService is the route completer (approval.Completer +
@@ -80,7 +82,7 @@ func newApprovalEngine(
 		SecurityPolicyRepo:       new(mocks.MockSecurityPolicyRepository),
 		BackendTrafficPolicyRepo: new(mocks.MockBackendTrafficPolicyRepository),
 		EnvoyExtensionPolicyRepo: new(mocks.MockEnvoyExtensionPolicyRepository),
-		WafPolicyRepo:            new(mocks.MockWafPolicyRepository),
+		WafPolicyRepo:            wafRepo,
 		ClientAttachmentRepo:     new(mocks.MockClientAttachmentRepository),
 		ClientIPRepo:             new(mocks.MockClientIPRepository),
 		ClientHeaderRepo:         new(mocks.MockClientHeaderRepository),
@@ -171,12 +173,13 @@ func newTestApprovalServiceWithEngine(
 		domainRepo = new(mocks.MockDomainRepository)
 	}
 	return services.NewApprovalService(services.ApprovalServiceDeps{
-		ApprovalRepo: approvalRepo,
-		PolicyRepo:   policyRepo,
-		RouteRepo:    routeRepo,
-		DomainRepo:   domainRepo,
-		WafConfig:    wafConfig,
-		Approvals:    engine,
+		ApprovalRepo:             approvalRepo,
+		PolicyRepo:               policyRepo,
+		RouteRepo:                routeRepo,
+		DomainRepo:               domainRepo,
+		BackendTrafficPolicyRepo: new(mocks.MockBackendTrafficPolicyRepository),
+		WafConfig:                wafConfig,
+		Approvals:                engine,
 		// Bare mocks: a test that reaches an L4 lookup or render without
 		// saying so fails on the unexpected call. The L4 tests build their
 		// own service (newL4ApprovalFixture).
@@ -1348,13 +1351,14 @@ func TestApprovalService_UpdateAIReview_Error(t *testing.T) {
 
 func fullApprovalServiceDeps() services.ApprovalServiceDeps {
 	return services.ApprovalServiceDeps{
-		ApprovalRepo: new(mocks.MockUnifiedApprovalRepository),
-		PolicyRepo:   new(mocks.MockApprovalPolicyRepository),
-		RouteRepo:    new(mocks.MockRouteRepository),
-		DomainRepo:   new(mocks.MockDomainRepository),
-		Approvals:    newApprovalEngine(nil, nil, nil, nil),
-		Streams:      new(mocks.MockApprovalStreamReader),
-		L4Manifests:  new(mocks.MockL4ManifestRenderer),
+		ApprovalRepo:             new(mocks.MockUnifiedApprovalRepository),
+		PolicyRepo:               new(mocks.MockApprovalPolicyRepository),
+		RouteRepo:                new(mocks.MockRouteRepository),
+		DomainRepo:               new(mocks.MockDomainRepository),
+		BackendTrafficPolicyRepo: new(mocks.MockBackendTrafficPolicyRepository),
+		Approvals:                newApprovalEngine(nil, nil, nil, nil),
+		Streams:                  new(mocks.MockApprovalStreamReader),
+		L4Manifests:              new(mocks.MockL4ManifestRenderer),
 	}
 }
 
@@ -1362,13 +1366,14 @@ func TestNewApprovalService_RequiresEveryDependency(t *testing.T) {
 	require.NotPanics(t, func() { services.NewApprovalService(fullApprovalServiceDeps()) })
 
 	cases := map[string]func(*services.ApprovalServiceDeps){
-		"ApprovalRepo": func(d *services.ApprovalServiceDeps) { d.ApprovalRepo = nil },
-		"PolicyRepo":   func(d *services.ApprovalServiceDeps) { d.PolicyRepo = nil },
-		"RouteRepo":    func(d *services.ApprovalServiceDeps) { d.RouteRepo = nil },
-		"DomainRepo":   func(d *services.ApprovalServiceDeps) { d.DomainRepo = nil },
-		"Approvals":    func(d *services.ApprovalServiceDeps) { d.Approvals = nil },
-		"Streams":      func(d *services.ApprovalServiceDeps) { d.Streams = nil },
-		"L4Manifests":  func(d *services.ApprovalServiceDeps) { d.L4Manifests = nil },
+		"ApprovalRepo":             func(d *services.ApprovalServiceDeps) { d.ApprovalRepo = nil },
+		"PolicyRepo":               func(d *services.ApprovalServiceDeps) { d.PolicyRepo = nil },
+		"RouteRepo":                func(d *services.ApprovalServiceDeps) { d.RouteRepo = nil },
+		"DomainRepo":               func(d *services.ApprovalServiceDeps) { d.DomainRepo = nil },
+		"BackendTrafficPolicyRepo": func(d *services.ApprovalServiceDeps) { d.BackendTrafficPolicyRepo = nil },
+		"Approvals":                func(d *services.ApprovalServiceDeps) { d.Approvals = nil },
+		"Streams":                  func(d *services.ApprovalServiceDeps) { d.Streams = nil },
+		"L4Manifests":              func(d *services.ApprovalServiceDeps) { d.L4Manifests = nil },
 	}
 	for name, breakIt := range cases {
 		t.Run("nil "+name, func(t *testing.T) {

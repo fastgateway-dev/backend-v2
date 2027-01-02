@@ -1032,7 +1032,7 @@ func TestRouteService_Update_WithSecurityPolicy(t *testing.T) {
 
 	// Previous config capture mocks
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	// Upsert the new security policy
@@ -1165,7 +1165,7 @@ func TestRouteService_GetBackendTrafficPolicy_NotFound(t *testing.T) {
 	svc, _, _, _, _, _, _, btpRepo, _, _, _, _ := newTestRouteServiceFull()
 
 	routeID := uuid.New()
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
 	result, err := svc.GetBackendTrafficPolicy(routeID)
 
@@ -1308,7 +1308,7 @@ func TestRouteService_GenerateYAMLs_Success(t *testing.T) {
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	// Client attachment calls for IP authorization / API key / JWT / mTLS
@@ -1384,7 +1384,7 @@ func TestRouteService_GenerateYAMLs_APIKeyDecodeFailurePropagatesError(t *testin
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 
@@ -1459,7 +1459,7 @@ func TestRouteService_GenerateYAMLs_WithSecurityPolicy(t *testing.T) {
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(secPolicy, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -1686,7 +1686,7 @@ func TestRouteService_PreviewUpdate_Success(t *testing.T) {
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	// collectClientIPCIDRs calls
@@ -1789,7 +1789,7 @@ func TestRouteService_PreviewDelete_Success(t *testing.T) {
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 
@@ -2208,7 +2208,7 @@ func TestRouteService_Update_WithBackendTrafficPolicy(t *testing.T) {
 	approvalRepo.On("Create", mock.AnythingOfType("*models.Approval")).Return(nil)
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	secRepo.On("DeleteByRouteID", routeID).Return(nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	btpRepo.On("Upsert", mock.AnythingOfType("*models.BackendTrafficPolicy")).Return(nil)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	eepRepo.On("DeleteByRouteID", routeID).Return(nil)
@@ -2337,7 +2337,7 @@ func TestRouteService_Delete_WithPolicies(t *testing.T) {
 		RouteID: routeID,
 		Config:  models.SecurityPolicyConfig{CORS: &models.CORSConfig{AllowOrigins: []string{"*"}}},
 	}, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 
@@ -2869,7 +2869,7 @@ func TestRouteService_PreviewUpdate_WithSecurityPolicyChanges(t *testing.T) {
 		RouteID: routeID,
 		Config:  models.SecurityPolicyConfig{CORS: &models.CORSConfig{AllowOrigins: []string{"*"}}},
 	}, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -4075,7 +4075,7 @@ func TestRouteService_PreviewUpdate_WithBTPChanges(t *testing.T) {
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -4266,7 +4266,7 @@ func TestRouteService_GenerateYAMLs_WithCORS(t *testing.T) {
 	routeRepo.On("GetByID", routeID).Return(route, nil)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 	secRepo.On("GetByRouteID", routeID).Return(secPolicy, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -5502,7 +5502,7 @@ func TestRouteService_GetBackendTrafficPolicy_WithRepo_NotFound(t *testing.T) {
 	svc, _, _, _, _, _, _, btpRepo, _, _, _, _ := newTestRouteServiceFull()
 
 	routeID := uuid.New()
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
 	result, err := svc.GetBackendTrafficPolicy(routeID)
 
@@ -5811,7 +5811,7 @@ func setupDeployMocksForCreate(
 
 	// Policy repos return nothing (no policies)
 	secRepo.On("GetByRouteID", route.ID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", route.ID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", route.ID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", route.ID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", route.ID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -5824,6 +5824,8 @@ func setupDeployMocksForCreate(
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, domain.ProjectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	// K8s calls for EEP delete (no EEP to deploy)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, domain.ProjectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	// K8s calls for BTP delete (no BTP to deploy)
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, domain.ProjectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, domain.ProjectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	// K8s calls for ext-auth backend cleanup (legacy cleanup in deployGeneralSecurityPolicy)
 	k8sMock.On("DeleteBackend", mock.Anything, domain.ProjectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
@@ -5909,7 +5911,7 @@ func TestRouteService_Deploy_UpdateHTTPRoute_Success(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -5919,6 +5921,7 @@ func TestRouteService_Deploy_UpdateHTTPRoute_Success(t *testing.T) {
 	k8sMock.On("UpdateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String(), mock.Anything).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -6006,7 +6009,7 @@ func TestRouteService_Deploy_WithSecurityPolicy_General(t *testing.T) {
 		},
 	}
 	secRepo.On("GetByRouteID", routeID).Return(sp, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6016,6 +6019,7 @@ func TestRouteService_Deploy_WithSecurityPolicy_General(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -6066,6 +6070,7 @@ func TestRouteService_Deploy_WithBackendTrafficPolicy(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("UpdateBackendTrafficPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.BackendTrafficPolicyConfig")).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -6104,7 +6109,7 @@ func TestRouteService_Deploy_WithDirectResponse(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6116,6 +6121,7 @@ func TestRouteService_Deploy_WithDirectResponse(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -6152,7 +6158,7 @@ func TestRouteService_Deploy_WithExternalBackend(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6163,6 +6169,7 @@ func TestRouteService_Deploy_WithExternalBackend(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -6192,7 +6199,7 @@ func TestRouteService_Deploy_PendingDeploy_NoApproval(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6202,6 +6209,7 @@ func TestRouteService_Deploy_PendingDeploy_NoApproval(t *testing.T) {
 	k8sMock.On("UpdateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String(), mock.Anything).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -6228,9 +6236,9 @@ func TestRouteService_Deploy_CreateHTTPRoute_K8sError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -6285,7 +6293,7 @@ func TestRouteService_Deploy_DeleteHTTPRoute_Success(t *testing.T) {
 	eepRepo.On("GetByRouteID", routeID).Return(eep, nil)
 	eepRepo.On("Delete", eep.ID).Return(nil)
 
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
 	// Client attachment: no clients (triggers label-based fallback cleanup)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6337,9 +6345,9 @@ func TestRouteService_Deploy_DeleteHTTPRoute_WithAttachmentApprovals(t *testing.
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
 	// No active/approved attachments (triggers label-based fallback)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6353,6 +6361,7 @@ func TestRouteService_Deploy_DeleteHTTPRoute_WithAttachmentApprovals(t *testing.
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil)
 	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteHTTPRoute", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName).Return(nil)
 	k8sMock.On("DeleteBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String()).Return(nil)
@@ -6391,9 +6400,9 @@ func TestRouteService_Deploy_DeleteGRPCRoute_Success(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6445,9 +6454,9 @@ func TestRouteService_Deploy_Delete_WithDirectResponse(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6491,9 +6500,9 @@ func TestRouteService_Deploy_Delete_HTTPRouteDeleteError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -6537,7 +6546,7 @@ func TestRouteService_Delete_WithK8s_Success(t *testing.T) {
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
 
@@ -6696,7 +6705,7 @@ func TestRouteService_Deploy_UpdateGRPCRoute_Success(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6706,6 +6715,7 @@ func TestRouteService_Deploy_UpdateGRPCRoute_Success(t *testing.T) {
 	k8sMock.On("UpdateGRPCRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.GRPCRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String(), mock.Anything).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -6741,9 +6751,9 @@ func TestRouteService_Deploy_DeployBackends_Error(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -6777,9 +6787,9 @@ func TestRouteService_Deploy_SecurityPolicyDeploy_Error(t *testing.T) {
 			CORS: &models.CORSConfig{AllowOrigins: []string{"*"}},
 		},
 	}, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -6808,8 +6818,8 @@ func TestRouteService_Deploy_BackendTrafficPolicy_Error(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -6823,6 +6833,7 @@ func TestRouteService_Deploy_BackendTrafficPolicy_Error(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
 	k8sMock.On("UpdateBackendTrafficPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.BackendTrafficPolicyConfig")).Return(errors.New("BTP apply failed"))
 
 	result, err := svc.Deploy(routeID, uuid.New())
@@ -6857,9 +6868,9 @@ func TestRouteService_Deploy_DirectResponse_Error(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -6887,7 +6898,7 @@ func TestRouteService_Deploy_EnvoyExtensionPolicy_Error(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6937,7 +6948,7 @@ func TestRouteService_Deploy_Update_WithDirectResponseAndBackends(t *testing.T) 
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6949,6 +6960,7 @@ func TestRouteService_Deploy_Update_WithDirectResponseAndBackends(t *testing.T) 
 	k8sMock.On("UpdateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String(), mock.Anything).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -6985,7 +6997,7 @@ func TestRouteService_Deploy_Update_WithExternalBackends(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -6997,6 +7009,7 @@ func TestRouteService_Deploy_Update_WithExternalBackends(t *testing.T) {
 	k8sMock.On("UpdateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -7046,6 +7059,7 @@ func TestRouteService_Deploy_Update_WithSecurityPolicyAndBTP(t *testing.T) {
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("UpdateBackendTrafficPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.BackendTrafficPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String(), mock.Anything).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7075,7 +7089,7 @@ func TestRouteService_Deploy_Update_WithEnvoyExtensionPolicy(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -7092,6 +7106,7 @@ func TestRouteService_Deploy_Update_WithEnvoyExtensionPolicy(t *testing.T) {
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String(), mock.Anything).Return(nil)
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil)
 	k8sMock.On("UpdateEnvoyExtensionPolicy", mock.Anything, projectID, mock.Anything).Return(nil)
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -7126,9 +7141,9 @@ func TestRouteService_Deploy_Update_DeployBackendsError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7166,9 +7181,9 @@ func TestRouteService_Deploy_Update_DirectResponseError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7197,9 +7212,9 @@ func TestRouteService_Deploy_Update_UpdateHTTPRouteError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7234,9 +7249,9 @@ func TestRouteService_Deploy_Update_UpdateGRPCRouteError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7271,9 +7286,9 @@ func TestRouteService_Deploy_Update_SecurityPolicyError(t *testing.T) {
 			CORS: &models.CORSConfig{AllowOrigins: []string{"*"}},
 		},
 	}, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7303,8 +7318,8 @@ func TestRouteService_Deploy_Update_BackendTrafficPolicyError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7319,6 +7334,7 @@ func TestRouteService_Deploy_Update_BackendTrafficPolicyError(t *testing.T) {
 	k8sMock.On("UpdateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
 	k8sMock.On("UpdateBackendTrafficPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.BackendTrafficPolicyConfig")).Return(errors.New("BTP update failed"))
 
 	result, err := svc.Deploy(routeID, uuid.New())
@@ -7343,7 +7359,7 @@ func TestRouteService_Deploy_Update_EnvoyExtensionPolicyError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -7410,9 +7426,9 @@ func TestRouteService_Deploy_Delete_GRPCRouteError(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 
@@ -7452,9 +7468,9 @@ func TestRouteService_Deploy_Delete_WithExternalBackends(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
-	wafRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListApprovedByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
 	caRepo.On("ListByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -7462,6 +7478,7 @@ func TestRouteService_Deploy_Delete_WithExternalBackends(t *testing.T) {
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil)
 	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
+	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteHTTPRoute", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName).Return(nil)
 	k8sMock.On("DeleteBackendsByRoute", mock.Anything, projectID, "fastgateway-system", routeID.String()).Return(nil)
@@ -7503,7 +7520,7 @@ func TestRouteService_Deploy_ClientMode_Deny_NoClients(t *testing.T) {
 
 	// No security policy in DB
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7517,6 +7534,7 @@ func TestRouteService_Deploy_ClientMode_Deny_NoClients(t *testing.T) {
 	// No CORS, no authorization → should delete security policy
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7549,7 +7567,7 @@ func TestRouteService_Deploy_ClientMode_Deny_WithClients(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7570,6 +7588,7 @@ func TestRouteService_Deploy_ClientMode_Deny_WithClients(t *testing.T) {
 	// Should create deny-all SecurityPolicy
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7602,7 +7621,7 @@ func TestRouteService_Deploy_ClientMode_Deny_WithIPClients(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7629,6 +7648,7 @@ func TestRouteService_Deploy_ClientMode_Deny_WithIPClients(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7662,7 +7682,7 @@ func TestRouteService_Deploy_ClientMode_RequireIPAllowlist(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7687,6 +7707,7 @@ func TestRouteService_Deploy_ClientMode_RequireIPAllowlist(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7719,7 +7740,7 @@ func TestRouteService_Deploy_ClientMode_AllowAll_WithPerClientAuth(t *testing.T)
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7741,6 +7762,7 @@ func TestRouteService_Deploy_ClientMode_AllowAll_WithPerClientAuth(t *testing.T)
 	// hasPerClientAuth=true, authConfig=nil → deny-all
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7773,7 +7795,7 @@ func TestRouteService_Deploy_ClientMode_AllowAll_NoPerClientAuth(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7799,6 +7821,7 @@ func TestRouteService_Deploy_ClientMode_AllowAll_NoPerClientAuth(t *testing.T) {
 	// IP-only client → authConfig has IP rules; no per-client auth → allow_all doesn't override
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7843,7 +7866,7 @@ func TestRouteService_Deploy_ClientMode_WithCORS(t *testing.T) {
 		},
 	}
 	secRepo.On("GetByRouteID", routeID).Return(sp, nil)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 
@@ -7856,6 +7879,7 @@ func TestRouteService_Deploy_ClientMode_WithCORS(t *testing.T) {
 	// CORS present → should UpdateSecurityPolicy (even though no authorization)
 	k8sMock.On("UpdateSecurityPolicy", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.SecurityPolicyConfig")).Return(nil)
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	k8sMock.On("DeleteStaleAPIKeyResources", mock.Anything, projectID, "fastgateway-system", routeID.String(), route.K8sRouteName, mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
@@ -7898,7 +7922,7 @@ func TestRouteService_Deploy_WithFailoverBackends(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -7915,6 +7939,7 @@ func TestRouteService_Deploy_WithFailoverBackends(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -7976,7 +8001,7 @@ func TestRouteService_Deploy_WithExternalBackend_TLS(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -7991,6 +8016,7 @@ func TestRouteService_Deploy_WithExternalBackend_TLS(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -8051,7 +8077,7 @@ func TestRouteService_Deploy_WithExternalBackend_TLS_MTLS(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -8066,6 +8092,7 @@ func TestRouteService_Deploy_WithExternalBackend_TLS_MTLS(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 
@@ -8118,7 +8145,7 @@ func TestRouteService_Deploy_WithFailover_EmptyNamespace(t *testing.T) {
 	domainRepo.On("GetByID", domainID).Return(domain, nil)
 
 	secRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
-	btpRepo.On("GetByRouteID", routeID).Return(nil, errors.New("not found"))
+	btpRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	eepRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	wafRepo.On("GetByRouteID", routeID).Return(nil, gorm.ErrRecordNotFound)
 	caRepo.On("ListActiveByRouteID", routeID).Return([]models.ClientRouteAttachment{}, nil)
@@ -8134,6 +8161,7 @@ func TestRouteService_Deploy_WithFailover_EmptyNamespace(t *testing.T) {
 	k8sMock.On("CreateHTTPRoute", mock.Anything, projectID, mock.AnythingOfType("*kubernetes.HTTPRouteConfig")).Return(nil)
 	k8sMock.On("DeleteSecurityPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-security").Return(nil).Maybe()
 	k8sMock.On("DeleteEnvoyExtensionPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-eep").Return(nil).Maybe()
+	k8sMock.On("DeleteBackendTrafficPolicy", mock.Anything, projectID, "fastgateway-system", route.K8sRouteName+"-btp").Return(nil).Maybe()
 	k8sMock.On("DeleteBackend", mock.Anything, projectID, "fastgateway-system", mock.Anything).Return(nil).Maybe()
 	routeRepo.On("Update", mock.Anything).Return(nil)
 

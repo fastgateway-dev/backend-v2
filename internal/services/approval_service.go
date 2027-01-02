@@ -22,6 +22,9 @@ type ApprovalService struct {
 	wafConfig    routeplan.WAFConfig
 	capabilities l4VersionResolver
 
+	// backendTrafficPolicyRepo reads the domain's policy for GetDiff.
+	backendTrafficPolicyRepo repository.BackendTrafficPolicyRepositoryInterface
+
 	// streams resolves an L4 route's Stream; l4Manifests renders its
 	// TCPRoute/UDPRoute and BackendTrafficPolicy. Both are required.
 	streams     ApprovalStreamReader
@@ -36,8 +39,8 @@ type ApprovalService struct {
 // ApprovalServiceDeps carries everything ApprovalService needs. Every field
 // is required.
 //
-// Phase 2E Task 7 deleted six of them -- K8sService, TeamRepo, ProjectRepo,
-// SecurityPolicyRepo, BackendTrafficPolicyRepo and StageReviewRepo. Each was
+// Phase 2E Task 7 deleted five of them -- K8sService, TeamRepo, ProjectRepo,
+// SecurityPolicyRepo and StageReviewRepo. Each was
 // stored in a field that nothing in this file ever read (K8sService held a
 // full 58-method Kubernetes interface and called none of it). A dead field
 // the constructor *requires* is worse than the setter it replaced: main.go
@@ -50,6 +53,10 @@ type ApprovalServiceDeps struct {
 	DomainRepo   repository.DomainRepositoryInterface
 	WafConfig    routeplan.WAFConfig
 	Capabilities l4VersionResolver
+
+	// BackendTrafficPolicyRepo reads the domain's policy: GetDiff needs it to
+	// show the request buffer of a route whose WAF reads bodies.
+	BackendTrafficPolicyRepo repository.BackendTrafficPolicyRepositoryInterface
 
 	// Approvals owns approval planning and traversal. The engine calls back
 	// into the entity services as Completers, so main.go builds the engine
@@ -99,6 +106,9 @@ func NewApprovalService(deps ApprovalServiceDeps) *ApprovalService {
 	if deps.DomainRepo == nil {
 		missing = append(missing, "DomainRepo")
 	}
+	if deps.BackendTrafficPolicyRepo == nil {
+		missing = append(missing, "BackendTrafficPolicyRepo")
+	}
 	if deps.Approvals == nil {
 		missing = append(missing, "Approvals")
 	}
@@ -122,6 +132,8 @@ func NewApprovalService(deps ApprovalServiceDeps) *ApprovalService {
 		engine:       deps.Approvals,
 		streams:      deps.Streams,
 		l4Manifests:  deps.L4Manifests,
+
+		backendTrafficPolicyRepo: deps.BackendTrafficPolicyRepo,
 	}
 }
 
@@ -364,18 +376,18 @@ func (s *ApprovalService) GetDiff(id uuid.UUID) (*ApprovalDiffResult, error) {
 		return routeplan.GenerateSecurityPolicyYAMLFromDB(tempRoute, domain, tempPolicy)
 	}
 
-	// Helper to generate BackendTrafficPolicy YAML from a config snapshot
-	generateBTPYaml := func(tempRoute *models.Route, btpConfig *models.BackendTrafficPolicyConfig) string {
-		if btpConfig == nil || btpConfig.IsEmpty() {
-			return ""
+	// Helper to generate BackendTrafficPolicy YAML from config snapshots (traffic
+	// policy + what the WAF needs)
+	generateBTPYaml := func(tempRoute *models.Route, btpConfig *models.BackendTrafficPolicyConfig, wafConfig *models.WafPolicyConfig) (string, error) {
+		var policy *models.BackendTrafficPolicy
+		if btpConfig != nil {
+			policy = &models.BackendTrafficPolicy{Config: *btpConfig}
 		}
-		routeID := tempRoute.ID
-		tempPolicy := &models.BackendTrafficPolicy{
-			RouteID:   &routeID,
-			ProjectID: domain.ProjectID,
-			Config:    *btpConfig,
+		domainBTP, err := domainBufferSettings(s.backendTrafficPolicyRepo, domain.ID, wafConfig)
+		if err != nil {
+			return "", err
 		}
-		return routeplan.GenerateBackendTrafficPolicyYAMLFromDB(tempRoute, domain, tempPolicy)
+		return routeplan.GenerateRouteTrafficPolicyYAML(tempRoute, domain, policy, wafConfig, domainBTP), nil
 	}
 
 	// Helper to generate EnvoyExtensionPolicy YAML from config snapshots (extensions + WAF)
@@ -429,7 +441,9 @@ func (s *ApprovalService) GetDiff(id uuid.UUID) (*ApprovalDiffResult, error) {
 			tempRoute := buildTempRoute(*snapshot.RouteConfig)
 			result.ProposedYAML = routeplan.GenerateHTTPRouteYAML(tempRoute, domain)
 			result.ProposedSecurityPolicyYAML = generateSPYaml(tempRoute, snapshot.SecurityPolicy)
-			result.ProposedBackendTrafficPolicyYAML = generateBTPYaml(tempRoute, snapshot.BackendTrafficPolicy)
+			if result.ProposedBackendTrafficPolicyYAML, err = generateBTPYaml(tempRoute, snapshot.BackendTrafficPolicy, snapshot.WafPolicy); err != nil {
+				return nil, err
+			}
 			result.ProposedEnvoyExtensionPolicyYAML = generateEEPYaml(tempRoute, snapshot.EnvoyExtensionPolicy, snapshot.WafPolicy)
 			result.ProposedBackendYAML = routeplan.GenerateBackendYAMLs(tempRoute, domain)
 		}
@@ -440,7 +454,9 @@ func (s *ApprovalService) GetDiff(id uuid.UUID) (*ApprovalDiffResult, error) {
 			currentRoute := buildTempRoute(*previousSnapshot.RouteConfig)
 			result.CurrentYAML = routeplan.GenerateHTTPRouteYAML(currentRoute, domain)
 			result.CurrentSecurityPolicyYAML = generateSPYaml(currentRoute, previousSnapshot.SecurityPolicy)
-			result.CurrentBackendTrafficPolicyYAML = generateBTPYaml(currentRoute, previousSnapshot.BackendTrafficPolicy)
+			if result.CurrentBackendTrafficPolicyYAML, err = generateBTPYaml(currentRoute, previousSnapshot.BackendTrafficPolicy, previousSnapshot.WafPolicy); err != nil {
+				return nil, err
+			}
 			result.CurrentEnvoyExtensionPolicyYAML = generateEEPYaml(currentRoute, previousSnapshot.EnvoyExtensionPolicy, previousSnapshot.WafPolicy)
 			result.CurrentBackendYAML = routeplan.GenerateBackendYAMLs(currentRoute, domain)
 		}
@@ -448,7 +464,9 @@ func (s *ApprovalService) GetDiff(id uuid.UUID) (*ApprovalDiffResult, error) {
 			proposedRoute := buildTempRoute(*snapshot.RouteConfig)
 			result.ProposedYAML = routeplan.GenerateHTTPRouteYAML(proposedRoute, domain)
 			result.ProposedSecurityPolicyYAML = generateSPYaml(proposedRoute, snapshot.SecurityPolicy)
-			result.ProposedBackendTrafficPolicyYAML = generateBTPYaml(proposedRoute, snapshot.BackendTrafficPolicy)
+			if result.ProposedBackendTrafficPolicyYAML, err = generateBTPYaml(proposedRoute, snapshot.BackendTrafficPolicy, snapshot.WafPolicy); err != nil {
+				return nil, err
+			}
 			result.ProposedEnvoyExtensionPolicyYAML = generateEEPYaml(proposedRoute, snapshot.EnvoyExtensionPolicy, snapshot.WafPolicy)
 			result.ProposedBackendYAML = routeplan.GenerateBackendYAMLs(proposedRoute, domain)
 		}
@@ -457,7 +475,9 @@ func (s *ApprovalService) GetDiff(id uuid.UUID) (*ApprovalDiffResult, error) {
 		// For delete, show current YAML (what will be deleted)
 		result.CurrentYAML = routeplan.GenerateHTTPRouteYAML(route, domain)
 		result.CurrentSecurityPolicyYAML = generateSPYaml(route, previousSnapshot.SecurityPolicy)
-		result.CurrentBackendTrafficPolicyYAML = generateBTPYaml(route, previousSnapshot.BackendTrafficPolicy)
+		if result.CurrentBackendTrafficPolicyYAML, err = generateBTPYaml(route, previousSnapshot.BackendTrafficPolicy, previousSnapshot.WafPolicy); err != nil {
+			return nil, err
+		}
 		result.CurrentEnvoyExtensionPolicyYAML = generateEEPYaml(route, previousSnapshot.EnvoyExtensionPolicy, previousSnapshot.WafPolicy)
 		result.CurrentBackendYAML = routeplan.GenerateBackendYAMLs(route, domain)
 	}

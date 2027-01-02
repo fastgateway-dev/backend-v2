@@ -498,7 +498,11 @@ UpdateRouteRequest:
     extensionPolicy:
       $ref: './extension.yaml#/EnvoyExtensionPolicyInput'
     wafPolicy:
-      $ref: './waf.yaml#/WafPolicyConfig'
+      description: >-
+        The WAF of the route. An update replaces it: when this field is left out,
+        the route loses its WAF once the update is approved and deployed.
+      allOf:
+        - $ref: './waf.yaml#/WafPolicyConfig'
     changeDescription:
       type: string
       description: Optional description of the changes for approval

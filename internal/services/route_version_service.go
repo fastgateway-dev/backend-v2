@@ -327,20 +327,15 @@ func mapEnvoyExtensionPolicyConfigToInput(cfg *models.EnvoyExtensionPolicyConfig
 
 // mapWafPolicyConfigToInput converts a stored models.WafPolicyConfig back to routeplan.WafPolicyInput
 func mapWafPolicyConfigToInput(cfg *models.WafPolicyConfig) *routeplan.WafPolicyInput {
-	// Spelled out, so that rolling back to a version without the field does not
-	// keep the strategy the route has now.
-	failStrategy := cfg.FailStrategy
-	if failStrategy == "" {
-		failStrategy = models.WafFailClosed
+	input := routeplan.WafPolicyInput(*cfg)
+	// Spelled out, so that rolling back to a version without these fields does
+	// not keep what the route has now.
+	if input.FailStrategy == "" {
+		input.FailStrategy = models.WafFailClosed
 	}
-	return &routeplan.WafPolicyInput{
-		Mode:             cfg.Mode,
-		Rulesets:         cfg.Rulesets,
-		AnomalyThreshold: cfg.AnomalyThreshold,
-		ParanoiaLevel:    cfg.ParanoiaLevel,
-		DisabledRuleIDs:  cfg.DisabledRuleIDs,
-		CustomDirectives: cfg.CustomDirectives,
-		VMSharingScope:   cfg.VMSharingScope,
-		FailStrategy:     failStrategy,
+	if input.InspectRequestBody == nil {
+		off := false
+		input.InspectRequestBody = &off
 	}
+	return &input
 }

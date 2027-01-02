@@ -183,16 +183,10 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			}
 		}
 
-		// Create BackendTrafficPolicy if configured (Envoy Gateway extension)
-		if err := d.deployBackendTrafficPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to create BackendTrafficPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to create BackendTrafficPolicy in Kubernetes: %w", err)
-		}
-
-		// Create EnvoyExtensionPolicy if configured (Envoy Gateway extension - Lua/Wasm)
-		if err := d.deployEnvoyExtensionPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to create EnvoyExtensionPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to create EnvoyExtensionPolicy in Kubernetes: %w", err)
+		// Create the BackendTrafficPolicy and EnvoyExtensionPolicy (Envoy Gateway
+		// extensions), or remove the ones the route no longer has
+		if err := d.deployTrafficAndExtensionPolicies(ctx, route, domain, "create"); err != nil {
+			return nil, err
 		}
 
 		// Update client attachment statuses: approved → active
@@ -265,16 +259,10 @@ func (d *routeDeploy) Deploy(id uuid.UUID, deployedBy uuid.UUID) (*models.Route,
 			}
 		}
 
-		// Update BackendTrafficPolicy if configured (Envoy Gateway extension)
-		if err := d.deployBackendTrafficPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to update BackendTrafficPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to update BackendTrafficPolicy in Kubernetes: %w", err)
-		}
-
-		// Update EnvoyExtensionPolicy if configured (Envoy Gateway extension - Lua/Wasm)
-		if err := d.deployEnvoyExtensionPolicy(ctx, route, domain); err != nil {
-			log.Printf("Failed to update EnvoyExtensionPolicy in Kubernetes: %v", err)
-			return nil, fmt.Errorf("failed to update EnvoyExtensionPolicy in Kubernetes: %w", err)
+		// Update the BackendTrafficPolicy and EnvoyExtensionPolicy (Envoy Gateway
+		// extensions), or remove the ones the route no longer has
+		if err := d.deployTrafficAndExtensionPolicies(ctx, route, domain, "update"); err != nil {
+			return nil, err
 		}
 
 		// Update client attachment statuses: approved → active, pending_detach (approved) → removed

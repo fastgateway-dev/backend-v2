@@ -65,6 +65,9 @@ func (w *routeWrite) OnApproved(a *models.Approval) error {
 		if err := applyRouteApprovalSnapshot(route, a.ConfigSnapshot); err != nil {
 			return err
 		}
+		if err := w.removeWafIfLeftOut(a); err != nil {
+			return err
+		}
 		next = models.RouteStatusPendingDeploy
 
 	case models.ApprovalActionDelete:
@@ -90,6 +93,26 @@ func (w *routeWrite) OnApproved(a *models.Approval) error {
 	}
 
 	return w.state.To(models.SiteApprovalApproved, route, next, fmt.Sprintf("approval %s approved (action %s)", a.ID, a.Action))
+}
+
+// removeWafIfLeftOut deletes the route's WAF policy when the approved update has
+// none. It waits for the approval because nothing restores the policy of a
+// refused one, and the next deploy would take the WAF off a live route.
+func (w *routeWrite) removeWafIfLeftOut(a *models.Approval) error {
+	if a.ConfigSnapshot == nil {
+		return nil
+	}
+	var snapshot models.RouteApprovalSnapshot
+	if err := json.Unmarshal(a.ConfigSnapshot, &snapshot); err != nil {
+		return err
+	}
+	if snapshot.WafPolicy != nil {
+		return nil
+	}
+	if err := w.wafPolicyRepo.DeleteByRouteID(a.EntityID); err != nil {
+		return fmt.Errorf("failed to remove WAF policy: %w", err)
+	}
+	return nil
 }
 
 // OnRejected reverts the route when its approval is rejected. Reproduces

@@ -104,16 +104,7 @@ func (w *routeWrite) persistCreatePolicies(route *models.Route, projectID uuid.U
 
 	// Create WAF policy if provided
 	if input.WafPolicy != nil {
-		wafConfig := models.WafPolicyConfig{
-			Mode:             input.WafPolicy.Mode,
-			Rulesets:         input.WafPolicy.Rulesets,
-			AnomalyThreshold: input.WafPolicy.AnomalyThreshold,
-			ParanoiaLevel:    input.WafPolicy.ParanoiaLevel,
-			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
-			CustomDirectives: input.WafPolicy.CustomDirectives,
-			VMSharingScope:   input.WafPolicy.VMSharingScope,
-			FailStrategy:     input.WafPolicy.FailStrategy,
-		}
+		wafConfig := input.WafPolicy.ToConfig()
 		if err := wafConfig.Validate(); err != nil {
 			return fmt.Errorf("invalid WAF policy config: %w", err)
 		}
@@ -208,16 +199,7 @@ func (w *routeWrite) persistUpdatePolicies(route *models.Route, projectID uuid.U
 
 	// Update WAF policy if provided
 	if input.WafPolicy != nil {
-		wafConfig := models.WafPolicyConfig{
-			Mode:             input.WafPolicy.Mode,
-			Rulesets:         input.WafPolicy.Rulesets,
-			AnomalyThreshold: input.WafPolicy.AnomalyThreshold,
-			ParanoiaLevel:    input.WafPolicy.ParanoiaLevel,
-			DisabledRuleIDs:  input.WafPolicy.DisabledRuleIDs,
-			CustomDirectives: input.WafPolicy.CustomDirectives,
-			VMSharingScope:   input.WafPolicy.VMSharingScope,
-			FailStrategy:     input.WafPolicy.FailStrategy,
-		}
+		wafConfig := input.WafPolicy.ToConfig()
 		if err := wafConfig.Validate(); err != nil {
 			return fmt.Errorf("invalid WAF policy config: %w", err)
 		}
@@ -231,6 +213,8 @@ func (w *routeWrite) persistUpdatePolicies(route *models.Route, projectID uuid.U
 			return fmt.Errorf("failed to update WAF policy: %w", err)
 		}
 	}
+	// An update without a WAF removes the one the route has, but only once it is
+	// approved: see OnApproved.
 
 	return nil
 }

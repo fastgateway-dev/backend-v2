@@ -177,12 +177,6 @@ func (q *routeQuery) GenerateYAMLs(id uuid.UUID) (*RouteYAMLs, error) {
 		}
 	}
 
-	// Generate BackendTrafficPolicy YAML if exists
-	btpPolicy, _ := q.backendTrafficPolicyRepo.GetByRouteID(id)
-	if btpPolicy != nil {
-		result.BackendTrafficPolicyYAML = routeplan.GenerateBackendTrafficPolicyYAMLFromDB(route, domain, btpPolicy)
-	}
-
 	// Generate EnvoyExtensionPolicy YAML if exists (with WAF support)
 	var extPolicy *models.EnvoyExtensionPolicy
 	var wafPolicy *models.WafPolicy
@@ -190,6 +184,13 @@ func (q *routeQuery) GenerateYAMLs(id uuid.UUID) (*RouteYAMLs, error) {
 	wafPolicy, _ = q.wafPolicyRepo.GetByRouteID(id)
 	if extPolicy != nil || wafPolicy != nil {
 		result.EnvoyExtensionPolicyYAML = q.generateEnvoyExtensionPolicyYAMLFromDBWithWaf(route, domain, extPolicy, wafPolicy)
+	}
+
+	// Generate BackendTrafficPolicy YAML if the route has one
+	btpPolicy, _ := q.backendTrafficPolicyRepo.GetByRouteID(id)
+	result.BackendTrafficPolicyYAML, err = q.trafficPolicyYAML(route, domain, btpPolicy, wafConfigOf(wafPolicy))
+	if err != nil {
+		return nil, err
 	}
 
 	// Generate Backend CRD YAML for external backends
@@ -352,9 +353,6 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 	// Note: For new routes, there are no client attachments yet, so clientCIDRs is nil
 	proposedSecurityPolicyYAML := routeplan.GenerateSecurityPolicyYAML(tempRoute, domain, input.SecurityPolicy, nil)
 
-	// Generate BackendTrafficPolicy YAML if configured
-	proposedBackendTrafficPolicyYAML := routeplan.GenerateBackendTrafficPolicyYAML(tempRoute, domain, input.BackendTrafficPolicy)
-
 	// Generate Backend CRD YAML for external backends
 	proposedBackendYAML := routeplan.GenerateBackendYAMLs(tempRoute, domain)
 
@@ -368,10 +366,19 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 	if err := fillWafFailStrategy(q.wafPolicyRepo, nil, input.WafPolicy); err != nil {
 		return nil, err
 	}
+	if err := fillWafRequestBody(q.capabilities, q.wafPolicyRepo, domain.ProjectID, nil, tempRoute.Protocol, input.WafPolicy); err != nil {
+		return nil, err
+	}
 	if err := checkWafDirectives(input.WafPolicy); err != nil {
 		return nil, err
 	}
 	proposedEnvoyExtensionPolicyYAML := routeplan.GenerateEnvoyExtensionPolicyYAMLWithWaf(tempRoute, domain, input.ExtensionPolicy, input.WafPolicy, wafConfigFor(q.capabilities, domain.ProjectID, q.wafConfig))
+
+	// Generate BackendTrafficPolicy YAML if configured, or if the WAF needs it
+	proposedBackendTrafficPolicyYAML, err := q.proposedTrafficPolicyYAML(tempRoute, domain, input.BackendTrafficPolicy, input.WafPolicy)
+	if err != nil {
+		return nil, err
+	}
 
 	return &PreviewCreateResult{
 		ProposedYAML:                     proposedYAML,
@@ -382,6 +389,31 @@ func (q *routeQuery) PreviewCreate(domainID uuid.UUID, input *CreateRouteInput) 
 		ProposedHTTPRouteFilterYAML:      proposedHTTPRouteFilterYAML,
 		ProposedConfigMapYAML:            proposedConfigMapYAML,
 	}, nil
+}
+
+// trafficPolicyYAML renders the BackendTrafficPolicy a deploy of the route gives
+// the cluster, or "" for none.
+func (q *routeQuery) trafficPolicyYAML(route *models.Route, domain *models.Domain, btp *models.BackendTrafficPolicy, waf *models.WafPolicyConfig) (string, error) {
+	domainBTP, err := domainBufferSettings(q.backendTrafficPolicyRepo, domain.ID, waf)
+	if err != nil {
+		return "", err
+	}
+	return routeplan.GenerateRouteTrafficPolicyYAML(route, domain, btp, waf, domainBTP), nil
+}
+
+// proposedTrafficPolicyYAML is trafficPolicyYAML for settings that are not saved
+// yet.
+func (q *routeQuery) proposedTrafficPolicyYAML(route *models.Route, domain *models.Domain, btp *routeplan.BackendTrafficPolicyInput, waf *routeplan.WafPolicyInput) (string, error) {
+	var policy *models.BackendTrafficPolicy
+	if btp != nil {
+		policy = &models.BackendTrafficPolicy{Config: models.BackendTrafficPolicyConfig(*btp)}
+	}
+	var wafConfig *models.WafPolicyConfig
+	if waf != nil {
+		config := waf.ToConfig()
+		wafConfig = &config
+	}
+	return q.trafficPolicyYAML(route, domain, policy, wafConfig)
 }
 
 // PreviewUpdate generates a preview comparing current and proposed HTTPRoute YAML
@@ -413,13 +445,6 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 		currentSecurityPolicyYAML = routeplan.GenerateSecurityPolicyYAMLFromDB(route, domain, currentPolicy)
 	}
 
-	// Get current BackendTrafficPolicy from database (if any)
-	var currentBackendTrafficPolicyYAML string
-	currentBtpPolicy, _ := q.backendTrafficPolicyRepo.GetByRouteID(routeID)
-	if currentBtpPolicy != nil {
-		currentBackendTrafficPolicyYAML = routeplan.GenerateBackendTrafficPolicyYAMLFromDB(route, domain, currentBtpPolicy)
-	}
-
 	// Get current EnvoyExtensionPolicy and WafPolicy from database (if any)
 	var currentEnvoyExtensionPolicyYAML string
 	var currentExtPolicy *models.EnvoyExtensionPolicy
@@ -428,6 +453,13 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 	currentWafPolicy, _ = q.wafPolicyRepo.GetByRouteID(routeID)
 	if currentExtPolicy != nil || currentWafPolicy != nil {
 		currentEnvoyExtensionPolicyYAML = q.generateEnvoyExtensionPolicyYAMLFromDBWithWaf(route, domain, currentExtPolicy, currentWafPolicy)
+	}
+
+	// Get current BackendTrafficPolicy from database (if any)
+	currentBtpPolicy, _ := q.backendTrafficPolicyRepo.GetByRouteID(routeID)
+	currentBackendTrafficPolicyYAML, err := q.trafficPolicyYAML(route, domain, currentBtpPolicy, wafConfigOf(currentWafPolicy))
+	if err != nil {
+		return nil, err
 	}
 
 	// Create a copy of the route with updated config for proposed YAML
@@ -457,9 +489,6 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 	// Include client CIDRs to show the full merged result
 	proposedSecurityPolicyYAML := routeplan.GenerateSecurityPolicyYAML(proposedRoute, domain, input.SecurityPolicy, clientCIDRs)
 
-	// Generate proposed BackendTrafficPolicy YAML if configured
-	proposedBackendTrafficPolicyYAML := routeplan.GenerateBackendTrafficPolicyYAML(proposedRoute, domain, input.BackendTrafficPolicy)
-
 	// Generate Backend CRD YAML for external backends (current and proposed)
 	currentBackendYAML := routeplan.GenerateBackendYAMLs(route, domain)
 	proposedBackendYAML := routeplan.GenerateBackendYAMLs(proposedRoute, domain)
@@ -478,10 +507,19 @@ func (q *routeQuery) PreviewUpdate(routeID uuid.UUID, input *UpdateRouteInput) (
 	if err := fillWafFailStrategy(q.wafPolicyRepo, &routeID, input.WafPolicy); err != nil {
 		return nil, err
 	}
+	if err := fillWafRequestBody(q.capabilities, q.wafPolicyRepo, domain.ProjectID, &routeID, route.Protocol, input.WafPolicy); err != nil {
+		return nil, err
+	}
 	if err := checkWafDirectives(input.WafPolicy); err != nil {
 		return nil, err
 	}
 	proposedEnvoyExtensionPolicyYAML := routeplan.GenerateEnvoyExtensionPolicyYAMLWithWaf(proposedRoute, domain, input.ExtensionPolicy, input.WafPolicy, wafConfigFor(q.capabilities, domain.ProjectID, q.wafConfig))
+
+	// Generate proposed BackendTrafficPolicy YAML if configured, or if the WAF needs it
+	proposedBackendTrafficPolicyYAML, err := q.proposedTrafficPolicyYAML(proposedRoute, domain, input.BackendTrafficPolicy, input.WafPolicy)
+	if err != nil {
+		return nil, err
+	}
 
 	return &PreviewUpdateResult{
 		CurrentYAML:                      currentYAML,
@@ -540,13 +578,6 @@ func (q *routeQuery) PreviewDelete(routeID uuid.UUID) (*PreviewDeleteResult, err
 		currentSecurityPolicyYAML = routeplan.GenerateSecurityPolicyYAMLFromDB(route, domain, currentPolicy)
 	}
 
-	// Get current BackendTrafficPolicy from database (if any)
-	var currentBackendTrafficPolicyYAML string
-	currentBtpPolicy, _ := q.backendTrafficPolicyRepo.GetByRouteID(routeID)
-	if currentBtpPolicy != nil {
-		currentBackendTrafficPolicyYAML = routeplan.GenerateBackendTrafficPolicyYAMLFromDB(route, domain, currentBtpPolicy)
-	}
-
 	// Get current EnvoyExtensionPolicy and WafPolicy from database (if any)
 	var currentEnvoyExtensionPolicyYAML string
 	var currentExtPolicy *models.EnvoyExtensionPolicy
@@ -555,6 +586,13 @@ func (q *routeQuery) PreviewDelete(routeID uuid.UUID) (*PreviewDeleteResult, err
 	currentWafPolicy, _ = q.wafPolicyRepo.GetByRouteID(routeID)
 	if currentExtPolicy != nil || currentWafPolicy != nil {
 		currentEnvoyExtensionPolicyYAML = q.generateEnvoyExtensionPolicyYAMLFromDBWithWaf(route, domain, currentExtPolicy, currentWafPolicy)
+	}
+
+	// Get current BackendTrafficPolicy from database (if any)
+	currentBtpPolicy, _ := q.backendTrafficPolicyRepo.GetByRouteID(routeID)
+	currentBackendTrafficPolicyYAML, err := q.trafficPolicyYAML(route, domain, currentBtpPolicy, wafConfigOf(currentWafPolicy))
+	if err != nil {
+		return nil, err
 	}
 
 	// Generate Backend CRD YAML for external backends
