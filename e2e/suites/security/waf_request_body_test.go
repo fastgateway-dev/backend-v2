@@ -4,11 +4,14 @@ package security
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/fastgateway-dev/backend-v2/e2e/harness"
@@ -78,14 +81,18 @@ func TestWAFRequestBody(t *testing.T) {
 	// because a limit that is too small only fails for some of the uploads: it
 	// depends on how the body arrives.
 	upload := post("hello", strings.Repeat("hello world ", 8500))
+	var failed []string
 	for i := range 30 {
 		resp, err := upload(ctx)
 		if err != nil {
 			t.Fatalf("100 KB upload %d: %v", i, err)
 		}
 		if resp.StatusCode != 200 {
-			t.Fatalf("100 KB upload %d: status %d, want 200", i, resp.StatusCode)
+			failed = append(failed, fmt.Sprintf("%d: status %d %s", i, resp.StatusCode, truncate(resp.Body, 100)))
 		}
+	}
+	if len(failed) > 0 {
+		t.Fatalf("%d of 30 uploads of 100 KB failed: %v\nEnvoy log for this route:\n%s", len(failed), failed, envoyLog(ctx, name))
 	}
 
 	// Turning the WAF off sends no wafPolicy.
@@ -141,4 +148,27 @@ func TestWAFDisabledProtection(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("SQL injection with its protection off: status %d, want 200", resp.StatusCode)
 	}
+}
+
+// envoyLog returns the lines of Envoy's log that name the route: its access log,
+// and the WAF rules that matched.
+func envoyLog(ctx context.Context, route string) string {
+	pods := env.Kube.Clientset.CoreV1().Pods("envoy-gateway-system")
+	list, err := pods.List(ctx, metav1.ListOptions{LabelSelector: "gateway.envoyproxy.io/owning-gateway-namespace=" + env.Cfg.Namespace})
+	if err != nil {
+		return err.Error()
+	}
+	var lines []string
+	for _, pod := range list.Items {
+		logs, err := pods.GetLogs(pod.Name, &corev1.PodLogOptions{Container: "envoy", TailLines: new(int64(2000))}).DoRaw(ctx)
+		if err != nil {
+			return err.Error()
+		}
+		for line := range strings.Lines(string(logs)) {
+			if strings.Contains(line, route) {
+				lines = append(lines, truncate([]byte(line), 700))
+			}
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-40):], "\n")
 }
