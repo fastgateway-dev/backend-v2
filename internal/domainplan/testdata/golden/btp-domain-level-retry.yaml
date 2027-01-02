@@ -5,6 +5,7 @@ FaultInjection: null
 GatewayID: 44444444-4444-4444-4444-444444444444
 HealthCheck: null
 LoadBalancer: null
+MergeType: ""
 Name: eg-btp
 Namespace: gateway-ns
 RateLimit: null

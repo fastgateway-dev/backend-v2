@@ -20,6 +20,10 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 		},
 	}
 
+	if config.MergeType != "" {
+		spec["mergeType"] = config.MergeType
+	}
+
 	// Add compression configuration if present
 	if len(config.Compression) > 0 {
 		compressorArray := make([]interface{}, 0, len(config.Compression))
@@ -373,9 +377,13 @@ func BuildBackendTrafficPolicy(config *BackendTrafficPolicyConfig) *unstructured
 
 	// Add request buffer configuration if present
 	if config.RequestBuffer != nil {
-		spec["requestBuffer"] = map[string]interface{}{
+		requestBuffer := map[string]interface{}{
 			"limit": config.RequestBuffer.Limit,
 		}
+		if config.RequestBuffer.Mode != "" {
+			requestBuffer["mode"] = config.RequestBuffer.Mode
+		}
+		spec["requestBuffer"] = requestBuffer
 	}
 
 	// Add response override configuration if present

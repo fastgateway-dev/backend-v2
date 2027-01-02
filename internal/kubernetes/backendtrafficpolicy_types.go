@@ -18,6 +18,7 @@ type BackendTrafficPolicyConfig struct {
 	RequestBuffer    *RequestBufferPolicyConfig     // Request buffering configuration
 	ResponseOverride []ResponseOverridePolicyConfig // Response override configuration
 	Timeout          *BTPTimeoutPolicyConfig        // Timeout configuration
+	MergeType        string                         // How to merge with the gateway's policy; empty replaces it
 }
 
 // LoadBalancerPolicyConfig represents load balancer configuration for BackendTrafficPolicy
@@ -178,6 +179,7 @@ type RateLimitPathMatchPolicyConfig struct {
 // RequestBufferPolicyConfig represents request buffering configuration
 type RequestBufferPolicyConfig struct {
 	Limit string
+	Mode  string // Envoy Gateway 1.10+; empty holds the whole body
 }
 
 // BTPTimeoutPolicyConfig represents timeout configuration for BackendTrafficPolicy

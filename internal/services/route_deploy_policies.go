@@ -202,21 +202,89 @@ func (d *routeDeploy) deleteSecurityPolicy(ctx context.Context, route *models.Ro
 	return nil
 }
 
-// deployBackendTrafficPolicy deploys BackendTrafficPolicy to Kubernetes if configured
-func (d *routeDeploy) deployBackendTrafficPolicy(ctx context.Context, route *models.Route, domain *models.Domain) error {
-	return d.applyBackendTrafficPolicy(ctx, route, domain.ProjectID, domain.Namespace, domain.ID.String())
+// deployTrafficAndExtensionPolicies applies or removes the route's
+// BackendTrafficPolicy and EnvoyExtensionPolicy. verb is "create" or "update",
+// for errors.
+//
+// The order matters when the WAF reads request bodies: the bigger request buffer
+// must be there first and go last. In between, Envoy would answer uploads with
+// a 413.
+func (d *routeDeploy) deployTrafficAndExtensionPolicies(ctx context.Context, route *models.Route, domain *models.Domain, verb string) error {
+	btpConfig, needsBuffer, err := d.routeTrafficPolicy(route, domain)
+	if err != nil {
+		return err
+	}
+	traffic := func() error {
+		if err := d.deployBackendTrafficPolicy(ctx, route, domain, btpConfig); err != nil {
+			log.Printf("Failed to %s BackendTrafficPolicy in Kubernetes: %v", verb, err)
+			return fmt.Errorf("failed to %s BackendTrafficPolicy in Kubernetes: %w", verb, err)
+		}
+		return nil
+	}
+	extension := func() error {
+		if err := d.deployEnvoyExtensionPolicy(ctx, route, domain); err != nil {
+			log.Printf("Failed to %s EnvoyExtensionPolicy in Kubernetes: %v", verb, err)
+			return fmt.Errorf("failed to %s EnvoyExtensionPolicy in Kubernetes: %w", verb, err)
+		}
+		return nil
+	}
+
+	first, second := extension, traffic
+	if needsBuffer {
+		first, second = traffic, extension
+	}
+	if err := first(); err != nil {
+		return err
+	}
+	return second()
 }
 
-// deleteBackendTrafficPolicy deletes BackendTrafficPolicy from Kubernetes
+// routeTrafficPolicy returns the BackendTrafficPolicy an HTTP or gRPC route
+// must have, or nil for none, and whether its WAF reads request bodies. A failed
+// lookup is an error and not "none": none deletes the live policy.
+func (d *routeDeploy) routeTrafficPolicy(route *models.Route, domain *models.Domain) (*kubernetes.BackendTrafficPolicyConfig, bool, error) {
+	policy, err := d.backendTrafficPolicyRepo.GetByRouteID(route.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, fmt.Errorf("load backend traffic policy for route %s: %w", route.ID, err)
+	}
+	wafPolicy, err := d.wafPolicyRepo.GetByRouteID(route.ID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, fmt.Errorf("load waf policy for route %s: %w", route.ID, err)
+	}
+	waf := wafConfigOf(wafPolicy)
+	domainBTP, err := domainBufferSettings(d.backendTrafficPolicyRepo, domain.ID, waf)
+	if err != nil {
+		return nil, false, err
+	}
+	return routeplan.BuildRouteTrafficPolicyConfig(route, domain, policy, waf, domainBTP), waf.InspectsRequestBody(), nil
+}
+
+// deployBackendTrafficPolicy applies config, or removes the policy from the
+// cluster when config is nil.
+func (d *routeDeploy) deployBackendTrafficPolicy(ctx context.Context, route *models.Route, domain *models.Domain, config *kubernetes.BackendTrafficPolicyConfig) error {
+	if config == nil {
+		return d.k8sPolicies.DeleteBackendTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, kubernetes.BackendTrafficPolicyName(route.K8sRouteName))
+	}
+	return d.k8sPolicies.UpdateBackendTrafficPolicy(ctx, domain.ProjectID, config)
+}
+
+// deleteBackendTrafficPolicy deletes BackendTrafficPolicy from Kubernetes. It
+// does not look for a database row first: the policy that only holds the WAF's
+// request buffer has none.
 func (d *routeDeploy) deleteBackendTrafficPolicy(ctx context.Context, route *models.Route, domain *models.Domain) error {
-	return d.removeBackendTrafficPolicy(ctx, route, domain.ProjectID, domain.Namespace)
+	if err := d.k8sPolicies.DeleteBackendTrafficPolicy(ctx, domain.ProjectID, domain.Namespace, kubernetes.BackendTrafficPolicyName(route.K8sRouteName)); err != nil {
+		return err
+	}
+	policy, err := d.backendTrafficPolicyRepo.GetByRouteID(route.ID)
+	if err != nil || policy == nil {
+		return nil
+	}
+	return d.backendTrafficPolicyRepo.Delete(policy.ID)
 }
 
-// applyBackendTrafficPolicy builds and applies the route's stored
-// BackendTrafficPolicy into namespace. It is shared by the HTTP/gRPC path
-// (domain namespace) and the L4 path (stream namespace); the targetRef kind
-// and the per-protocol field gating are decided by the plan builder from the
-// route's protocol, so nothing here is protocol-specific.
+// applyBackendTrafficPolicy builds and applies an L4 route's stored
+// BackendTrafficPolicy into the stream's namespace. HTTP and gRPC routes go
+// through deployTrafficAndExtensionPolicies.
 func (d *routeDeploy) applyBackendTrafficPolicy(ctx context.Context, route *models.Route, projectID uuid.UUID, namespace, gatewayID string) error {
 	// Get BackendTrafficPolicy from database
 	policy, err := d.backendTrafficPolicyRepo.GetByRouteID(route.ID)
@@ -235,7 +303,7 @@ func (d *routeDeploy) applyBackendTrafficPolicy(ctx context.Context, route *mode
 	return d.k8sPolicies.UpdateBackendTrafficPolicy(ctx, projectID, btpConfig)
 }
 
-// removeBackendTrafficPolicy deletes the route's BackendTrafficPolicy from
+// removeBackendTrafficPolicy deletes an L4 route's BackendTrafficPolicy from
 // namespace in Kubernetes (a missing object is not an error: the applier
 // tolerates NotFound) and its database record.
 func (d *routeDeploy) removeBackendTrafficPolicy(ctx context.Context, route *models.Route, projectID uuid.UUID, namespace string) error {

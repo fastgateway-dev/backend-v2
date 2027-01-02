@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/fastgateway-dev/backend-v2/internal/capabilities"
 	"github.com/fastgateway-dev/backend-v2/internal/mocks"
@@ -27,9 +28,12 @@ func (stubWafRequestBody) Has(_ context.Context, _ uuid.UUID, name string) bool 
 // the preview.
 func TestRouteService_Create_KeepsWAFProtections(t *testing.T) {
 	wafRepo := new(mocks.MockWafPolicyRepository)
+	btpRepo := new(mocks.MockBackendTrafficPolicyRepository)
+	btpRepo.On("GetByDomainID", mock.Anything).Return(nil, gorm.ErrRecordNotFound)
 	svc, routeRepo, approvalRepo, policyRepo, domainRepo, teamRepo := newTestRouteServiceWith(func(d *services.RouteServiceDeps) {
 		d.Capabilities = stubWafRequestBody{}
 		d.WafPolicyRepo = wafRepo
+		d.BackendTrafficPolicyRepo = btpRepo
 	})
 	domainID, projectID, teamID := uuid.New(), uuid.New(), uuid.New()
 	routeRepo.On("ExistsByName", domainID, "user-api").Return(false, nil)
@@ -66,6 +70,7 @@ func TestRouteService_Create_KeepsWAFProtections(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, preview.ProposedEnvoyExtensionPolicyYAML, "SecRequestBodyAccess On")
 	assert.Contains(t, preview.ProposedEnvoyExtensionPolicyYAML, "SecRuleRemoveById 933000-933999")
+	assert.Contains(t, preview.ProposedBackendTrafficPolicyYAML, "mode: LimitOnly")
 }
 
 func TestRouteService_Update_KeepsRequestBodyChecksOfOldClients(t *testing.T) {

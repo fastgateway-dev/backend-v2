@@ -11,6 +11,7 @@ LoadBalancer:
       Name: X-User-ID
     Type: Header
   Type: ConsistentHash
+MergeType: ""
 Name: btp-11111111-btp
 Namespace: gateway-ns
 RateLimit: null

@@ -20,6 +20,7 @@ HealthCheck:
   PanicThreshold: null
   Passive: null
 LoadBalancer: null
+MergeType: ""
 Name: btp-11111111-btp
 Namespace: gateway-ns
 RateLimit: null
