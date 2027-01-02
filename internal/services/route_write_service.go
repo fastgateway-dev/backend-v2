@@ -276,6 +276,10 @@ func (w *routeWrite) validateCreate(domainID uuid.UUID, input *CreateRouteInput,
 		return createPlan{}, err
 	}
 
+	if err := checkWafDirectives(input.WafPolicy); err != nil {
+		return createPlan{}, err
+	}
+
 	if protocol == models.RouteProtocolTCP || protocol == models.RouteProtocolUDP {
 		if err := validateL4PolicyInputs(protocol, securityMode, input.SecurityPolicy, input.ExtensionPolicy, input.WafPolicy, input.BackendTrafficPolicy); err != nil {
 			return createPlan{}, err
@@ -619,6 +623,10 @@ func (w *routeWrite) validateUpdate(id uuid.UUID, route *models.Route, input *Up
 	}
 
 	if err := fillWafFailStrategy(w.wafPolicyRepo, &id, input.WafPolicy); err != nil {
+		return uuid.Nil, err
+	}
+
+	if err := checkWafDirectives(input.WafPolicy); err != nil {
 		return uuid.Nil, err
 	}
 

@@ -14,13 +14,8 @@ type CorazaDirectivesConfig struct {
 	DefaultDirectives string              `json:"default_directives"`
 }
 
-// BuildCorazaDirectives builds coraza directives JSON from WafPolicyConfig
-// Returns empty string if config is nil or empty
-func BuildCorazaDirectives(config *models.WafPolicyConfig) (string, error) {
-	if config == nil || config.IsEmpty() {
-		return "", nil
-	}
-
+// CorazaDirectives lists the directives that a WAF runs with, in order.
+func CorazaDirectives(config *models.WafPolicyConfig) []string {
 	directives := []string{}
 
 	// 1. SecRuleEngine based on mode
@@ -72,10 +67,20 @@ func BuildCorazaDirectives(config *models.WafPolicyConfig) (string, error) {
 		}
 	}
 
+	return directives
+}
+
+// BuildCorazaDirectives builds coraza directives JSON from WafPolicyConfig
+// Returns empty string if config is nil or empty
+func BuildCorazaDirectives(config *models.WafPolicyConfig) (string, error) {
+	if config == nil || config.IsEmpty() {
+		return "", nil
+	}
+
 	// Build the coraza config structure
 	corazaConfig := CorazaDirectivesConfig{
 		DirectivesMap: map[string][]string{
-			"default": directives,
+			"default": CorazaDirectives(config),
 		},
 		DefaultDirectives: "default",
 	}
