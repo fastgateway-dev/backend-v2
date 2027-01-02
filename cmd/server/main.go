@@ -254,6 +254,7 @@ func main() {
 		RouteRepo:    routeRepo,
 		DomainRepo:   domainRepo,
 		WafConfig:    wafConfig,
+		Capabilities: capabilityService,
 		Approvals:    approvalEngine,
 		Streams:      streamRepo,
 		L4Manifests:  routeService,

@@ -340,5 +340,5 @@ func (a *routeAssembler) buildEnvoyExtensionPolicyConfig(route *models.Route, do
 		return nil
 	}
 
-	return routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, a.wafConfig)
+	return routeplan.BuildEnvoyExtensionPolicyK8sConfig(route, domain, route.K8sRouteName, policy, wafPolicy, wafConfigFor(a.capabilities, domain.ProjectID, a.wafConfig))
 }

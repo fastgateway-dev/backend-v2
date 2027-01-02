@@ -13,6 +13,11 @@ const (
 	// CapHTTP3WithClientValidation is HTTP/3 together with mutual TLS.
 	CapHTTP3WithClientValidation = "http3WithClientValidation"
 
+	// CapWAFGoBuild is a proxy that can run the WAF build made with standard
+	// Go. It needs Envoy 1.39, which Envoy Gateway ships from 1.9: older Envoys
+	// fail to load it, and a WAF that does not load blocks the route.
+	CapWAFGoBuild = "wafGoBuild"
+
 	// Envoy Gateway 1.10 capabilities.
 	CapHealthCheckOptions    = "healthCheckOptions"
 	CapRetryAfterToggle      = "rateLimitRetryAfterToggle"
@@ -83,6 +88,14 @@ var Registry = []Capability{
 		MinMinor:           8,
 		Exposed:            false,
 		DefaultWhenUnknown: true,
+	},
+	{
+		Name:               CapWAFGoBuild,
+		Source:             envoyGatewayVersion,
+		MinMajor:           1,
+		MinMinor:           9,
+		Exposed:            false,
+		DefaultWhenUnknown: false,
 	},
 	eg110(CapHealthCheckOptions, true),
 	eg110(CapRetryAfterToggle, true),
